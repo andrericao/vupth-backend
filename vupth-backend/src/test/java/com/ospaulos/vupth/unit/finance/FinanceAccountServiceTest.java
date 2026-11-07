@@ -84,6 +84,26 @@ class FinanceAccountServiceTest {
     }
 
     @Test
+    @DisplayName("DEC-186: com a chave de taxa desligada a parte do profissional e o total do corte; ligada, o declarado")
+    void professionalPartFollowsTheFeeKey() {
+        var feeService = org.mockito.Mockito.mock(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.class);
+        ReflectionTestUtils.setField(service, "feeService", feeService);
+        var professional = org.mockito.Mockito.mock(com.ospaulos.vupth.domain.professional.model.Professional.class);
+        when(professional.getId()).thenReturn(UUID.randomUUID());
+        for (Attendance x : List.of(a, b)) {
+            x.setProfessional(professional);
+            x.setTotalValue(new BigDecimal("32.90"));
+        }
+
+        when(feeService.active(any())).thenReturn(false);
+        assertThat(service.totals("asaas", t0.minusHours(1), t0.plusHours(1)).totals().professionalPart()).isEqualByComparingTo("65.80");
+
+        org.mockito.Mockito.reset(feeService);
+        when(feeService.active(any())).thenReturn(true);
+        assertThat(service.totals("asaas", t0.minusHours(1), t0.plusHours(1)).totals().professionalPart()).isEqualByComparingTo("60.00");
+    }
+
+    @Test
     @DisplayName("a conta do Asaas: tarifa de R$ 1,99 por Pix, o cupom abate a entrada, o profissional recebe o que estipulou e o bonus sai do saldo")
     void asaasAccount() {
         TotalsReport report = service.totals("asaas", t0.minusHours(1), t0.plusHours(1));

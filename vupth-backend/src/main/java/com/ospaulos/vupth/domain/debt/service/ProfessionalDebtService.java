@@ -85,9 +85,13 @@ public class ProfessionalDebtService {
                 || repository.existsByAttendanceId(attendance.getId())) {
             return;
         }
-        // chave-profissional-paga-taxa: ligada, qualquer "Recebi" fora do gateway vira divida, em qualquer forma; desligada, tudo como antes
+        // chave-profissional-paga-taxa: ligada, qualquer "Recebi" fora do gateway vira divida, em qualquer forma
         boolean feeKey = features != null
                 && features.isEnabled(com.ospaulos.vupth.domain.feature.AppFeatureService.PROFESSIONAL_PAYS_FEE, attendance.getProfessional().getId());
+        // DEC-186 (e DEC-163): desligada nao ha cobranca nem divida, nem simulada; o profissional recebe tudo
+        if (features != null && !feeKey) {
+            return;
+        }
         if (feeKey ? attendance.getAsaasPaymentId() != null : method == null || method == PaymentMethod.PIX) {
             return;
         }

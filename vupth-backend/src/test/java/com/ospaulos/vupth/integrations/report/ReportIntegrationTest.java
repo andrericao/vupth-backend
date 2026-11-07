@@ -174,9 +174,9 @@ class ReportIntegrationTest {
                 .andExpect(jsonPath("$.professionals[0].attendances").value(1))
                 .andExpect(jsonPath("$.professionals[0].revenue").exists())
                 .andExpect(jsonPath("$.totalRevenue").value(55.80))
-                .andExpect(jsonPath("$.netRevenue").value(50.00))
+                .andExpect(jsonPath("$.netRevenue").value(55.80))
                 .andExpect(jsonPath("$.attendancesWithoutSplit").value(0))
-                .andExpect(jsonPath("$.professionals[0].netRevenue").value(50.00))
+                .andExpect(jsonPath("$.professionals[0].netRevenue").value(55.80))
                 .andExpect(jsonPath("$.notRealized.client_cancelled").value(0))
                 .andExpect(jsonPath("$.notRealized.professional_removed").value(0))
                 .andExpect(jsonPath("$.notRealized.removed_for_lateness").value(0))
@@ -263,7 +263,7 @@ class ReportIntegrationTest {
                 .andExpect(jsonPath("$.avgDurationMinutes").exists())
                 .andExpect(jsonPath("$.topService").exists())
                 .andExpect(jsonPath("$.totalRevenue").value(55.80))
-                .andExpect(jsonPath("$.netRevenue").value(50.00))
+                .andExpect(jsonPath("$.netRevenue").value(55.80))
                 .andExpect(jsonPath("$.attendancesWithoutSplit").value(0))
                 .andDo(print());
     }

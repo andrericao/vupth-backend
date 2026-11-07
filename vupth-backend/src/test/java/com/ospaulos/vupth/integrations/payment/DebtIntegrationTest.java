@@ -31,6 +31,9 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -55,6 +58,7 @@ class DebtIntegrationTest {
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
     @Autowired PaymentService paymentService;
     @Autowired ProfessionalDebtRepository debtRepository;
+    @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.domain.feature.AppFeatureService features;
 
     private final Faker faker = new Faker();
 
@@ -109,7 +113,7 @@ class DebtIntegrationTest {
     }
 
     @Test
-    @DisplayName("por fora grava a divida inteira (preco - o que recebe): simulada ate o Painel ligar; Pix nao gera; ligada vira real; o Painel quita")
+    @DisplayName("chave de taxa desligada nao gera divida; ligada, o Recebi grava a divida inteira (preco - o que recebe) e o Painel quita")
     void debtLifecycle() throws Exception {
         shop();
         var plain = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
@@ -122,31 +126,23 @@ class DebtIntegrationTest {
         base.addRole(RoleType.ADMIN);
         userRepository.save(base);
         try {
-            flag(admin.token(), false);
-
-            Attendance outside = finishedAndReceived(PaymentMethod.CARTAO);
-            BigDecimal debt = outside.getTotalValue().subtract(outside.getProReceives());
-            assertThat(debt.signum()).isPositive();
-            mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.real").value(false))
-                    .andExpect(jsonPath("$.open_amount").value(0.0))
-                    .andExpect(jsonPath("$.simulated_amount").value(debt.doubleValue()))
-                    .andExpect(jsonPath("$.items.length()").value(1))
-                    .andExpect(jsonPath("$.items[0].simulated").value(true));
-
-            Attendance pix = finishedAndReceived(PaymentMethod.PIX);
-            assertThat(debtRepository.existsByAttendanceId(pix.getId())).as("Pix pessoal nao gera divida").isFalse();
-
             flag(admin.token(), true);
+
+            // DEC-186: chave de taxa desligada, sem divida em nenhuma forma, nem com a divida real ligada
+            Attendance off = finishedAndReceived(PaymentMethod.CARTAO);
+            assertThat(debtRepository.existsByAttendanceId(off.getId())).as("chave desligada nao gera divida").isFalse();
+
+            doReturn(true).when(features).isEnabled(eq("profissional_paga_taxa"), any());
             Attendance real = finishedAndReceived(PaymentMethod.DINHEIRO);
             BigDecimal realDebt = real.getTotalValue().subtract(real.getProReceives());
+            assertThat(realDebt.signum()).isPositive();
             mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
+                    .andExpect(status().isOk())
                     .andExpect(jsonPath("$.real").value(true))
                     .andExpect(jsonPath("$.open_amount").value(realDebt.doubleValue()))
-                    .andExpect(jsonPath("$.simulated_amount").value(debt.doubleValue()))
+                    .andExpect(jsonPath("$.simulated_amount").value(0.0))
                     .andExpect(jsonPath("$.limit").value(25.0))
-                    .andExpect(jsonPath("$.items.length()").value(2));
+                    .andExpect(jsonPath("$.items.length()").value(1));
             mvc.perform(get("/admin/debts").header("Authorization", admin.token()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[?(@.professional_id=='" + professionalId + "' && @.simulated==false)]").isNotEmpty());
@@ -157,6 +153,7 @@ class DebtIntegrationTest {
             mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
                     .andExpect(jsonPath("$.open_amount").value(0.0));
         } finally {
+            org.mockito.Mockito.reset(features);
             flag(admin.token(), false);
         }
     }

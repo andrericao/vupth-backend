@@ -646,8 +646,12 @@ public class PaymentService {
     }
 
     /** DEC-127: a conta do desconto; pelo Asaas o profissional recebe o split e o app repassa o resto (fatia 2 do gateway). */
-    private static com.ospaulos.vupth.domain.payment.DiscountBreakdown breakdownOf(Attendance attendance, BigDecimal penalties) {
-        var base = com.ospaulos.vupth.domain.payment.DiscountBreakdown.of(attendance.getTotalValue(), attendance.getProReceives(),
+    private com.ospaulos.vupth.domain.payment.DiscountBreakdown breakdownOf(Attendance attendance, BigDecimal penalties) {
+        boolean followsKey = feeService != null && attendance.getProfessional() != null;
+        BigDecimal entitled = followsKey
+                ? com.ospaulos.vupth.domain.feature.ProfessionalFeeService.entitled(attendance, feeService.active(attendance.getProfessional().getId()))
+                : attendance.getProReceives();
+        var base = com.ospaulos.vupth.domain.payment.DiscountBreakdown.of(attendance.getTotalValue(), entitled,
                 attendance.getDiscount(), penalties, attendance.getReceivedAmount());
         return base.discounted() && attendance.isViaGateway() ? base.viaGateway(attendance.getAsaasSplitAmount()) : base;
     }

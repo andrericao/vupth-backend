@@ -60,6 +60,17 @@ public class ProfessionalFeeService {
         return gatewayTable();
     }
 
+    /**
+     * campos-seguem-a-chave (DEC-186): o que o profissional recebe pelo corte. Desligada, o total (declarado + taxas gerais do app), com
+     * ou sem cupom; ligada, o declarado. Nulo em servico legado, sem divisao congelada.
+     */
+    public static BigDecimal entitled(Attendance a, boolean active) {
+        if (a.getProReceives() == null) {
+            return null;
+        }
+        return active ? a.getProReceives() : a.getTotalValue();
+    }
+
     /** As taxas do corte; {@code null} em servico legado, sem divisao congelada. */
     public static Fees fees(Attendance a, GatewayTable table, boolean active) {
         if (a.getProReceives() == null || a.getTotalValue() == null) {

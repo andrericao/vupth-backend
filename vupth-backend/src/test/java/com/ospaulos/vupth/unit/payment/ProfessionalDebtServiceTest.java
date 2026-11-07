@@ -46,13 +46,14 @@ class ProfessionalDebtServiceTest {
     }
 
     @Test
-    @DisplayName("chave-profissional-paga-taxa: ligada, o Recebi sem forma vira divida real; pelo gateway nao; desligada, sem forma nao vira")
+    @DisplayName("chave-profissional-paga-taxa: ligada, o Recebi sem forma vira divida real; pelo gateway nao; desligada, nenhuma forma vira")
     void feeKey() {
         var features = mock(com.ospaulos.vupth.domain.feature.AppFeatureService.class);
         ReflectionTestUtils.setField(service, "features", features);
         Attendance a = attendance("32.90", "30.00", false);
 
         service.recordOnReceived(a, null);
+        service.recordOnReceived(a, com.ospaulos.vupth.domain.payment.PaymentMethod.CARTAO); // DEC-186: desligada, nem simulada
         org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
 
         when(features.isEnabled("profissional_paga_taxa", professionalId)).thenReturn(true);

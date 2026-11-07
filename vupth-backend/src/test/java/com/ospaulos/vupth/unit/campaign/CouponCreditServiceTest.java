@@ -57,6 +57,26 @@ class CouponCreditServiceTest {
     }
 
     @Test
+    @DisplayName("DEC-186: com a chave de taxa desligada o app cobre o desconto inteiro (R$ 32,90 − R$ 22,90 = R$ 10,00); ligada, a diferenca do declarado")
+    void creditFollowsTheFeeKey() {
+        var feeService = mock(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "feeService", feeService);
+        when(feeService.active(any())).thenReturn(false, true);
+
+        Attendance off = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
+        off.setTotalValue(new BigDecimal("32.90"));
+        org.springframework.test.util.ReflectionTestUtils.setField(off, "proReceives", new BigDecimal("30.00"));
+        service.credit(off.getId());
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(c -> c.getAmount().compareTo(new BigDecimal("10.00")) == 0));
+
+        Attendance on = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
+        on.setTotalValue(new BigDecimal("32.90"));
+        org.springframework.test.util.ReflectionTestUtils.setField(on, "proReceives", new BigDecimal("30.00"));
+        service.credit(on.getId());
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(c -> c.getAmount().compareTo(new BigDecimal("7.10")) == 0));
+    }
+
+    @Test
     @DisplayName("DEC-127: com divisao, o app repassa a diferenca (R$ 30,00 − R$ 22,90 = R$ 7,10), nao o desconto inteiro")
     void creditsTheDifference() {
         Attendance a = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
