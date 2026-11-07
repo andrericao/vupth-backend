@@ -149,6 +149,11 @@ class AutoCloseAtNightIntegrationTest {
                         .header("Authorization", ownerToken)
                         .content("{\"status\":\"WORKING\"}"))
                 .andExpect(status().isOk());
+        mvc.perform(patch("/professional/me/accepting-new")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerToken)
+                        .content("{\"value\":true}"))
+                .andExpect(status().isOk());
 
         mvc.perform(get("/establishment/id/{id}", establishmentId))
                 .andExpect(jsonPath("$.open_status").value("OPEN"))
@@ -209,6 +214,11 @@ class AutoCloseAtNightIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", ownerToken)
                         .content("{\"status\":\"WORKING\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/professional/me/accepting-new")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerToken)
+                        .content("{\"value\":true}"))
                 .andExpect(status().isOk());
 
         mvc.perform(put("/establishment/{id}/hours/dates/{date}", establishmentId, BusinessClock.today())

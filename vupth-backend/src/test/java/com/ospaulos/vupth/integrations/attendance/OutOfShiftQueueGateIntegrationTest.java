@@ -101,6 +101,13 @@ class OutOfShiftQueueGateIntegrationTest {
                         .header("Authorization", token)
                         .content("{\"status\":\"" + status + "\"}"))
                 .andExpect(status().isOk());
+        if (!"OFF".equals(status)) { // o profissional nasce com a fila fechada: este teste e sobre o expediente
+            mvc.perform(patch("/professional/me/accepting-new")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .header("Authorization", token)
+                            .content("{\"value\":true}"))
+                    .andExpect(status().isOk());
+        }
     }
 
     private ResultActions entrarNaFila(String professionalId, UUID serviceItem, OffsetDateTime targetTime)

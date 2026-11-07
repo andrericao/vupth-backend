@@ -86,6 +86,7 @@ public class EstablishmentServiceImpl implements EstablishmentService {
         establishment.setOwner(owner);
 
         Establishment establishmentCreated = this.establishmentRepository.save(establishment);
+        openStatusService.resetOperational(establishmentCreated, OpenStatus.CLOSED);
 
         return EstablishmentResponse.fromEntity(establishmentCreated);
     }
@@ -426,33 +427,16 @@ public class EstablishmentServiceImpl implements EstablishmentService {
             throw new EstablishmentHasActiveAttendancesException(establishmentId);
         }
 
-        establishment.setOpenStatus(newStatus);
-        establishment.setLastStatusChange(ZonedDateTime.now());
-        Establishment saved = establishmentRepository.save(establishment);
-
         // Decisao do Andre (18/09): loja fechada => ninguem trabalhando. Os dois estados conviviam, e
         // no aparelho a loja aparecia FECHADA com o profissional Trabalhando e a fila aceitando novos.
-        // Fechar manda todos para Fora e fecha as filas, na mesma transacao.
         if (newStatus != OpenStatus.OPEN) {
-            sendEveryoneHome(saved);
+            openStatusService.resetOperational(establishment, newStatus);
+            return EstablishmentResponse.fromEntity(establishment);
         }
 
-        return EstablishmentResponse.fromEntity(saved);
-    }
-
-    /** Fechar a loja leva todos os profissionais a {@code OFF} e fecha as filas (Andre, 18/09). */
-    private void sendEveryoneHome(Establishment establishment) {
-        List<Professional> inShift = professionalRepository.findByEstablishment_IdAndWorkStatusIn(
-                establishment.getId(), List.of(ProfessionalStatus.WORKING, ProfessionalStatus.ON_BREAK));
-        for (Professional professional : inShift) {
-            professional.setWorkStatus(ProfessionalStatus.OFF);
-            professional.setAcceptingNew(false);
-        }
-        if (!inShift.isEmpty()) {
-            professionalRepository.saveAll(inShift);
-            log.info("[OpenStatus] loja {} fechada — {} profissional(is) foram para OFF",
-                    establishment.getId(), inShift.size());
-        }
+        establishment.setOpenStatus(newStatus);
+        establishment.setLastStatusChange(ZonedDateTime.now());
+        return EstablishmentResponse.fromEntity(establishmentRepository.save(establishment));
     }
 
     /**

@@ -118,7 +118,7 @@ class AffiliateToEstablishmentUseCaseTest {
             assertThat(result.name()).isEqualTo("Carlos");
             assertThat(result.specialty()).isEqualTo("Corte Masculino");
             assertThat(result.establishmentName()).isEqualTo("Barbearia Teste");
-            assertThat(result.isAvailable()).isTrue();
+            assertThat(result.isAvailable()).isFalse(); // nasce Fora
             assertThat(result.message()).isNotBlank();
         }
 

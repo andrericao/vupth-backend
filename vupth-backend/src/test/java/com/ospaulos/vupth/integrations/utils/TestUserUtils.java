@@ -225,7 +225,10 @@ public class TestUserUtils {
      */
     public static void startShift(ProfessionalRepository repository, String establishmentId) {
         List<Professional> professionals = repository.findByEstablishmentId(UUID.fromString(establishmentId));
-        professionals.forEach(p -> p.setWorkStatus(ProfessionalStatus.WORKING));
+        professionals.forEach(p -> {
+            p.setWorkStatus(ProfessionalStatus.WORKING);
+            p.setAcceptingNew(true); // o profissional nasce com a fila fechada
+        });
         repository.saveAll(professionals);
         log.debug("[TestUtils] startShift estab={} -> {} em expediente", establishmentId, professionals.size());
     }

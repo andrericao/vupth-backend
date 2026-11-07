@@ -40,6 +40,10 @@ public class QuickCreateEstablishmentUseCase {
     private final OwnerRepository ownerRepository;
     private final EstablishmentRepository establishmentRepository;
 
+    /** loja-nasce-fechada-e-reset. Opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.establishment.service.EstablishmentOpenStatusService openStatusService;
+
     /** O teto de lojas por dono (multi-loja-do-dono, 17/10: 5); {@code vupth.owner.max-stores}. */
     @org.springframework.beans.factory.annotation.Value("${vupth.owner.max-stores:5}")
     private int maxStores = 5;
@@ -79,6 +83,9 @@ public class QuickCreateEstablishmentUseCase {
         establishment.setOwner(owner);
 
         Establishment saved = establishmentRepository.save(establishment);
+        if (openStatusService != null) {
+            openStatusService.resetOperational(saved, OpenStatus.CLOSED);
+        }
 
         log.info("Establishment created — id={} name={} owner={}", saved.getId(), saved.getName(), userId);
 

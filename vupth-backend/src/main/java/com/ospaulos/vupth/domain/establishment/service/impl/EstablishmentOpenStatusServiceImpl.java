@@ -6,6 +6,7 @@ import com.ospaulos.vupth.domain.establishment.valueObject.DayHours;
 import com.ospaulos.vupth.domain.establishment.valueObject.OpenStatus;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.establishment.service.EstablishmentOpenStatusService;
+import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus;
 import lombok.RequiredArgsConstructor;
@@ -67,6 +68,21 @@ public class EstablishmentOpenStatusServiceImpl implements EstablishmentOpenStat
         establishmentRepository.save(establishment);
         log.info("[OpenStatus] derivado — establishment={} {} -> {}", establishmentId, current, derived);
         return true;
+    }
+
+    @Override
+    public void resetOperational(Establishment establishment, OpenStatus closedStatus) {
+        if (establishment.getOpenStatus() != closedStatus) {
+            establishment.setOpenStatus(closedStatus);
+            establishment.setLastStatusChange(ZonedDateTime.now());
+            establishmentRepository.save(establishment);
+        }
+        List<Professional> team = professionalRepository.findByEstablishmentId(establishment.getId());
+        team.forEach(Professional::resetOperational);
+        if (!team.isEmpty()) {
+            professionalRepository.saveAll(team);
+        }
+        log.info("[OpenStatus] reset — establishment={} status={} profissionais={}", establishment.getId(), closedStatus, team.size());
     }
 
     /**
