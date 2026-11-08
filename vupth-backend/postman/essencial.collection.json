@@ -856,6 +856,44 @@
      "response": []
     },
     {
+     "name": "PATCH /professional/me/accepting-new → abre a fila (o profissional nasce com ela fechada)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"fila aberta\", () => pm.expect(pm.response.json().accepting_new).to.be.true);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"value\":true}"
+      },
+      "url": "{{base_url}}/professional/me/accepting-new",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "register (client)",
      "event": [
       {
