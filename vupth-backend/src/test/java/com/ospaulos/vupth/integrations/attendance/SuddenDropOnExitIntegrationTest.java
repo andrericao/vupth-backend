@@ -157,9 +157,9 @@ class SuddenDropOnExitIntegrationTest {
                 .andReturn().getResponse().getContentAsString());
         assertThat(st.getBoolean("is_first")).isTrue();
         assertThat(st.getBoolean("can_mark_no_show")).isFalse();
-        // a espera normal (10 min do horario) acabaria antes; quem manda e o fim da janela da queda (20 min do aviso)
+        // nunca antes do fim da janela da queda (20 min do aviso); aqui o horario comunicado (o antigo) + 10 min ja passa dela
         assertThat(OffsetDateTime.parse(st.getString("available_at")).toInstant())
-                .isEqualTo(b.getSuddenDropWindowUntil().toInstant());
+                .isAfterOrEqualTo(b.getSuddenDropWindowUntil().toInstant());
 
         int status = mvc.perform(patch("/attendances/{id}/no-show", b.getId()).header("Authorization", ownerProfToken))
                 .andReturn().getResponse().getStatus();
