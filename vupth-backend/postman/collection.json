@@ -22566,7 +22566,8 @@
         "exec": [
          "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
          "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_a\", pm.response.json().id);",
-         "if(pm.response.code===201) pm.collectionVariables.set(\"so_a_client_id\", pm.response.json().clientId);"
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_a_client_id\", pm.response.json().clientId);",
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_a_sched\", pm.response.json().scheduledTime);"
         ],
         "type": "text/javascript"
        }
@@ -22604,7 +22605,8 @@
        "script": {
         "exec": [
          "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
-         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_b\", pm.response.json().id);"
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_b\", pm.response.json().id);",
+         "pm.test(\"BAK-7: B entra no fim (depois de A), mesmo pedindo agora\", () => pm.expect(new Date(pm.response.json().scheduledTime).getTime()).to.be.above(new Date(pm.collectionVariables.get(\"so_a_sched\")).getTime()));"
         ],
         "type": "text/javascript"
        }

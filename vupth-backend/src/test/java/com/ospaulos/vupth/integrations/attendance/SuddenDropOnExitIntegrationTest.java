@@ -12,7 +12,6 @@ import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepositor
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalIntervalRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.queue.offer.repository.SwapOfferRepository;
-import com.ospaulos.vupth.domain.queue.service.QueueService;
 import com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType;
 import com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
@@ -57,7 +56,6 @@ class SuddenDropOnExitIntegrationTest {
     @Autowired SwapOfferRepository swapOfferRepository;
     @Autowired EstablishmentRepository establishmentRepository;
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
-    @Autowired QueueService queueService;
 
     @MockBean PushNotificationPublisher pushPublisher;
 
@@ -117,8 +115,6 @@ class SuddenDropOnExitIntegrationTest {
     private void assertSecondGetsSuddenDrop(java.util.function.Function<Q, MockHttpServletRequestBuilder> exit) throws Exception {
         Q a = enqueue();
         Q b = enqueue();
-        // a entrada grava o horario pedido (agora); o recalculo poe B 40 min atras de A, como a fila real fica
-        queueService.recalculateAfterQueueChange(UUID.fromString(professionalId));
         OffsetDateTime before = attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().getScheduledTime();
         Mockito.clearInvocations(pushPublisher);
 

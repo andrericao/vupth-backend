@@ -778,6 +778,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setScheduledTime(request.scheduledTime());
         // item #40: se veio horario-alvo, entra como INTENCAO (sobrescreve o scheduledTime com o slot)
         applyIntentIfRequested(attendance, professional, establishment, request.targetTime());
+        if (!attendance.isIntent()) {
+            placeAtEndOfQueue(attendance, professional, establishment.getId());
+        }
 
         testRunService.tag(attendance); // teste ativo na loja (DEC-106)
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
@@ -787,6 +790,34 @@ public class AttendanceServiceImpl implements AttendanceService {
         log.info("[Attendance] createAttendance — created id={} totalValue={} intent={} targetTime={}",
                 saved.getId(), saved.getTotalValue(), saved.isIntent(), saved.getTargetTime());
         return AttendanceInQueueResponse.fromEntity(saved);
+    }
+
+    /**
+     * entrada-na-fila-sem-recalculo (BAK-7, 08/11): a fila e ordenada por scheduledTime e o app manda "agora" ao entrar; gravado
+     * assim, o novo ficava a frente de todos cuja previsao e depois de agora ate a proxima mudanca da fila. Entra depois do ultimo
+     * em espera, com a previsao do fim da fila (fim do ultimo, ou do atendimento atual); os outros nao mudam.
+     */
+    private void placeAtEndOfQueue(com.ospaulos.vupth.domain.attendance.model.Attendance attendance, Professional professional,
+                                   UUID establishmentId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        // previsao: fim do ultimo em espera (intencao nao consome a linha do tempo); sem ninguem, o fim do atendimento atual
+        OffsetDateTime slot = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)
+                .stream()
+                .filter(a -> !a.isIntent() && a.getScheduledTime() != null)
+                .map(a -> a.getScheduledTime().plusMinutes(a.getEstimatedMinutes()))
+                .max(java.util.Comparator.naturalOrder())
+                .orElseGet(() -> professional.getCurrentAttendance()
+                        .map(current -> now.plusMinutes(current.getRemainingMinutes()))
+                        .orElse(now));
+        if (slot.isBefore(now)) {
+            slot = now;
+        }
+        // horario pedido mais tarde que o fim da fila vale (nunca antes do fim: isso e que furava a fila)
+        OffsetDateTime requested = attendance.getScheduledTime();
+        if (requested != null && requested.isAfter(slot)) {
+            slot = requested;
+        }
+        attendance.setScheduledTime(slot);
     }
 
     @Override
@@ -810,6 +841,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setGuestName(request.clientName());
         attendance.setStatus(AttendanceStatus.SCHEDULED);
         attendance.setScheduledTime(OffsetDateTime.now());
+        placeAtEndOfQueue(attendance, professional, establishment.getId());
 
         // serviceItemIds is optional in the MVP
         if (request.serviceItemIds() != null && !request.serviceItemIds().isEmpty()) {
