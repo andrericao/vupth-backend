@@ -11,6 +11,11 @@ import java.util.UUID;
 
 /**
  * Representacao de uma oferta aberta de troca de posicao (Client C13), consumida pelo front-client.
+ *
+ * <p>{@code offeredTime} (pedido-de-troca-traz-horario, André 08/11): o horario previsto de atendimento
+ * que QUEM ACEITA passa a ter. Pedido de dentro da fila: a previsao atual do solicitante (a vaga dele).
+ * Pedido de fora da fila: o fim da fila (quem aceita cede a vaga e vai para o fim). Previsao, nao
+ * promessa: a fila anda. {@code null} quando a oferta nao esta mais aberta ou nao ha como estimar.</p>
  */
 public record SwapOfferResponse(
         UUID id,
@@ -23,9 +28,18 @@ public record SwapOfferResponse(
         List<UUID> serviceItemIds,
         UUID resultingAttendanceId,
         OffsetDateTime createdAt,
-        OffsetDateTime respondedAt
+        OffsetDateTime respondedAt,
+        OffsetDateTime offeredTime
 ) {
+    /** Sem fila em maos: dentro da fila, a previsao do solicitante; de fora, sem horario. */
     public static SwapOfferResponse from(SwapOffer o) {
+        OffsetDateTime offered = o.getStatus() == com.ospaulos.vupth.domain.queue.offer.SwapOfferStatus.OPEN
+                && o.getRequesterAttendance() != null
+                ? o.getRequesterAttendance().getScheduledTime() : null;
+        return from(o, offered);
+    }
+
+    public static SwapOfferResponse from(SwapOffer o, OffsetDateTime offeredTime) {
         return new SwapOfferResponse(
                 o.getId(),
                 o.getStatus(),
@@ -38,7 +52,8 @@ public record SwapOfferResponse(
                         : o.getServiceItems().stream().map(ServiceItem::getId).toList(),
                 o.getResultingAttendance() != null ? o.getResultingAttendance().getId() : null,
                 o.getCreatedAt(),
-                o.getRespondedAt()
+                o.getRespondedAt(),
+                offeredTime
         );
     }
 }

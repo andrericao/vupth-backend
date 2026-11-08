@@ -258,6 +258,51 @@ class SwapOfferInQueueIntegrationTest {
         assertThat(r.getResponse().getStatus()).isEqualTo(422);
     }
 
+    @Test @Order(14)
+    @DisplayName("um-pedido-de-troca-por-cliente: segundo pedido com um OPEN -> 409 QUEUE_SWAP_OFFER_ALREADY_OPEN")
+    void create_secondWhileOpen_409() throws Exception {
+        enqueue();
+        Q b = enqueue();
+        String first = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+
+        MvcResult r = createInQueue(b.token(), b.id(), SwapOfferDirection.LATER);
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code"))
+                .isEqualTo("QUEUE_SWAP_OFFER_ALREADY_OPEN");
+        assertThat(swapOfferRepository.findAll()).hasSize(1);
+
+        // Cancelado o primeiro, o cliente volta a poder pedir.
+        mvc.perform(delete("/swap-offers/{id}", first).header("Authorization", b.token()))
+                .andExpect(status().isNoContent());
+        assertThat(createInQueue(b.token(), b.id(), SwapOfferDirection.EARLIER).getResponse().getStatus())
+                .isEqualTo(201);
+    }
+
+    @Test @Order(15)
+    @DisplayName("pedido-de-troca-traz-horario: offeredTime = previsao do solicitante (criar, /me e lista)")
+    void offeredTime_isRequesterSlot() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        MvcResult r = createInQueue(b.token(), b.id(), SwapOfferDirection.EARLIER);
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        String offer = new JSONObject(r.getResponse().getContentAsString()).getString("id");
+        OffsetDateTime bSlot = attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().getScheduledTime();
+
+        OffsetDateTime created = OffsetDateTime.parse(
+                new JSONObject(r.getResponse().getContentAsString()).getString("offeredTime"));
+        assertThat(created.toInstant()).isEqualTo(bSlot.toInstant());
+
+        JSONArray mine = new JSONArray(mvc.perform(get("/swap-offers/me").header("Authorization", b.token()))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(OffsetDateTime.parse(mine.getJSONObject(0).getString("offeredTime")).toInstant())
+                .isEqualTo(bSlot.toInstant());
+
+        JSONArray acceptable = listAcceptable(a.token());
+        assertThat(listContains(acceptable, offer)).isTrue();
+        assertThat(OffsetDateTime.parse(acceptable.getJSONObject(0).getString("offeredTime")).toInstant())
+                .isEqualTo(bSlot.toInstant());
+    }
+
     // ── Listar (elegibilidade por posicao/direcao) ────────────────
 
     @Test @Order(20)

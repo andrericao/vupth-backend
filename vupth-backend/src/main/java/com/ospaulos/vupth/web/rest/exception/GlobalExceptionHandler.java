@@ -396,6 +396,14 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "QUEUE_SWAP_OFFER_NOT_ALLOWED");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.queue.offer.exception.SwapOfferAlreadyOpenException.class)
+    public ResponseEntity<ErrorResponse> handleSwapOfferAlreadyOpen(
+            com.ospaulos.vupth.domain.queue.offer.exception.SwapOfferAlreadyOpenException ex,
+            HttpServletRequest req) {
+        log.warn("[409] SwapOfferAlreadyOpen | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "QUEUE_SWAP_OFFER_ALREADY_OPEN");
+    }
+
     @ExceptionHandler(SwapOfferNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleSwapOfferNotFound(
             SwapOfferNotFoundException ex, HttpServletRequest req) {

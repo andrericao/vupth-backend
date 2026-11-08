@@ -22,6 +22,7 @@ import com.ospaulos.vupth.domain.serviceItem.model.ServiceItem;
 import com.ospaulos.vupth.domain.serviceItem.repository.ServiceItemRepository;
 import com.ospaulos.vupth.domain.queue.offer.SwapOfferDirection;
 import com.ospaulos.vupth.domain.queue.offer.SwapOfferStatus;
+import com.ospaulos.vupth.domain.queue.offer.exception.SwapOfferAlreadyOpenException;
 import com.ospaulos.vupth.domain.queue.offer.exception.SwapOfferNotAllowedException;
 import com.ospaulos.vupth.domain.queue.offer.exception.SwapOfferNotFoundException;
 import com.ospaulos.vupth.domain.queue.offer.model.SwapOffer;
@@ -98,6 +99,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                     "So um atendimento aguardando (SCHEDULED) pode ofertar troca. Status atual: "
                             + attendance.getStatus());
         }
+        assertNoOpenOffer(requesterClientId);
 
         SwapOffer offer = new SwapOffer();
         offer.setRequesterClient(attendance.getClient());
@@ -112,7 +114,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         notifyEligible(offer);
 
         log.info("[SwapOffer] create — oferta {} publicada (OPEN, {})", offer.getId(), request.direction());
-        return SwapOfferResponse.from(offer);
+        return withOfferedTime(offer);
     }
 
     /**
@@ -164,6 +166,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             throw new SwapOfferNotAllowedException(
                     "Voce ja esta na fila deste profissional — publique a oferta com o seu attendanceId.");
         }
+        assertNoOpenOffer(requesterClientId);
 
         SwapOffer offer = new SwapOffer();
         offer.setRequesterClient(client);
@@ -180,7 +183,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
 
         log.info("[SwapOffer] create — oferta {} publicada de FORA da fila (OPEN, EARLIER, {} servico(s))",
                 offer.getId(), serviceItems.size());
-        return SwapOfferResponse.from(offer);
+        return withOfferedTime(offer);
     }
 
     @Override
@@ -207,7 +210,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                 // D14: so as ofertas com duracao compativel chegam na lista
                 .filter(o -> SwapDurationRule.compatible(
                         requesterMinutes(o), callerAttendance.getEstimatedTotalMinutes()))
-                .map(SwapOfferResponse::from)
+                .map(o -> SwapOfferResponse.from(o, offeredTime(o, queue)))
                 .toList();
     }
 
@@ -216,7 +219,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
     public List<SwapOfferResponse> listMine(UUID requesterClientId) {
         return swapOfferRepository.findByRequesterClientAndStatus(requesterClientId, SwapOfferStatus.OPEN)
                 .stream()
-                .map(SwapOfferResponse::from)
+                .map(this::withOfferedTime)
                 .toList();
     }
 
@@ -369,6 +372,39 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         swapOfferRepository.saveAll(open);
         log.info("[SwapOffer] expireOpenOffersForAttendance — atendimento {} saiu da fila, {} oferta(s) EXPIRED",
                 attendanceId, open.size());
+    }
+
+    /** um-pedido-de-troca-por-cliente (André, 08/11): um pedido OPEN por cliente; o segundo e 409. */
+    private void assertNoOpenOffer(UUID requesterClientId) {
+        if (swapOfferRepository.existsByRequesterClientIdAndStatus(requesterClientId, SwapOfferStatus.OPEN)) {
+            throw new SwapOfferAlreadyOpenException();
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Horario oferecido (pedido-de-troca-traz-horario)
+    // ─────────────────────────────────────────────────────────────
+
+    private SwapOfferResponse withOfferedTime(SwapOffer offer) {
+        QueueSnapshot queue = offer.isFromQueue()
+                ? null : snapshot(offer.getProfessional().getId(), offer.getEstablishment().getId());
+        return SwapOfferResponse.from(offer, offeredTime(offer, queue));
+    }
+
+    /**
+     * Horario previsto que quem aceita passa a ter. Dentro da fila: a vaga atual do solicitante (troca
+     * 1-por-1). De fora: o fim da fila, onde quem aceita vai parar (ultimo da fila + a duracao dele).
+     */
+    private static OffsetDateTime offeredTime(SwapOffer offer, QueueSnapshot queue) {
+        if (offer.isFromQueue()) {
+            return offer.getRequesterAttendance().getScheduledTime();
+        }
+        if (queue == null || queue.waiting().isEmpty()) {
+            return null;
+        }
+        Attendance last = queue.waiting().get(queue.waiting().size() - 1);
+        return last.getScheduledTime() == null ? null
+                : last.getScheduledTime().plusMinutes(last.getEstimatedTotalMinutes());
     }
 
     // ─────────────────────────────────────────────────────────────

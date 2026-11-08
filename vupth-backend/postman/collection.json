@@ -22646,6 +22646,7 @@
          "  pm.collectionVariables.set(\"so_offer_id\", o.id);",
          "  pm.test(\"nasce OPEN / EARLIER\", () => { pm.expect(o.status).to.equal(\"OPEN\"); pm.expect(o.direction).to.equal(\"EARLIER\"); });",
          "  pm.test(\"aponta o atendimento do solicitante\", () => pm.expect(o.requesterAttendanceId).to.equal(pm.collectionVariables.get(\"so_att_b\")));",
+         "  pm.test(\"traz o horario oferecido (offeredTime)\", () => pm.expect(o.offeredTime).to.be.a(\"string\"));",
          "}"
         ],
         "type": "text/javascript"
@@ -22672,6 +22673,44 @@
       "body": {
        "mode": "raw",
        "raw": "{\"attendanceId\":\"{{so_att_b}}\",\"direction\":\"EARLIER\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] B pede outra troca com uma em aberto -> 409 QUEUE_SWAP_OFFER_ALREADY_OPEN",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"codigo estavel\", () => pm.expect(pm.response.json().code).to.equal(\"QUEUE_SWAP_OFFER_ALREADY_OPEN\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"attendanceId\":\"{{so_att_b}}\",\"direction\":\"LATER\"}"
       }
      },
      "response": []
@@ -22764,6 +22803,10 @@
          "pm.test(\"EARLIER visivel a quem esta a frente\", () => {",
          "  const ids = pm.response.json().map(o => o.id);",
          "  pm.expect(ids).to.include(pm.collectionVariables.get(\"so_offer_id\"));",
+         "});",
+         "pm.test(\"cada pedido traz o horario oferecido (offeredTime)\", () => {",
+         "  const o = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"so_offer_id\"));",
+         "  pm.expect(o.offeredTime).to.be.a(\"string\");",
          "});"
         ],
         "type": "text/javascript"
