@@ -124,7 +124,7 @@ class FitInRequestServiceTest {
                 now.plusDays(1), BigDecimal.TEN))).hasMessageContaining("hoje");
         assertThatThrownBy(() -> service.create(clientId, command(new BigDecimal("-1")))).hasMessageContaining("negativo");
         item.setProfessional(new Professional(new BaseUser("o@x.com")));
-        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("servicos deste profissional");
+        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("serviços deste profissional");
         item.setProfessional(professional);
         when(repository.existsByClientIdAndProfessionalIdAndStatusIn(eq(clientId), eq(professionalId), any())).thenReturn(true);
         assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("já tem um pedido");

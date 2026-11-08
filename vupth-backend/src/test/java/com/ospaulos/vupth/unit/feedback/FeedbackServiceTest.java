@@ -37,7 +37,7 @@ class FeedbackServiceTest {
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(sender).send(eq("caixa@vupth.test"), eq("[VUPTH · Partner · 1.4.2] feedback"), body.capture());
-        assertThat(body.getValue()).contains("Responder para: ana@exemplo.com", "Usuario: " + user,
+        assertThat(body.getValue()).contains("Responder para: ana@exemplo.com", "Usuário: " + user,
                 "Aparelho: Pixel 8", "Categoria: SUGESTAO", "Gostei\nmuito");
     }
 
