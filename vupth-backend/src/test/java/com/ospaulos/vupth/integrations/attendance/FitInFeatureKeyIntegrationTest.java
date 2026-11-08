@@ -130,7 +130,10 @@ class FitInFeatureKeyIntegrationTest {
         MvcResult create = mvc.perform(post("/attendances/fit-in-requests").contentType(MediaType.APPLICATION_JSON)
                 .header("Authorization", clientToken).content(body("15.01"))).andReturn();
         assertThat(create.getResponse().getStatus()).isBetween(200, 201);
-        this.requestId = new JSONObject(create.getResponse().getContentAsString()).getString("id");
+        JSONObject created = new JSONObject(create.getResponse().getContentAsString());
+        this.requestId = created.getString("id");
+        assertThat(created.getString("establishment_name")).isNotBlank();
+        assertThat(created.has("professional_name") || created.has("establishment_name")).isTrue();
 
         MvcResult accepted = mvc.perform(put("/attendances/fit-in-requests/{id}/accept", requestId).header("Authorization", proToken))
                 .andReturn();

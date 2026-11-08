@@ -78,6 +78,7 @@ class FitInRequestServiceTest {
         professional.setOperationMode(OperationMode.QUEUE);
         Establishment establishment = new Establishment();
         establishment.setId(UUID.randomUUID());
+        establishment.setName("Loja X");
         professional.setEstablishment(establishment);
         client = new Client(new BaseUser("c@x.com"));
         client.setId(clientId);
@@ -88,6 +89,16 @@ class FitInRequestServiceTest {
         when(clientRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(serviceItemRepository.findAllById(any())).thenReturn(List.of(item));
         when(repository.save(any(FitInRequest.class))).thenAnswer(i -> i.getArgument(0));
+        // fila de verdade: 5 em espera, de 30 em 30 min; o pedido para daqui a 2 h fica depois de 4 (o servidor conta)
+        List<Attendance> waiting = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            Attendance w = new Attendance();
+            w.setId(UUID.randomUUID());
+            w.setScheduledTime(now.plusMinutes(30L * i));
+            waiting.add(w);
+        }
+        when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professionalId, establishment.getId()))
+                .thenReturn(waiting);
     }
 
     private FitInRequestService.CreateCommand command(BigDecimal extra) {
@@ -114,8 +125,11 @@ class FitInRequestServiceTest {
     @Test
     @DisplayName("pedir: nasce PENDING, o profissional e avisado; so hoje, num horario que nao passou; adicional nao negativo; so servico dele; um aberto por vez")
     void create() {
-        var view = service.create(clientId, command(new BigDecimal("10")));
+        var view = service.create(clientId, new FitInRequestService.CreateCommand(professionalId, List.of(item.getId()), 99,
+                now.plusHours(2), new BigDecimal("10")));
         assertThat(view.status()).isEqualTo(FitInStatus.PENDING);
+        assertThat(view.aheadCount()).as("o ahead_count do app (99) e ignorado: o servidor conta pela fila e o horario").isEqualTo(4);
+        assertThat(view.establishmentName()).isEqualTo("Loja X");
         assertThat(view.currentExtra()).isEqualByComparingTo("10.00");
         assertThat(view.lastOfferBy()).isEqualTo("CLIENT");
         verify(push).notifyUser(eq(professionalId), any(), any(), anyMap());
