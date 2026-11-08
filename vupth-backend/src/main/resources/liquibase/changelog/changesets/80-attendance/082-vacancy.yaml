@@ -1,0 +1,79 @@
+databaseChangeLog:
+  # vaga-aberta-por-queda (DEC-191, Andre 08/11): a vaga do tempo livre que a queda brusca abre, oferecida a quem cabe (o aceite e
+  # atomico: UPDATE condicional em status), o monitoramento de vaga de quem nao esta na fila e a quem cada vaga foi oferecida.
+  - changeSet:
+      id: 082-vacancy
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists: {tableName: vacancy}
+      changes:
+        - createTable:
+            tableName: vacancy
+            columns:
+              - column: {name: id, type: UUID, constraints: {primaryKey: true, nullable: false}}
+              - column: {name: professional_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: establishment_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: source_attendance_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: starts_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+              - column: {name: ends_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+              - column: {name: status, type: VARCHAR(10), constraints: {nullable: false}}
+              - column: {name: filled_by_client_id, type: UUID}
+              - column: {name: filled_attendance_id, type: UUID}
+              - column: {name: filled_from_queue, type: BOOLEAN, defaultValueBoolean: false, constraints: {nullable: false}}
+              - column: {name: created_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+              - column: {name: filled_at, type: "TIMESTAMP WITH TIME ZONE"}
+        - createIndex:
+            tableName: vacancy
+            indexName: idx_vacancy_professional_status
+            columns:
+              - column: {name: professional_id}
+              - column: {name: status}
+        - createIndex:
+            tableName: vacancy
+            indexName: idx_vacancy_source
+            columns:
+              - column: {name: source_attendance_id}
+        - createTable:
+            tableName: vacancy_watch
+            columns:
+              - column: {name: id, type: UUID, constraints: {primaryKey: true, nullable: false}}
+              - column: {name: client_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: establishment_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: professional_id, type: UUID}
+              - column: {name: service_type, type: VARCHAR(40), constraints: {nullable: false}}
+              - column: {name: valid_until, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+              - column: {name: status, type: VARCHAR(10), constraints: {nullable: false}}
+              - column: {name: created_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+        - createIndex:
+            tableName: vacancy_watch
+            indexName: idx_vacancy_watch_establishment
+            columns:
+              - column: {name: establishment_id}
+              - column: {name: status}
+        - createIndex:
+            tableName: vacancy_watch
+            indexName: idx_vacancy_watch_client
+            columns:
+              - column: {name: client_id}
+              - column: {name: status}
+        - createTable:
+            tableName: vacancy_notice
+            columns:
+              - column: {name: id, type: UUID, constraints: {primaryKey: true, nullable: false}}
+              - column: {name: vacancy_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: client_id, type: UUID, constraints: {nullable: false}}
+              - column: {name: attendance_id, type: UUID}
+              - column: {name: watch_id, type: UUID}
+              - column: {name: created_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+        - createIndex:
+            tableName: vacancy_notice
+            indexName: idx_vacancy_notice_vacancy
+            columns:
+              - column: {name: vacancy_id}
+        - createIndex:
+            tableName: vacancy_notice
+            indexName: idx_vacancy_notice_client
+            columns:
+              - column: {name: client_id}

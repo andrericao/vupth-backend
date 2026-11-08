@@ -39,6 +39,7 @@ public class SuddenDropService {
     private final AttendanceRepository attendanceRepository;
     private final EarlierTurnService earlierTurnService;
     private final QueueSwapService swapService;
+    private final com.ospaulos.vupth.domain.queue.vacancy.service.VacancyService vacancyService;
 
     public record Option(
             @JsonProperty("action") String action,
@@ -59,6 +60,8 @@ public class SuddenDropService {
         if (attendance.getSuddenDropAt() == null) {
             throw new AttendanceInvalidStatusException("Não há queda de estimativa aberta para este atendimento");
         }
+        // DEC-191: o "ok" de quem subiu e ficar com a vaga do tempo livre, se ninguem levou antes
+        vacancyService.sourceAcknowledged(attendanceId, clientId);
         OffsetDateTime promised = earlierTurnService.acceptEarlierTurn(attendanceId, clientId);
         attendance.setSuddenDropAt(null); // regras normais a partir daqui
         attendanceRepository.save(attendance);

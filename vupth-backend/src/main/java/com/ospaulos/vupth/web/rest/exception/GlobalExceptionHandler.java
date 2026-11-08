@@ -1022,6 +1022,13 @@ public class GlobalExceptionHandler {
         return build(ex.getStatus(), ex.getMessage(), ex.getCode());
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.queue.vacancy.exception.VacancyException.class)
+    public ResponseEntity<ErrorResponse> handleVacancy(
+            com.ospaulos.vupth.domain.queue.vacancy.exception.VacancyException ex, HttpServletRequest req) {
+        log.warn("[{}] Vacancy {} | {} {}", ex.getStatus().value(), ex.getCode(), req.getMethod(), req.getRequestURI());
+        return build(ex.getStatus(), ex.getMessage(), ex.getCode());
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.feature.AppFeatureNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleAppFeatureNotFound(
             com.ospaulos.vupth.domain.feature.AppFeatureNotFoundException ex, HttpServletRequest req) {

@@ -698,4 +698,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
     @Query("UPDATE Attendance a SET a.fitInExtra = :extra WHERE a.id = :id")
     int setFitInExtra(@Param("id") UUID id, @Param("extra") java.math.BigDecimal extra);
+
+    /** DEC-191: os atendimentos vivos de um cliente (para recusar vaga no mesmo horario). */
+    List<Attendance> findByClient_IdAndStatusIn(UUID clientId, List<AttendanceStatus> statuses);
 }

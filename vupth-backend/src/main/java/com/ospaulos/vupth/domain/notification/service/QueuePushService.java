@@ -42,6 +42,7 @@ public class QueuePushService {
 
     private final AttendanceRepository attendanceRepository;
     private final PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.queue.vacancy.service.VacancyService vacancyService;
 
     /**
      * DEC-128 (queda brusca da estimativa): um push so, no lugar do "sua vez adiantou", com o horario novo; o cliente toca, ve o horario
@@ -68,6 +69,12 @@ public class QueuePushService {
                     "Sua vez adiantou" + (hhmm.isEmpty() ? "" : " para as " + hhmm) + ". Veja o horário e confirme.", data);
             a.setSuddenDropNotified(true);
             attendanceRepository.save(a);
+            // DEC-191: o tempo livre da queda vira vaga, oferecida a quem cabe (best-effort: o aviso da queda nunca quebra)
+            try {
+                vacancyService.openFor(a);
+            } catch (Exception e) {
+                log.warn("[Vacancy] nao abriu a vaga da queda de {}: {}", a.getId(), e.getMessage());
+            }
             log.info("[PUSH] sudden-drop — client={} attendance={} novo={}", a.getClient().getId(), a.getId(), newTime);
         }
     }

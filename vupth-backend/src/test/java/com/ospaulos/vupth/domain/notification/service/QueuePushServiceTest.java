@@ -30,6 +30,7 @@ class QueuePushServiceTest {
 
     @Mock AttendanceRepository attendanceRepository;
     @Mock PushNotificationPublisher pushPublisher;
+    @Mock com.ospaulos.vupth.domain.queue.vacancy.service.VacancyService vacancyService;
     @InjectMocks QueuePushService service;
 
     private final UUID establishmentId = UUID.randomUUID();
