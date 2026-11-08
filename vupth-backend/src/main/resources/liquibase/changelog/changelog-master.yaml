@@ -665,3 +665,6 @@ databaseChangeLog:
   - include:
       file: changesets/97-finance/080-admin-session.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/97-finance/081-fit-in-extra.yaml
+      relativeToChangeLogFile: true

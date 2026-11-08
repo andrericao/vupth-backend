@@ -101,7 +101,9 @@ public class CouponCreditService {
             return a.getDiscount();
         }
         // pelo Asaas o profissional recebe o split (ja sem a tarifa, que o app paga): o app repassa o resto (decisao do Andre, 29/10)
-        BigDecimal received = a.isViaGateway() ? a.getAsaasSplitAmount() : a.getAmountDue();
+        // o adicional do encaixe (DEC-136) nao entra na conta do desconto: tira a metade do profissional (gateway) ou o adicional todo
+        BigDecimal received = a.isViaGateway() ? a.getAsaasSplitAmount().subtract(a.getFitInProfessionalShare())
+                : a.getAmountDue().subtract(a.getFitInExtra());
         BigDecimal entitled = feeService == null ? a.getProReceives()
                 : com.ospaulos.vupth.domain.feature.ProfessionalFeeService.entitled(a, feeService.active(a.getProfessional().getId()));
         return entitled.subtract(received).max(BigDecimal.ZERO);

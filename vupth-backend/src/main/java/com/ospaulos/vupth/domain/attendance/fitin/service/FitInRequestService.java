@@ -59,6 +59,7 @@ public class FitInRequestService {
     private final AttendanceService attendanceService;
     private final ProfessionalService professionalService;
     private final PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.feature.AppFeatureService features;
 
     private Clock clock = Clock.systemDefaultZone();
 
@@ -79,6 +80,7 @@ public class FitInRequestService {
                                 BigDecimal extra) {}
 
     public View create(UUID clientId, CreateCommand cmd) {
+        requireEnabled(clientId);
         Professional professional = professionalRepository.findById(cmd.professionalId())
                 .orElseThrow(() -> new ProfessionalNotFoundException(cmd.professionalId()));
         Client client = clientRepository.findById(clientId).orElseThrow(FitInException::notFound);
@@ -125,6 +127,7 @@ public class FitInRequestService {
 
     @Transactional
     public List<View> list(UUID userId) {
+        requireEnabled(userId);
         List<FitInRequest> mine = new ArrayList<>(repository.findByProfessionalIdOrderByCreatedAtDesc(userId));
         repository.findByClientIdOrderByCreatedAtDesc(userId).stream()
                 .filter(r -> mine.stream().noneMatch(m -> m.getId().equals(r.getId()))).forEach(mine::add);
@@ -134,6 +137,7 @@ public class FitInRequestService {
 
     @Transactional
     public View get(UUID id, UUID userId) {
+        requireEnabled(userId);
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         return view(req);
@@ -152,6 +156,9 @@ public class FitInRequestService {
         List<ServiceItem> items = serviceItemRepository.findAllById(req.serviceItems());
         Attendance attendance = attendanceService.createScheduledFromCutRequest(pro, pro.getEstablishment(), client, items);
         professionalService.fitInAttendance(pro.getId(), attendance.getId(), req.getAheadCount());
+        // DEC-136: o adicional vai na mesma cobranca do corte (metade do profissional, metade do app)
+        attendance.setFitInExtra(req.getCurrentExtra());
+        attendanceRepository.save(attendance);
         req.setStatus(FitInStatus.ACCEPTED);
         req.setFinalExtra(req.getCurrentExtra());
         req.setResultingAttendanceId(attendance.getId());
@@ -208,6 +215,7 @@ public class FitInRequestService {
     /** Apoio ao profissional (DEC-140): so ele. Avisa se passa do fechamento; ele decide ao aceitar. */
     @Transactional(readOnly = true)
     public Support support(UUID id, UUID userId) {
+        requireEnabled(userId);
         FitInRequest req = load(id, userId);
         if (!userId.equals(req.getProfessionalId())) {
             throw FitInException.notFound();
@@ -235,6 +243,13 @@ public class FitInRequestService {
 
     // ── internos ──
 
+    /** DEC-190: a chave 'encaixe' do Recursos desligada para a conta = o encaixe nao existe para ela. */
+    private void requireEnabled(UUID userId) {
+        if (!features.isEnabled(com.ospaulos.vupth.domain.feature.AppFeatureService.FIT_IN, userId)) {
+            throw FitInException.disabled();
+        }
+    }
+
     private FitInRequest load(UUID id, UUID userId) {
         FitInRequest req = repository.findById(id).orElseThrow(FitInException::notFound);
         if (!req.involves(userId)) {
@@ -244,6 +259,7 @@ public class FitInRequestService {
     }
 
     private FitInRequest openFor(UUID id, UUID userId) {
+        requireEnabled(userId);
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         if (!req.getStatus().open()) {

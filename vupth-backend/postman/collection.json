@@ -22368,6 +22368,44 @@
      "response": []
     },
     {
+     "name": "encaixe com a chave desligada (DEC-190) -> 404 FIT_IN_DISABLED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+         "pm.test(\"code FIT_IN_DISABLED\", () => pm.expect(pm.response.json().code).to.eql(\"FIT_IN_DISABLED\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/fit-in-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professional_id\":\"{{so_prof_id}}\",\"service_item_ids\":[\"{{so_service_item_id}}\"],\"ahead_count\":0,\"desired_time\":\"{{$isoTimestamp}}\",\"extra\":10}"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "PATCH /professional/me/accepting-new → abre a fila (o profissional nasce com ela fechada)",
      "event": [
       {

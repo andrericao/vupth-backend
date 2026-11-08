@@ -105,6 +105,12 @@ public class Attendance implements Serializable {
      */
     @Column(name = "discount", nullable = false, precision = 10, scale = 2)
     private BigDecimal discount = BigDecimal.ZERO;
+    /**
+     * encaixe-diluido (DEC-136/190): o adicional negociado no encaixe, na mesma cobranca do corte e sem relacao com o preco. Metade do
+     * profissional ({@link #getFitInProfessionalShare()}), metade do app ({@link #getFitInAppShare()}). Zero fora do encaixe.
+     */
+    @Column(name = "fit_in_extra", nullable = false, precision = 10, scale = 2)
+    private BigDecimal fitInExtra = BigDecimal.ZERO;
 
     /** DEC-127: quando o profissional iniciou o corte com promocao; so entao ela conta para o cliente (pedido so reserva). */
     @Column(name = "coupon_counted_at")
@@ -531,11 +537,27 @@ public class Attendance implements Serializable {
         return this.estimatedMinutes != null ? this.estimatedMinutes : 0;
     }
 
-    /** O que o cliente paga pelo corte: o preco cheio menos o desconto do cupom. */
+    /** O que o cliente paga pelo corte: o preco cheio menos o desconto do cupom, mais o adicional do encaixe. */
     @Transient
     public BigDecimal getAmountDue() {
         BigDecimal d = this.discount != null ? this.discount : BigDecimal.ZERO;
-        return getTotalValue().subtract(d).max(BigDecimal.ZERO);
+        return getTotalValue().subtract(d).max(BigDecimal.ZERO).add(getFitInExtra());
+    }
+
+    @Transient
+    public BigDecimal getFitInExtra() {
+        return this.fitInExtra != null ? this.fitInExtra : BigDecimal.ZERO;
+    }
+
+    /** Metade do adicional do encaixe para o profissional (o centavo impar fica com o app). */
+    @Transient
+    public BigDecimal getFitInProfessionalShare() {
+        return getFitInExtra().divide(BigDecimal.valueOf(2), 2, java.math.RoundingMode.DOWN);
+    }
+
+    @Transient
+    public BigDecimal getFitInAppShare() {
+        return getFitInExtra().subtract(getFitInProfessionalShare());
     }
 
     @Transient

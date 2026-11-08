@@ -38,6 +38,8 @@ public class AppFeatureService {
 
     public static final String ASAAS_SPLIT = "asaas_split";
     public static final String PROFESSIONAL_PAYS_FEE = "profissional_paga_taxa";
+    /** encaixe-diluido (DEC-190): desligada, nenhum endpoint do encaixe funciona. */
+    public static final String FIT_IN = "encaixe";
 
     private final AppFeatureRepository features;
     private final AppFeatureHistoryRepository history;
