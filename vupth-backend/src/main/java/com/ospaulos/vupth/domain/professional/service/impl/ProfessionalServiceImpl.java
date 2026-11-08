@@ -198,6 +198,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             if (noShow) {
                 // nao-chegou-tres-atrasos (24/10): no 3o "Nao chegou" o cliente e multado e SAI da fila (REMOVED, a loja tirando),
                 // em qualquer loja. A multa fica pendente; o contador zera (a 2a multa so vem apos mais 3 atrasos) e pagar tambem zera.
+                attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
                 attendance.setStatus(AttendanceStatus.REMOVED);
                 attendanceRepository.save(attendance);
             } else {

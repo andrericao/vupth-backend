@@ -671,3 +671,6 @@ databaseChangeLog:
   - include:
       file: changesets/80-attendance/082-vacancy.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/083-panel-data.yaml
+      relativeToChangeLogFile: true

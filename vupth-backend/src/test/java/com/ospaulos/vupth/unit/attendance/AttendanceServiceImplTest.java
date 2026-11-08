@@ -99,6 +99,7 @@ class AttendanceServiceImplTest {
     @Mock com.ospaulos.vupth.domain.testrun.service.TestRunService testRunService;
     @Mock com.ospaulos.vupth.domain.campaign.service.CouponService couponService;
     @Mock com.ospaulos.vupth.domain.client.service.ClientAbsenceService clientAbsenceService;
+    @Mock com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimateRepository estimateRepository;
     @InjectMocks AttendanceServiceImpl attendanceService;
 
     // shared test data

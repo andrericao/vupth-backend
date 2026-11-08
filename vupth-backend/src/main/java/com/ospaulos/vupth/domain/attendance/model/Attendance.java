@@ -67,6 +67,42 @@ public class Attendance implements Serializable {
     @Column(name = "status", nullable = false)
     private AttendanceStatus status;
 
+    /**
+     * guardar-dados-do-painel (Andre, 08/11): a saida da fila sem atendimento (o cliente cancelou ou saiu, ou a loja tirou). A hora, a
+     * posicao e o horario previsto naquele momento; e a base da "desistencia da fila" do painel. Dado que nao e guardado nao volta.
+     */
+    @Column(name = "left_at")
+    private OffsetDateTime leftAt;
+    @Column(name = "left_position")
+    private Integer leftPosition;
+    @Column(name = "left_expected_start")
+    private OffsetDateTime leftExpectedStart;
+
+    /** A resposta do cliente a queda brusca (DEC-128): OK, NEED_TIME, PASS_TURN, LEFT ou VACANCY_TAKEN (outro levou a vaga). */
+    @Column(name = "sudden_drop_response", length = 16)
+    private String suddenDropResponse;
+    @Column(name = "sudden_drop_response_at")
+    private OffsetDateTime suddenDropResponseAt;
+
+    /** Troca o estado e, se o atendimento saiu da espera sem ser atendido, carimba a hora e o horario previsto da saida. */
+    public void setStatus(AttendanceStatus status) {
+        boolean wasWaiting = this.status == AttendanceStatus.SCHEDULED || this.status == AttendanceStatus.LATE;
+        if (wasWaiting && (status == AttendanceStatus.CANCELLED || status == AttendanceStatus.REMOVED) && this.leftAt == null) {
+            this.leftAt = OffsetDateTime.now();
+            this.leftExpectedStart = this.scheduledTime;
+            if (this.suddenDropAt != null && this.suddenDropResponse == null) {
+                recordSuddenDropResponse("LEFT", this.leftAt);
+            }
+        }
+        this.status = status;
+    }
+
+    /** Guarda a primeira resposta a queda brusca aberta. */
+    public void recordSuddenDropResponse(String response, OffsetDateTime at) {
+        this.suddenDropResponse = response;
+        this.suddenDropResponseAt = at;
+    }
+
     @Column(name = "scheduled_time", nullable = false)
     private OffsetDateTime scheduledTime;
 

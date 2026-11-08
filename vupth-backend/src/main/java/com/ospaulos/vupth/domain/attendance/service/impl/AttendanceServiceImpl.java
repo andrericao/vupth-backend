@@ -77,6 +77,7 @@ import java.util.stream.Collectors;
 public class AttendanceServiceImpl implements AttendanceService {
 
     private final AttendanceRepository attendanceRepository;
+    private final com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimateRepository estimateRepository;
 
     /** estorno-asaas-casos (DEC-137, caso 2): sem o gateway (testes de unidade) nada a cancelar. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -216,6 +217,9 @@ public class AttendanceServiceImpl implements AttendanceService {
             // D4: o horario prometido — ninguem e marcado atrasado antes dele + 5 min.
             saved.setPromisedTime(now.plusMinutes(waitAtEntry));
             attendanceRepository.save(saved);
+            // guardar-dados-do-painel: a 1a previsao do historico e a prometida na entrada
+            estimateRepository.save(new com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimate(
+                    saved.getId(), saved.getPromisedTime(), now));
         } catch (Exception e) {
             log.warn("[Attendance] lockMealsAtIngress falhou para {}: {}", saved.getId(), e.getMessage());
         }
@@ -975,6 +979,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // marcar CANCELLED, enquanto ainda esta na fila de espera.
         registerExitPenaltyIfApplicable(attendance, acknowledgedPenalty);
 
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
@@ -1125,6 +1130,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     public AttendanceInQueueResponse cancelAttendance(com.ospaulos.vupth.domain.attendance.model.Attendance attendance) {
         log.info("[Attendance] cancelAttendance(entity) — attendanceId={}", attendance.getId());
 
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
@@ -1157,6 +1163,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // D4: sair da fila e o mesmo ato que cancelar para a multa.
         registerExitPenaltyIfApplicable(attendance, acknowledgedPenalty);
 
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         Attendance saved = attendanceRepository.save(attendance);
@@ -1443,6 +1450,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         // Quem tirou foi o PROFISSIONAL: REMOVED, nao CANCELLED (18/09). O cliente desistindo
         // continua CANCELLED — e a distincao que o app precisa para contar a historia certa.
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.REMOVED);
         Attendance saved = attendanceRepository.save(attendance);
 

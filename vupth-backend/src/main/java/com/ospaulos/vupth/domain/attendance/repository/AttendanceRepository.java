@@ -701,4 +701,18 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
 
     /** DEC-191: os atendimentos vivos de um cliente (para recusar vaga no mesmo horario). */
     List<Attendance> findByClient_IdAndStatusIn(UUID clientId, List<AttendanceStatus> statuses);
+
+    /** guardar-dados-do-painel: a posicao (1, 2, ...) do atendimento na fila de espera agora; nulo se nao esta esperando. */
+    default Integer waitingPositionOf(Attendance a) {
+        if (a.getProfessional() == null || a.getEstablishment() == null) {
+            return null;
+        }
+        List<Attendance> waiting = findWaitingQueueByProfessionalAndEstablishment(a.getProfessional().getId(), a.getEstablishment().getId());
+        for (int i = 0; i < waiting.size(); i++) {
+            if (waiting.get(i).getId().equals(a.getId())) {
+                return i + 1;
+            }
+        }
+        return null;
+    }
 }

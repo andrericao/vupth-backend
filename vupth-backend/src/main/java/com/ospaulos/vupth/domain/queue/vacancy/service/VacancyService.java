@@ -361,6 +361,9 @@ public class VacancyService {
     private void sendSourceBack(Attendance source, Vacancy v) {
         if (source != null && WAITING.contains(source.getStatus())) {
             source.setScheduledTime(v.getEndsAt());
+            if (source.getSuddenDropResponse() == null) {
+                source.recordSuddenDropResponse("VACANCY_TAKEN", OffsetDateTime.now()); // guardar-dados-do-painel
+            }
             attendanceRepository.save(source);
         }
     }
