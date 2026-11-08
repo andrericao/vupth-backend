@@ -180,10 +180,10 @@ public class AdminSessionService {
     }
 
     private static AdminTotpException invalid() {
-        return new AdminTotpException(HttpStatus.UNAUTHORIZED, "ADMIN_SESSION_INVALID", "Sessao do painel invalida.");
+        return new AdminTotpException(HttpStatus.UNAUTHORIZED, "ADMIN_SESSION_INVALID", "Sessão do painel inválida.");
     }
 
     private static AdminTotpException expired() {
-        return new AdminTotpException(HttpStatus.UNAUTHORIZED, "ADMIN_SESSION_EXPIRED", "A sessao do painel terminou.");
+        return new AdminTotpException(HttpStatus.UNAUTHORIZED, "ADMIN_SESSION_EXPIRED", "A sessão do painel terminou.");
     }
 }

@@ -6,6 +6,6 @@ package com.ospaulos.vupth.domain.shared.storage;
  */
 public class StorageNotConfiguredException extends RuntimeException {
     public StorageNotConfiguredException() {
-        super("Upload de imagem indisponivel neste ambiente: o storage (Cloudflare R2) nao esta configurado.");
+        super("Upload de imagem indisponível neste ambiente: o storage (Cloudflare R2) não está configurado.");
     }
 }

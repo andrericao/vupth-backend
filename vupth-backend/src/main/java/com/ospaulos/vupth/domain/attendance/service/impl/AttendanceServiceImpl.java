@@ -1142,7 +1142,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 attendanceId, clientId, targetTime);
 
         if (targetTime == null) {
-            throw new IllegalArgumentException("targetTime e obrigatorio para remanejar por horario-alvo");
+            throw new IllegalArgumentException("targetTime é obrigatório para remanejar por horário-alvo");
         }
 
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId)

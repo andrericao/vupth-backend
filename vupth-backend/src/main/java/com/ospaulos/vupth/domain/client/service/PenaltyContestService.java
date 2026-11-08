@@ -33,15 +33,15 @@ public class PenaltyContestService {
         String text = reason == null ? "" : reason.trim();
         if (text.isEmpty() || text.length() > REASON_MAX) {
             throw new PenaltyPaymentException(HttpStatus.UNPROCESSABLE_ENTITY, "PENALTY_CONTEST_REASON_INVALID",
-                    "Conte o motivo da contestacao em ate " + REASON_MAX + " caracteres.");
+                    "Conte o motivo da contestação em até " + REASON_MAX + " caracteres.");
         }
         ClientPenaltyEvent event = events.findById(penaltyId)
                 .filter(e -> e.getClient() != null && clientId.equals(e.getClient().getId()))
                 .orElseThrow(() -> new PenaltyPaymentException(HttpStatus.NOT_FOUND, "PENALTY_NOT_FOUND",
-                        "Multa nao encontrada."));
+                        "Multa não encontrada."));
         if (event.getContestedAt() != null) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_ALREADY_CONTESTED",
-                    "Esta multa ja foi contestada.");
+                    "Esta multa já foi contestada.");
         }
         if (event.getCreatedAt() != null && event.getCreatedAt().isBefore(OffsetDateTime.now().minusDays(WINDOW_DAYS))) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_CONTEST_EXPIRED",
@@ -50,7 +50,7 @@ public class PenaltyContestService {
         boolean pending = penaltyService.pendingFor(clientId).stream().anyMatch(p -> p.getId().equals(penaltyId));
         if (!pending) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_NOT_CONTESTABLE",
-                    "So da para contestar uma multa pendente (nao cobrada nem paga).");
+                    "Só dá para contestar uma multa pendente (não cobrada nem paga).");
         }
         event.setContestedAt(OffsetDateTime.now());
         event.setContestReason(text);
@@ -62,14 +62,14 @@ public class PenaltyContestService {
     public ClientPenaltyEvent resolve(UUID penaltyId, boolean uphold) {
         ClientPenaltyEvent event = events.findById(penaltyId)
                 .orElseThrow(() -> new PenaltyPaymentException(HttpStatus.NOT_FOUND, "PENALTY_NOT_FOUND",
-                        "Multa nao encontrada."));
+                        "Multa não encontrada."));
         if (event.getContestedAt() == null) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_NOT_CONTESTED",
-                    "Esta multa nao foi contestada.");
+                    "Esta multa não foi contestada.");
         }
         if (event.getResolvedAt() != null) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_ALREADY_RESOLVED",
-                    "Esta contestacao ja foi decidida.");
+                    "Esta contestação já foi decidida.");
         }
         event.setResolvedAt(OffsetDateTime.now());
         event.setResolution(uphold ? "UPHELD" : "VOIDED");

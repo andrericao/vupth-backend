@@ -44,7 +44,7 @@ public class ProfessionalPaymentAccountController {
     public ResponseEntity<State> state(@AuthenticationPrincipal UserDetailsImpl user) {
         return service.state(user.getUserId()).map(ResponseEntity::ok)
                 .orElseThrow(() -> new AsaasException(HttpStatus.NOT_FOUND, "PAYMENT_ACCOUNT_NOT_FOUND",
-                        "Voce ainda nao abriu a conta de recebimento."));
+                        "Você ainda não abriu a conta de recebimento."));
     }
 
     private static String ipOf(HttpServletRequest request) {

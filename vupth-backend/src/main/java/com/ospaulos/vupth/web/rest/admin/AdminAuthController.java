@@ -160,7 +160,7 @@ public class AdminAuthController {
         try {
             emailSender.send(user.getUsername(), "Novo acesso ao painel VUPTH",
                     "Houve um acesso ao painel VUPTH com a sua conta em " + OffsetDateTime.now()
-                            + ". Se nao foi voce, avise o administrador e troque a senha.");
+                            + ". Se não foi você, avise o administrador e troque a senha.");
         } catch (RuntimeException e) {
             log.error("[AdminAuth] falha ao avisar o acesso por e-mail user={}: {}", user.getUserId(), e.getMessage());
         }

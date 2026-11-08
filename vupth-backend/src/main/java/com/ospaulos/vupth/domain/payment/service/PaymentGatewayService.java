@@ -104,7 +104,7 @@ public class PaymentGatewayService {
     public void setConnected(boolean connected, java.util.UUID by) {
         if (connected && !properties.keyConfigured()) {
             throw new AsaasException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "ASAAS_NOT_CONFIGURED",
-                    "Nao da para ligar: falta a ASAAS_API_KEY.");
+                    "Não dá para ligar: falta a ASAAS_API_KEY.");
         }
         boolean was = settings.flag(AppSettingService.ASAAS_CONNECTED, false);
         settings.setFlag(AppSettingService.ASAAS_CONNECTED, connected, by);

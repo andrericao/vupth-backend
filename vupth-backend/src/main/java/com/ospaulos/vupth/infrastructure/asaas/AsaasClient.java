@@ -112,7 +112,7 @@ public class AsaasClient {
         body.put("externalReference", party.reference());
         JsonNode created = post("/customers", body);
         if (created == null || !created.hasNonNull("id")) {
-            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas nao devolveu o cliente criado.");
+            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu o cliente criado.");
         }
         return new Customer(created.get("id").asText(), email != null);
     }
@@ -132,7 +132,7 @@ public class AsaasClient {
         requireKey();
         JsonNode created = post("/accounts", body);
         if (created == null || !created.hasNonNull("id") || !created.hasNonNull("walletId")) {
-            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas nao devolveu a subconta criada.");
+            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu a subconta criada.");
         }
         return new Subaccount(created.get("id").asText(), created.get("walletId").asText());
     }
@@ -167,7 +167,7 @@ public class AsaasClient {
         }
         JsonNode created = post("/payments", body);
         if (created == null || !created.hasNonNull("id")) {
-            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas nao devolveu a cobranca criada.");
+            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu a cobrança criada.");
         }
         return new Charge(created.get("id").asText(), text(created, "status"),
                 created.hasNonNull("value") ? created.get("value").decimalValue() : value,
@@ -179,7 +179,7 @@ public class AsaasClient {
         requireKey();
         JsonNode body = get("/finance/balance");
         if (body == null || !body.hasNonNull("balance")) {
-            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas nao devolveu o saldo.");
+            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu o saldo.");
         }
         return body.get("balance").decimalValue();
     }
@@ -189,7 +189,7 @@ public class AsaasClient {
         requireKey();
         JsonNode body = get("/payments/" + paymentId + "/pixQrCode");
         if (body == null || !body.hasNonNull("payload")) {
-            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas nao devolveu o QR Pix.");
+            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu o QR Pix.");
         }
         return new PixQr(body.get("payload").asText(), text(body, "encodedImage"));
     }
@@ -218,7 +218,7 @@ public class AsaasClient {
         JsonNode body = post("/transfers", Map.of("value", value, "operationType", "PIX", "pixAddressKey", pixKey,
                 "pixAddressKeyType", keyType, "description", description));
         if (body == null || body.get("id") == null) {
-            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas nao devolveu o id da transferencia.");
+            throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu o id da transferência.");
         }
         return body.get("id").asText();
     }
@@ -232,7 +232,7 @@ public class AsaasClient {
     private void requireEnabled() {
         if (!properties.clientEnabled()) {
             throw new AsaasException(HttpStatus.SERVICE_UNAVAILABLE, "ASAAS_SANDBOX_DISABLED",
-                    "O sandbox do Asaas esta desligado: falta a ASAAS_API_KEY, ou a ASAAS_BASE_URL nao e de sandbox.");
+                    "O sandbox do Asaas está desligado: falta a ASAAS_API_KEY, ou a ASAAS_BASE_URL não é de sandbox.");
         }
     }
 
@@ -287,7 +287,7 @@ public class AsaasClient {
                     "O Asaas recusou o pedido (" + response.getStatusCode().value() + "): " + body);
         }
         log.warn("[Asaas] sandbox fora do ar: {}", e.getMessage());
-        return new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_UNREACHABLE", "Nao consegui falar com o Asaas.");
+        return new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_UNREACHABLE", "Não consegui falar com o Asaas.");
     }
 
     private static String text(JsonNode node, String field) {

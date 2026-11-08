@@ -11,7 +11,7 @@ import java.time.OffsetDateTime;
  */
 public class IntentionHorizonExceededException extends RuntimeException {
     public IntentionHorizonExceededException(OffsetDateTime desiredTime, int horizonDays) {
-        super("Horario pretendido " + desiredTime + " esta alem do horizonte de " + horizonDays
+        super("Horário pretendido " + desiredTime + " está além do horizonte de " + horizonDays
                 + " dias para manifestar intencao.");
     }
 }

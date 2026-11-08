@@ -13,10 +13,10 @@ public record DayHours(boolean closed, LocalTime opens, LocalTime closes) {
 
     public DayHours {
         if (closed && (opens != null || closes != null)) {
-            throw new InvalidBusinessHoursException("Dia fechado nao leva horario");
+            throw new InvalidBusinessHoursException("Dia fechado não leva horário");
         }
         if (!closed && (opens == null || closes == null)) {
-            throw new InvalidBusinessHoursException("Dia aberto precisa de horario de abertura e de fechamento");
+            throw new InvalidBusinessHoursException("Dia aberto precisa de horário de abertura e de fechamento");
         }
     }
 

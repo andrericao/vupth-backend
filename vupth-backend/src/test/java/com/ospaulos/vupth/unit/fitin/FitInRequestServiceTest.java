@@ -127,7 +127,7 @@ class FitInRequestServiceTest {
         assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("servicos deste profissional");
         item.setProfessional(professional);
         when(repository.existsByClientIdAndProfessionalIdAndStatusIn(eq(clientId), eq(professionalId), any())).thenReturn(true);
-        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("ja tem um pedido");
+        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("já tem um pedido");
         professional.setOperationMode(OperationMode.AGENDA_ONLY);
         when(repository.existsByClientIdAndProfessionalIdAndStatusIn(any(), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("fila viva");
@@ -170,7 +170,7 @@ class FitInRequestServiceTest {
         assertThat(accepted.attendanceId()).isEqualTo(attendance.getId());
         verify(professionalService).fitInAttendance(professionalId, attendance.getId(), 4);
         verify(push).notifyUser(eq(clientId), any(), any(), anyMap());
-        assertThatThrownBy(() -> service.accept(created.id(), professionalId)).hasMessageContaining("ja foi decidido");
+        assertThatThrownBy(() -> service.accept(created.id(), professionalId)).hasMessageContaining("já foi decidido");
     }
 
     @Test

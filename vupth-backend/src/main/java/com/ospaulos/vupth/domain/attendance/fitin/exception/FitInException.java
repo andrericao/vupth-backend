@@ -23,11 +23,11 @@ public class FitInException extends RuntimeException {
     public String getCode() { return code; }
 
     public static FitInException notFound() {
-        return new FitInException(HttpStatus.NOT_FOUND, "FIT_IN_NOT_FOUND", "Pedido de encaixe nao encontrado.");
+        return new FitInException(HttpStatus.NOT_FOUND, "FIT_IN_NOT_FOUND", "Pedido de encaixe não encontrado.");
     }
 
     public static FitInException closed() {
-        return new FitInException(HttpStatus.CONFLICT, "FIT_IN_CLOSED", "Este pedido de encaixe ja foi decidido ou venceu.");
+        return new FitInException(HttpStatus.CONFLICT, "FIT_IN_CLOSED", "Este pedido de encaixe já foi decidido ou venceu.");
     }
 
     public static FitInException notYourTurn() {
@@ -35,11 +35,11 @@ public class FitInException extends RuntimeException {
     }
 
     public static FitInException onlyToday() {
-        return new FitInException(HttpStatus.CONFLICT, "FIT_IN_ONLY_TODAY", "O encaixe vale so para a fila de hoje, num horario que ainda nao passou.");
+        return new FitInException(HttpStatus.CONFLICT, "FIT_IN_ONLY_TODAY", "O encaixe vale só para a fila de hoje, num horário que ainda não passou.");
     }
 
     public static FitInException alreadyOpen() {
-        return new FitInException(HttpStatus.CONFLICT, "FIT_IN_ALREADY_OPEN", "Voce ja tem um pedido de encaixe aberto com este profissional.");
+        return new FitInException(HttpStatus.CONFLICT, "FIT_IN_ALREADY_OPEN", "Você já tem um pedido de encaixe aberto com este profissional.");
     }
 
     public static FitInException invalid(String message) {

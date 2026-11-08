@@ -17,16 +17,16 @@ public class OpenWatchException extends RuntimeException {
     }
 
     public static OpenWatchException establishmentNotFound() {
-        return new OpenWatchException(HttpStatus.NOT_FOUND, "ESTABLISHMENT_NOT_FOUND", "Estabelecimento nao encontrado");
+        return new OpenWatchException(HttpStatus.NOT_FOUND, "ESTABLISHMENT_NOT_FOUND", "Estabelecimento não encontrado");
     }
 
     public static OpenWatchException professionalNotInEstablishment() {
         return new OpenWatchException(HttpStatus.UNPROCESSABLE_ENTITY, "OPEN_WATCH_PROFESSIONAL_INVALID",
-                "O profissional nao trabalha nesta loja");
+                "O profissional não trabalha nesta loja");
     }
 
     public static OpenWatchException notFound() {
-        return new OpenWatchException(HttpStatus.NOT_FOUND, "OPEN_WATCH_NOT_FOUND", "Pedido de aviso nao encontrado");
+        return new OpenWatchException(HttpStatus.NOT_FOUND, "OPEN_WATCH_NOT_FOUND", "Pedido de aviso não encontrado");
     }
 
     public static OpenWatchException limit(int max) {

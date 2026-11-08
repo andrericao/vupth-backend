@@ -20,13 +20,13 @@ public class AttendanceNoRoomForServiceException extends RuntimeException {
     /** Alguem entrou na fila depois deste atendimento. */
     public static AttendanceNoRoomForServiceException someoneBehind(UUID attendanceId) {
         return new AttendanceNoRoomForServiceException(attendanceId,
-                "Ha clientes na fila depois de voce: o tempo a mais atrasaria a vez deles.");
+                "Há clientes na fila depois de você: o tempo a mais atrasaria a vez deles.");
     }
 
     /** Uma intencao marcada comeca antes do novo fim da fila. */
     public static AttendanceNoRoomForServiceException intentionAhead(UUID attendanceId) {
         return new AttendanceNoRoomForServiceException(attendanceId,
-                "Ha um horario marcado logo depois de voce: o tempo a mais nao cabe antes dele.");
+                "Há um horário marcado logo depois de você: o tempo a mais não cabe antes dele.");
     }
 
     public UUID getAttendanceId() {

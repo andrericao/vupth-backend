@@ -96,7 +96,7 @@ public class PaymentService {
         BaseUser person = person(userId);
         String key = request.keyType().normalize(request.key())
                 .orElseThrow(() -> new PixKeyInvalidException(
-                        "A chave nao e um " + request.keyType() + " valido."));
+                        "A chave não é um " + request.keyType() + " válido."));
         String holder = request.holderName() == null ? "" : request.holderName().trim();
         if (holder.isEmpty() || holder.length() > 25) {
             throw new PixKeyInvalidException("O nome do titular precisa ter de 1 a 25 letras.");
@@ -151,7 +151,7 @@ public class PaymentService {
     public PaymentResponse getPayment(UUID attendanceId, UUID userId) {
         Attendance attendance = attendance(attendanceId);
         if (!isClient(attendance, userId) && !canConfirm(attendance, userId)) {
-            throw new PaymentAccessDeniedException("So o cliente, o profissional e o dono da loja veem este pagamento.");
+            throw new PaymentAccessDeniedException("Só o cliente, o profissional e o dono da loja veem este pagamento.");
         }
         assertAvailable(attendance);
         // DEC-119: com a conexao ligada, a primeira vez que o cliente abre o pagamento pendente nasce a cobranca do Asaas
@@ -170,7 +170,7 @@ public class PaymentService {
     public PaymentResponse claim(UUID attendanceId, UUID userId) {
         Attendance attendance = attendance(attendanceId);
         if (!isClient(attendance, userId)) {
-            throw new PaymentAccessDeniedException("So o cliente do atendimento diz que pagou.");
+            throw new PaymentAccessDeniedException("Só o cliente do atendimento diz que pagou.");
         }
         assertAvailable(attendance);
         if (attendance.getPaymentStatus() != PaymentStatus.PENDING) {
@@ -198,7 +198,7 @@ public class PaymentService {
                                    BigDecimal receivedAmount) {
         Attendance attendance = attendance(attendanceId);
         if (!canConfirm(attendance, userId)) {
-            throw new PaymentAccessDeniedException("So o profissional do atendimento ou o dono da loja confirmam o pagamento.");
+            throw new PaymentAccessDeniedException("Só o profissional do atendimento ou o dono da loja confirmam o pagamento.");
         }
         assertAvailable(attendance);
         if (attendance.getPaymentStatus() == PaymentStatus.PAID) {
@@ -217,7 +217,7 @@ public class PaymentService {
     public PaymentResponse refuse(UUID attendanceId, UUID userId) {
         Attendance attendance = attendance(attendanceId);
         if (!canConfirm(attendance, userId)) {
-            throw new PaymentAccessDeniedException("So o profissional do atendimento ou o dono da loja recusam o pagamento.");
+            throw new PaymentAccessDeniedException("Só o profissional do atendimento ou o dono da loja recusam o pagamento.");
         }
         assertAvailable(attendance);
         if (attendance.getPaymentStatus() != PaymentStatus.AWAITING_CONFIRMATION) {
@@ -253,7 +253,7 @@ public class PaymentService {
     public PaymentResponse contest(UUID attendanceId, UUID userId, String reason) {
         Attendance attendance = declaredOfClient(attendanceId, userId, "contestar");
         if (attendance.getPaymentClientAckAt() != null) {
-            throw new PaymentInvalidStatusException(attendance.getPaymentStatus(), "contestar um pagamento que o cliente ja confirmou");
+            throw new PaymentInvalidStatusException(attendance.getPaymentStatus(), "contestar um pagamento que o cliente já confirmou");
         }
         attendance.setPaymentContestedAt(OffsetDateTime.now(clock));
         String trimmed = reason == null ? "" : reason.replaceAll("[\\r\\n]+", " ").trim();
@@ -267,7 +267,7 @@ public class PaymentService {
     private Attendance declaredOfClient(UUID attendanceId, UUID userId, String action) {
         Attendance attendance = attendance(attendanceId);
         if (!isClient(attendance, userId)) {
-            throw new PaymentAccessDeniedException("So o cliente do atendimento confirma ou contesta o pagamento.");
+            throw new PaymentAccessDeniedException("Só o cliente do atendimento confirma ou contesta o pagamento.");
         }
         assertAvailable(attendance);
         if (attendance.getPaymentStatus() != PaymentStatus.PAID || attendance.getPaymentMarkedBy() == null) {
@@ -299,7 +299,7 @@ public class PaymentService {
                                    BigDecimal receivedAmount) {
         Attendance attendance = attendance(attendanceId);
         if (!canConfirm(attendance, userId)) {
-            throw new PaymentAccessDeniedException("So o profissional do atendimento ou o dono da loja confirmam o pagamento.");
+            throw new PaymentAccessDeniedException("Só o profissional do atendimento ou o dono da loja confirmam o pagamento.");
         }
         PaymentStatus current = attendance.getEffectivePaymentStatus();
         if (current == null || current == PaymentStatus.PAID) {
@@ -372,19 +372,19 @@ public class PaymentService {
     private RefundResult refund(Attendance attendance, com.ospaulos.vupth.domain.payment.RefundReason reason) {
         if (reason == null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
-                    "REFUND_REASON_REQUIRED", "Diga por que o atendimento nao houve.");
+                    "REFUND_REASON_REQUIRED", "Diga por que o atendimento não houve.");
         }
         if (gateway == null || attendance.getAsaasPaymentId() == null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                    "REFUND_NOT_VIA_GATEWAY", "Este atendimento nao foi pago pelo Asaas: nao ha o que estornar por aqui.");
+                    "REFUND_NOT_VIA_GATEWAY", "Este atendimento não foi pago pelo Asaas: não há o que estornar por aqui.");
         }
         if (attendance.getRefundedAt() != null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                    "ALREADY_REFUNDED", "Este atendimento ja foi estornado.");
+                    "ALREADY_REFUNDED", "Este atendimento já foi estornado.");
         }
         if (!gatewayPaid(attendance.getAsaasStatus())) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                    "CHARGE_NOT_PAID", "A cobranca ainda nao foi paga: ela se cancela, nao se estorna.");
+                    "CHARGE_NOT_PAID", "A cobrança ainda não foi paga: ela se cancela, não se estorna.");
         }
         gateway.refundCharge(attendance);
         attendance.setRefundedAt(java.time.OffsetDateTime.now(clock));
@@ -414,7 +414,7 @@ public class PaymentService {
         attendanceRepository.findById(attendanceId).ifPresent(a -> {
             if (a.getAsaasPaymentId() != null) {
                 throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                        "ASAAS_CHARGE_EXISTS", "Este atendimento ja tem uma cobranca do Asaas.");
+                        "ASAAS_CHARGE_EXISTS", "Este atendimento já tem uma cobrança do Asaas.");
             }
         });
     }

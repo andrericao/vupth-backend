@@ -159,9 +159,9 @@ class AsaasSandboxReportServiceTest {
 
         assertThat(lines).hasSize(4);
         assertThat(lines.get(0).note()).contains("sem atendimento");
-        assertThat(lines.get(1).note()).contains("nao foi encontrado");
-        assertThat(lines.get(2).note()).contains("nao foi encontrado");
-        assertThat(lines.get(3).note()).contains("sem a divisao");
+        assertThat(lines.get(1).note()).contains("não foi encontrado");
+        assertThat(lines.get(2).note()).contains("não foi encontrado");
+        assertThat(lines.get(3).note()).contains("sem a divisão");
         assertThat(lines.get(0).asaasFeeReal()).isNull();
         assertThat(lines.get(0).appNet()).isNull();
     }

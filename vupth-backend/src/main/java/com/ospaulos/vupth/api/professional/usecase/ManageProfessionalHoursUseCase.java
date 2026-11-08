@@ -123,7 +123,7 @@ public class ManageProfessionalHoursUseCase {
             }
             for (LocalDate d = request.from(); !d.isAfter(request.to()); d = d.plusDays(1)) {
                 if (d.isBefore(today) || d.isAfter(today.plusDays(max - 1L))) {
-                    throw new com.ospaulos.vupth.domain.establishment.exception.InvalidBusinessHoursException("So da para abrir os proximos " + max + " dias");
+                    throw new com.ospaulos.vupth.domain.establishment.exception.InvalidBusinessHoursException("Só dá para abrir os próximos " + max + " dias");
                 }
                 DayHours standard = weekly.onWeekday(d.getDayOfWeek());
                 if (!standard.closed()) {
@@ -135,7 +135,7 @@ public class ManageProfessionalHoursUseCase {
             throw new com.ospaulos.vupth.domain.establishment.exception.InvalidBusinessHoursException("Nenhum dia para abrir");
         }
         if (toOpen.keySet().stream().anyMatch(d -> d.isBefore(today) || d.isAfter(today.plusDays(max - 1L)))) {
-            throw new com.ospaulos.vupth.domain.establishment.exception.InvalidBusinessHoursException("So da para abrir os proximos " + max + " dias");
+            throw new com.ospaulos.vupth.domain.establishment.exception.InvalidBusinessHoursException("Só dá para abrir os próximos " + max + " dias");
         }
         return change(professionalId, hours -> {
             BusinessHours next = hours;

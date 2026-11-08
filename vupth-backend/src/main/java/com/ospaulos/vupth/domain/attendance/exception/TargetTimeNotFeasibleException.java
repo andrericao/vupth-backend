@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
  */
 public class TargetTimeNotFeasibleException extends RuntimeException {
     public TargetTimeNotFeasibleException(OffsetDateTime target) {
-        super("Horario-alvo " + target + " inviavel: a fila ja preve atendimento em cima ou depois desse horario. "
-                + "Entre na fila normalmente (sem horario-alvo).");
+        super("Horário-alvo " + target + " inviável: a fila já prevê atendimento em cima ou depois desse horário. "
+                + "Entre na fila normalmente (sem horário-alvo).");
     }
 }

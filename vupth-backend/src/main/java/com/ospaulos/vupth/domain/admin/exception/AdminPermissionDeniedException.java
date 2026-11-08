@@ -9,8 +9,8 @@ public class AdminPermissionDeniedException extends RuntimeException {
 
     public AdminPermissionDeniedException(AdminPermission required) {
         super(required == null
-                ? "Esta area do painel e so do administrador principal."
-                : "Voce nao tem permissao para esta area do painel (" + required + ").");
+                ? "Esta área do painel é só do administrador principal."
+                : "Você não tem permissão para esta área do painel (" + required + ").");
         this.required = required;
     }
 

@@ -48,7 +48,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
                 proposerAttendanceId, targetAttendanceId, requesterClientId);
 
         if (proposerAttendanceId.equals(targetAttendanceId)) {
-            throw new SwapNotAllowedException("Nao e possivel trocar um atendimento com ele mesmo.");
+            throw new SwapNotAllowedException("Não é possível trocar um atendimento com ele mesmo.");
         }
 
         Attendance proposer = attendanceRepository.findByIdEager(proposerAttendanceId)
@@ -82,9 +82,9 @@ public class QueueSwapServiceImpl implements QueueSwapService {
             publisher.notifyClient(target.getClient().getId(), QueueNotification.of(
                     "SWAP_REQUESTED", proposer.getId(),
                     proposer.getEstablishment() != null ? proposer.getEstablishment().getId() : null,
-                    "Um cliente pediu para trocar de posicao com voce na fila."));
-            pushPublisher.notifyUser(target.getClient().getId(), "Pedido de troca de posicao",
-                    "Um cliente pediu para trocar de posicao com voce na fila.",
+                    "Um cliente pediu para trocar de posição com você na fila."));
+            pushPublisher.notifyUser(target.getClient().getId(), "Pedido de troca de posição",
+                    "Um cliente pediu para trocar de posição com você na fila.",
                     java.util.Map.of("type", "SWAP_REQUESTED", "attendanceId", proposer.getId().toString(),
                             "swapRequestId", String.valueOf(swap.getId())));
         }
@@ -101,7 +101,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
                 .orElseThrow(() -> new SwapRequestNotFoundException(swapRequestId));
 
         if (swap.getStatus() != SwapRequestStatus.PENDING) {
-            throw new SwapNotAllowedException("Esta proposta de troca nao esta mais pendente.");
+            throw new SwapNotAllowedException("Esta proposta de troca não está mais pendente.");
         }
 
         Attendance proposer = swap.getProposer();
@@ -187,7 +187,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
         UUID estA = a.getEstablishment() != null ? a.getEstablishment().getId() : null;
         UUID estB = b.getEstablishment() != null ? b.getEstablishment().getId() : null;
         if (profA == null || !profA.equals(profB) || estA == null || !estA.equals(estB)) {
-            throw new SwapNotAllowedException("So e possivel trocar de posicao com alguem da mesma fila.");
+            throw new SwapNotAllowedException("Só é possível trocar de posição com alguém da mesma fila.");
         }
     }
 
@@ -204,7 +204,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
     private void assertSwappable(Attendance a) {
         if (a.getStatus() != AttendanceStatus.SCHEDULED) {
             throw new SwapNotAllowedException(
-                    "So atendimentos aguardando (SCHEDULED) podem trocar de posicao. Status atual: " + a.getStatus());
+                    "Só atendimentos aguardando (SCHEDULED) podem trocar de posição. Status atual: " + a.getStatus());
         }
     }
 
@@ -214,7 +214,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
                     type, target.getId(),
                     proposer.getEstablishment() != null ? proposer.getEstablishment().getId() : null,
                     message));
-            pushPublisher.notifyUser(proposer.getClient().getId(), "Troca de posicao", message,
+            pushPublisher.notifyUser(proposer.getClient().getId(), "Troca de posição", message,
                     java.util.Map.of("type", type, "attendanceId", target.getId().toString()));
         }
     }

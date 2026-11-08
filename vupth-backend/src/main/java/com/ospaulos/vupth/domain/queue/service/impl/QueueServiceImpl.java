@@ -222,6 +222,14 @@ public class QueueServiceImpl implements QueueService {
         updateQueueScheduledTimes(queuedAttendances, nextAvailableTime);
     }
 
+    @Override
+    public void recalculateAfterQueueChange(java.util.UUID professionalId) {
+        if (professionalId == null) {
+            return;
+        }
+        professionalRepository.findByIdWithBaseUser(professionalId).ifPresent(this::updateQueueEstimates);
+    }
+
     private OffsetDateTime calculateNextAvailableTime(Professional professional) {
         return professional.getCurrentAttendance()
                 .map(currentAttendance -> {
@@ -301,15 +309,19 @@ public class QueueServiceImpl implements QueueService {
             }
 
             OffsetDateTime oldTime = attendance.getScheduledTime();
+            OffsetDateTime dropBefore = attendance.getSuddenDropAt();
             registerSuddenDrop(attendance, oldTime, currentTime, OffsetDateTime.now());
 
             attendance.setScheduledTime(currentTime);
             currentTime = currentTime.plusMinutes(attendance.getEstimatedMinutes());
 
-            Attendance saved = attendanceRepository.save(attendance);
-
-            log.debug("⏰ Updated attendance {} - Old: {} → New: {}",
-                    attendance.getId(), oldTime, saved.getScheduledTime());
+            // queda-brusca-ao-ir-para-o-final: o recalculo roda em toda mutacao da fila; grava so quem mudou
+            boolean moved = oldTime == null || !oldTime.isEqual(attendance.getScheduledTime());
+            if (moved || dropBefore != attendance.getSuddenDropAt()) {
+                attendanceRepository.save(attendance);
+                log.debug("⏰ Updated attendance {} - Old: {} → New: {}",
+                        attendance.getId(), oldTime, attendance.getScheduledTime());
+            }
         }
 
         log.info("Updated {} attendances in queue", queuedAttendances.size());

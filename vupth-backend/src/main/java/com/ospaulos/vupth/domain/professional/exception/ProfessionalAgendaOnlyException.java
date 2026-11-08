@@ -8,6 +8,6 @@ import java.util.UUID;
  */
 public class ProfessionalAgendaOnlyException extends RuntimeException {
     public ProfessionalAgendaOnlyException(UUID professionalId) {
-        super("Este profissional trabalha so com agendamento (" + professionalId + "): escolha um horario.");
+        super("Este profissional trabalha só com agendamento (" + professionalId + "): escolha um horário.");
     }
 }

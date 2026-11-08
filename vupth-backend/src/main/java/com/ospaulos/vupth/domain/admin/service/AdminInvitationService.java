@@ -98,7 +98,7 @@ public class AdminInvitationService {
         String normalized = email.trim().toLowerCase();
         if (isAdmin(normalized)) {
             throw new AdminInvitationException(HttpStatus.CONFLICT, "ADMIN_ALREADY_MEMBER",
-                    "Esta pessoa ja usa o painel.");
+                    "Esta pessoa já usa o painel.");
         }
         invitations.findByEmailIgnoreCaseAndAcceptedAtIsNullAndRevokedAtIsNull(normalized).forEach(old -> {
             old.setRevokedAt(OffsetDateTime.now(clock));
@@ -120,7 +120,7 @@ public class AdminInvitationService {
         invitations.save(invitation);
 
         emailSender.send(normalized, "Convite para o painel VUPTH",
-                "Voce foi convidado para o painel VUPTH. Abra o link, crie a sua senha e cadastre o Google "
+                "Você foi convidado para o painel VUPTH. Abra o link, crie a sua senha e cadastre o Google "
                         + "Authenticator (vale por " + VALID_DAYS + " dias, uma vez):\n" + linkBaseUrl + "?token=" + token);
         log.info("[AdminInvite] convite para {} com {}", LogMask.email(normalized), perms);
         return toResponse(invitation);
@@ -135,7 +135,7 @@ public class AdminInvitationService {
     @Transactional
     public void revoke(UUID invitationId) {
         AdminInvitation invitation = invitations.findById(invitationId).orElseThrow(() ->
-                new AdminInvitationException(HttpStatus.NOT_FOUND, "ADMIN_INVITATION_NOT_FOUND", "Convite nao encontrado."));
+                new AdminInvitationException(HttpStatus.NOT_FOUND, "ADMIN_INVITATION_NOT_FOUND", "Convite não encontrado."));
         if (invitation.getAcceptedAt() == null && invitation.getRevokedAt() == null) {
             invitation.setRevokedAt(OffsetDateTime.now(clock));
             invitations.save(invitation);
@@ -149,7 +149,7 @@ public class AdminInvitationService {
                 .filter(i -> i.getAcceptedAt() == null && i.getRevokedAt() == null
                         && i.getExpiresAt().isAfter(OffsetDateTime.now(clock)))
                 .orElseThrow(() -> new AdminInvitationException(HttpStatus.GONE, "ADMIN_INVITATION_INVALID",
-                        "O convite nao vale mais. Peca outro."));
+                        "O convite não vale mais. Peça outro."));
 
         BaseUser user;
         if (userRepository.existsByEmail(invitation.getEmail())) {
@@ -204,16 +204,16 @@ public class AdminInvitationService {
     private void guardTarget(UUID actorId, UUID targetId) {
         if (actorId.equals(targetId)) {
             throw new AdminInvitationException(HttpStatus.CONFLICT, "ADMIN_SELF_CHANGE",
-                    "Voce nao pode mudar o seu proprio acesso.");
+                    "Você não pode mudar o seu próprio acesso.");
         }
         boolean isMember = members().stream().anyMatch(m -> m.id().equals(targetId));
         if (!isMember) {
             throw new AdminInvitationException(HttpStatus.NOT_FOUND, "ADMIN_MEMBER_NOT_FOUND",
-                    "Esta pessoa nao usa o painel.");
+                    "Esta pessoa não usa o painel.");
         }
         if (permissions.permissionsOf(targetId).isEmpty()) {
             throw new AdminInvitationException(HttpStatus.CONFLICT, "ADMIN_OWNER_PROTECTED",
-                    "O administrador principal nao pode ser alterado nem removido.");
+                    "O administrador principal não pode ser alterado nem removido.");
         }
     }
 
@@ -234,7 +234,7 @@ public class AdminInvitationService {
     private static Set<AdminPermission> requirePermissions(List<AdminPermission> wanted) {
         if (wanted == null || wanted.isEmpty()) {
             throw new AdminInvitationException(HttpStatus.UNPROCESSABLE_ENTITY, "ADMIN_PERMISSIONS_REQUIRED",
-                    "Escolha ao menos uma area do painel.");
+                    "Escolha ao menos uma área do painel.");
         }
         return EnumSet.copyOf(wanted);
     }

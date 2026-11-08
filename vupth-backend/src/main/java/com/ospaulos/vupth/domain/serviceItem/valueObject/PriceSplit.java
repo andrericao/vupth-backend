@@ -58,28 +58,28 @@ public record PriceSplit(
 
     /** Confere o trio contra a regra (cadastro e edicao). */
     public static PriceSplit of(BigDecimal clientPrice, BigDecimal proReceives, BigDecimal basePrice) {
-        BigDecimal price = money("preco do cliente", clientPrice);
+        BigDecimal price = money("preço do cliente", clientPrice);
         BigDecimal pro = money("valor que o profissional recebe", proReceives);
         BigDecimal base = money("valor digitado (base_price)", basePrice);
 
         if (price.remainder(BigDecimal.ONE).compareTo(NINETY_CENTS) != 0) {
-            throw new InvalidPriceSplitException("O preco do cliente deve terminar em ,90 (recebido: " + Brl.of(price) + ")");
+            throw new InvalidPriceSplitException("O preço do cliente deve terminar em ,90 (recebido: " + Brl.of(price) + ")");
         }
 
         BigDecimal absorbed = base.subtract(pro);
         if (absorbed.signum() < 0) {
             throw new InvalidPriceSplitException(String.format(
-                    "O profissional nao pode receber mais do que o valor digitado (digitado %s, recebe %s)", Brl.of(base), Brl.of(pro)));
+                    "O profissional não pode receber mais do que o valor digitado (digitado %s, recebe %s)", Brl.of(base), Brl.of(pro)));
         }
         if (absorbed.compareTo(cents(base.multiply(FEE_RATE))) > 0) {
             throw new InvalidPriceSplitException(String.format(
-                    "O profissional so pode absorver ate os 6%% do valor digitado (digitado %s, absorve %s)", Brl.of(base), Brl.of(absorbed)));
+                    "O profissional só pode absorver até os 6%% do valor digitado (digitado %s, absorve %s)", Brl.of(base), Brl.of(absorbed)));
         }
 
         BigDecimal expected = clientPriceFor(pro);
         if (price.compareTo(expected) != 0) {
             throw new InvalidPriceSplitException(String.format(
-                    "O preco deve ser %s (o menor X,90 em que o profissional recebe %s depois das taxas); recebido %s",
+                    "O preço deve ser %s (o menor X,90 em que o profissional recebe %s depois das taxas); recebido %s",
                     Brl.of(expected), Brl.of(pro), Brl.of(price)));
         }
         return split(price, pro, base, intermediaryFor(price));

@@ -19,7 +19,7 @@ public class ExitPenaltyNotAcknowledgedException extends RuntimeException {
 
     public ExitPenaltyNotAcknowledgedException(BigDecimal exitPenaltyValue, BigDecimal acknowledged) {
         super(acknowledged == null
-                ? "Sair agora gera uma multa de " + Brl.of(exitPenaltyValue) + " no proximo atendimento. Confirme para sair."
+                ? "Sair agora gera uma multa de " + Brl.of(exitPenaltyValue) + " no próximo atendimento. Confirme para sair."
                 : "A multa de sair agora e " + Brl.of(exitPenaltyValue) + ", maior que a confirmada (" + Brl.of(acknowledged) + "). Confirme de novo.");
         this.exitPenaltyValue = exitPenaltyValue;
     }

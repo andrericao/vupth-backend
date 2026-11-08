@@ -73,7 +73,7 @@ public class AdminTotpService {
         });
         if (totp.isEnabled()) {
             throw new AdminTotpException(HttpStatus.CONFLICT, "ADMIN_TOTP_ALREADY_ENABLED",
-                    "O segundo fator ja esta ativo nesta conta.");
+                    "O segundo fator já está ativo nesta conta.");
         }
         byte[] raw = new byte[20];
         random.nextBytes(raw);
@@ -90,7 +90,7 @@ public class AdminTotpService {
                 HttpStatus.CONFLICT, "ADMIN_TOTP_NOT_SET_UP", "Comece pelo cadastro do segundo fator."));
         if (totp.isEnabled()) {
             throw new AdminTotpException(HttpStatus.CONFLICT, "ADMIN_TOTP_ALREADY_ENABLED",
-                    "O segundo fator ja esta ativo nesta conta.");
+                    "O segundo fator já está ativo nesta conta.");
         }
         checkNotLocked(totp);
         if (!matches(totp.getSecret(), code)) {
@@ -119,7 +119,7 @@ public class AdminTotpService {
     @Transactional(noRollbackFor = AdminTotpException.class)
     public void verify(UUID userId, String codeOrRecovery) {
         AdminTotp totp = totps.findById(userId).filter(AdminTotp::isEnabled).orElseThrow(() -> new AdminTotpException(
-                HttpStatus.CONFLICT, "ADMIN_TOTP_NOT_SET_UP", "O segundo fator ainda nao foi cadastrado."));
+                HttpStatus.CONFLICT, "ADMIN_TOTP_NOT_SET_UP", "O segundo fator ainda não foi cadastrado."));
         checkNotLocked(totp);
         String code = codeOrRecovery == null ? "" : codeOrRecovery.trim();
         boolean ok;
@@ -156,7 +156,7 @@ public class AdminTotpService {
             totp.setFailedAttempts(0);
         }
         totps.save(totp);
-        throw new AdminTotpException(HttpStatus.UNAUTHORIZED, "ADMIN_TOTP_INVALID", "Codigo invalido.");
+        throw new AdminTotpException(HttpStatus.UNAUTHORIZED, "ADMIN_TOTP_INVALID", "Código inválido.");
     }
 
     /** O codigo do passo atual, do anterior e do seguinte (30 s cada). */
@@ -176,7 +176,7 @@ public class AdminTotpService {
             }
             return false;
         } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("Falha ao calcular o codigo TOTP", e);
+            throw new IllegalStateException("Falha ao calcular o código TOTP", e);
         }
     }
 

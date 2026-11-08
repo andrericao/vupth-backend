@@ -49,7 +49,7 @@ public class PenaltyPaymentService {
         if (!paymentMode.splitPix()) {
             // fase de testes sem gateway (DEC-85): a multa so se paga no proximo corte, junto com o servico
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_PAY_DISABLED",
-                    "A multa e paga no proximo corte, junto com o servico.");
+                    "A multa é paga no próximo corte, junto com o serviço.");
         }
         OffsetDateTime now = OffsetDateTime.now();
         List<ClientPenaltyEvent> pending = penaltyService.pendingFor(clientId);
@@ -60,11 +60,11 @@ public class PenaltyPaymentService {
                     .max(java.util.Comparator.comparing(PenaltyPayment::getCreatedAt))
                     .map(p -> toResponse(p, false))
                     .orElseThrow(() -> new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_NOTHING_TO_PAY",
-                            "Voce nao tem multa a pagar."));
+                            "Você não tem multa a pagar."));
         }
         if (!appPix.configured()) {
             throw new PenaltyPaymentException(HttpStatus.SERVICE_UNAVAILABLE, "PENALTY_PIX_NOT_CONFIGURED",
-                    "O Pix para pagar a multa ainda nao esta disponivel.");
+                    "O Pix para pagar a multa ainda não está disponível.");
         }
         BigDecimal total = pending.stream().map(ClientPenaltyEvent::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         PenaltyPayment payment = new PenaltyPayment();
@@ -86,7 +86,7 @@ public class PenaltyPaymentService {
         PenaltyPayment payment = payments.findById(paymentId)
                 .filter(p -> p.getClientId().equals(clientId))
                 .orElseThrow(() -> new PenaltyPaymentException(HttpStatus.NOT_FOUND, "PENALTY_PAYMENT_NOT_FOUND",
-                        "Pagamento nao encontrado."));
+                        "Pagamento não encontrado."));
         return toResponse(payment, false);
     }
 
@@ -103,14 +103,14 @@ public class PenaltyPaymentService {
      */
     public PenaltyPaymentResponse confirm(UUID paymentId, UUID adminId) {
         PenaltyPayment payment = payments.findById(paymentId).orElseThrow(() ->
-                new PenaltyPaymentException(HttpStatus.NOT_FOUND, "PENALTY_PAYMENT_NOT_FOUND", "Pagamento nao encontrado."));
+                new PenaltyPaymentException(HttpStatus.NOT_FOUND, "PENALTY_PAYMENT_NOT_FOUND", "Pagamento não encontrado."));
         if (payment.getStatus() == PenaltyPayment.Status.PAID) {
             return toResponse(payment, true);
         }
         List<ClientPenaltyEvent> covered = events.findByPenaltyPaymentId(paymentId);
         if (covered.isEmpty() || covered.stream().anyMatch(e -> e.getChargedAttendanceId() != null)) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_PAYMENT_EXPIRED",
-                    "O pagamento venceu e as multas ja foram cobradas em outro corte.");
+                    "O pagamento venceu e as multas já foram cobradas em outro corte.");
         }
         payment.setStatus(PenaltyPayment.Status.PAID);
         payment.setPaidAt(OffsetDateTime.now());

@@ -11,7 +11,7 @@ import java.time.OffsetDateTime;
  */
 public class IntentionOutsideBusinessHoursException extends RuntimeException {
     public IntentionOutsideBusinessHoursException(OffsetDateTime desiredTime) {
-        super("Horario pretendido " + desiredTime + " esta fora do horario de funcionamento da loja. "
-                + "Escolha um horario dentro do expediente.");
+        super("Horário pretendido " + desiredTime + " está fora do horário de funcionamento da loja. "
+                + "Escolha um horário dentro do expediente.");
     }
 }

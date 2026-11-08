@@ -37,7 +37,7 @@ public class DataCipher {
         if (base64Key == null || base64Key.isBlank()) {
             if (required) {
                 throw new IllegalStateException(
-                        "DATA_ENCRYPTION_KEY ausente: os dados pessoais nao podem ser gravados em texto puro (S4).");
+                        "DATA_ENCRYPTION_KEY ausente: os dados pessoais não podem ser gravados em texto puro (S4).");
             }
             this.key = null;
             return;
@@ -46,7 +46,7 @@ public class DataCipher {
         try {
             raw = Base64.getDecoder().decode(base64Key.trim());
         } catch (IllegalArgumentException e) {
-            throw new IllegalStateException("DATA_ENCRYPTION_KEY nao e base64 valido.", e);
+            throw new IllegalStateException("DATA_ENCRYPTION_KEY não é base64 válido.", e);
         }
         if (raw.length != 32) {
             throw new IllegalStateException("DATA_ENCRYPTION_KEY deve ter 32 bytes (AES-256); veio " + raw.length + ".");
@@ -88,7 +88,7 @@ public class DataCipher {
             return stored;
         }
         if (key == null) {
-            throw new IllegalStateException("Dado cifrado no banco, mas DATA_ENCRYPTION_KEY nao esta configurada.");
+            throw new IllegalStateException("Dado cifrado no banco, mas DATA_ENCRYPTION_KEY não está configurada.");
         }
         try {
             byte[] all = Base64.getDecoder().decode(stored.substring(PREFIX.length()));

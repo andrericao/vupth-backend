@@ -75,7 +75,7 @@ public class AdminCampaignService {
     public AdminCampaignResponse resume(UUID adminId, UUID id) {
         Campaign campaign = find(id);
         if (!OffsetDateTime.now(clock).isBefore(campaign.getEndsAt())) {
-            throw CampaignException.invalid("A campanha ja terminou; crie outra.");
+            throw CampaignException.invalid("A campanha já terminou; crie outra.");
         }
         return setActive(adminId, id, true);
     }
@@ -105,21 +105,21 @@ public class AdminCampaignService {
 
     private void validate(AdminCampaignRequest r, UUID selfId, long used) {
         if (!r.endsAt().isAfter(r.startsAt())) {
-            throw CampaignException.invalid("O fim tem de ser depois do inicio.");
+            throw CampaignException.invalid("O fim tem de ser depois do início.");
         }
         String code = blankToNull(r.code());
         if (r.visibility() == CampaignVisibility.PRIVATE && code == null) {
             throw CampaignException.invalid("A campanha privada precisa de cupom.");
         }
         if (r.valueAmount() != null && r.valuePercent() != null) {
-            throw CampaignException.invalid("Um valor so: em reais ou em porcentagem.");
+            throw CampaignException.invalid("Um valor só: em reais ou em porcentagem.");
         }
         if (r.type() != CampaignType.FEE_WAIVER && r.valueAmount() == null && r.valuePercent() == null) {
             throw CampaignException.invalid("O desconto e o bonus precisam de valor.");
         }
         validateReferral(r);
         if (r.maxRedemptions() != null && r.maxRedemptions() < used) {
-            throw CampaignException.invalid("O limite nao pode ficar abaixo de quem ja aceitou (" + used + ").");
+            throw CampaignException.invalid("O limite não pode ficar abaixo de quem já aceitou (" + used + ").");
         }
         if (code != null) {
             campaignRepository.findByCodeIgnoreCase(code)
@@ -138,7 +138,7 @@ public class AdminCampaignService {
         if (r.type() == CampaignType.DISCOUNT) {
             // cupom-ativado-em-configuracoes: o desconto vira credito do profissional, pago no dia da campanha (periodicidade e dia juntos)
             if (r.referralProfessionalPercent() != null || r.referralOwnerPercent() != null || r.referralScope() != null) {
-                throw CampaignException.invalid("Divisao e quem conta so valem na campanha de indicacao.");
+                throw CampaignException.invalid("Divisão e quem conta só valem na campanha de indicação.");
             }
             if ((r.payoutPeriod() == null) != (r.payoutDay() == null)) {
                 throw CampaignException.invalid("O pagamento precisa da periodicidade e do dia, juntos.");
@@ -150,16 +150,16 @@ public class AdminCampaignService {
         }
         if (r.type() != CampaignType.REFERRAL_BONUS) {
             if (any) {
-                throw CampaignException.invalid("Divisao, quem conta e pagamento so valem na campanha de indicacao.");
+                throw CampaignException.invalid("Divisão, quem conta e pagamento só valem na campanha de indicação.");
             }
             return;
         }
         if (r.valueAmount() == null) {
-            throw CampaignException.invalid("A indicacao paga em reais (value_amount) por cliente indicado.");
+            throw CampaignException.invalid("A indicação paga em reais (value_amount) por cliente indicado.");
         }
         if (r.referralProfessionalPercent() == null || r.referralOwnerPercent() == null
                 || r.referralScope() == null || r.payoutPeriod() == null || r.payoutDay() == null) {
-            throw CampaignException.invalid("A indicacao precisa da divisao, de quem conta e do pagamento.");
+            throw CampaignException.invalid("A indicação precisa da divisão, de quem conta e do pagamento.");
         }
         if (r.referralProfessionalPercent().add(r.referralOwnerPercent()).compareTo(BigDecimal.valueOf(100)) != 0) {
             throw CampaignException.invalid("A parte do profissional e a do dono somam 100%.");

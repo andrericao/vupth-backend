@@ -6,6 +6,6 @@ package com.ospaulos.vupth.domain.professional.exception;
  */
 public class OperationModeLockedException extends RuntimeException {
     public OperationModeLockedException() {
-        super("O modo de funcionamento so pode ser trocado no inicio do expediente, antes do primeiro cliente na fila de hoje.");
+        super("O modo de funcionamento só pode ser trocado no início do expediente, antes do primeiro cliente na fila de hoje.");
     }
 }

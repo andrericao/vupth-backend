@@ -7,6 +7,6 @@ package com.ospaulos.vupth.domain.queue.offer.exception;
  */
 public class SwapOfferAlreadyOpenException extends RuntimeException {
     public SwapOfferAlreadyOpenException() {
-        super("Voce ja tem um pedido de troca em aberto. Cancele-o ou aguarde a resposta antes de pedir outro.");
+        super("Você já tem um pedido de troca em aberto. Cancele-o ou aguarde a resposta antes de pedir outro.");
     }
 }

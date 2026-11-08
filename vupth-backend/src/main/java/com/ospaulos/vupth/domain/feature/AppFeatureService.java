@@ -76,7 +76,7 @@ public class AppFeatureService {
         AppFeature feature = load(key);
         if (request.totp() == null || request.totp().isBlank()) {
             throw new AdminTotpException(org.springframework.http.HttpStatus.FORBIDDEN, "ADMIN_TOTP_CODE_REQUIRED",
-                    "Mudar uma chave exige o codigo do segundo fator.");
+                    "Mudar uma chave exige o código do segundo fator.");
         }
         totp.verify(adminId, request.totp());
         String previous = json(AppFeatureResponse.of(feature));

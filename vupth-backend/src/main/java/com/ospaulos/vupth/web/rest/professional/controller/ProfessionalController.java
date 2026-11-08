@@ -38,6 +38,7 @@ public class ProfessionalController {
     private final SwapOfferService swapOfferService;
     private final com.ospaulos.vupth.infrastructure.websocket.QueueWebSocketPublisher queuePublisher;
     private final com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.queue.service.QueueService queueService;
 
     // TODO: accept ID as parameter to support caller-specific routing
 
@@ -81,6 +82,8 @@ public class ProfessionalController {
         // #42: removido da fila → propostas de troca pendentes deixam de existir
         queueSwapService.expirePendingForAttendance(attendanceId);
         swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        // queda-brusca-ao-ir-para-o-final: quem subiu com a remocao tem a queda brusca registrada antes do broadcast
+        queueService.recalculateAfterQueueChange(response.professionalId());
 
         // BUG9: o cliente precisa SAIR do estado "voce esta na fila" sem reload.
         // (1) fila ao vivo da loja atualiza; (2) aviso pessoal ATTENDANCE_CANCELLED via WS + push.

@@ -6,6 +6,6 @@ package com.ospaulos.vupth.domain.queue.swap.exception;
  */
 public class SwapAlreadyPendingException extends RuntimeException {
     public SwapAlreadyPendingException() {
-        super("Ja existe uma proposta de troca pendente entre estes dois atendimentos.");
+        super("Já existe uma proposta de troca pendente entre estes dois atendimentos.");
     }
 }

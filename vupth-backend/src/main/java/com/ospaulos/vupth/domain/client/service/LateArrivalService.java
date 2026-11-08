@@ -204,7 +204,15 @@ public class LateArrivalService {
         OffsetDateTime base = communicated != null ? communicated : attendance.getScheduledTime();
         OffsetDateTime availableAt = base.plusMinutes(noShowWaitMinutes);
         OffsetDateTime firstOfDayLateFrom = firstOfDayLateFrom(attendance, professional);
-        return firstOfDayLateFrom != null && firstOfDayLateFrom.isAfter(availableAt) ? firstOfDayLateFrom : availableAt;
+        if (firstOfDayLateFrom != null && firstOfDayLateFrom.isAfter(availableAt)) {
+            availableAt = firstOfDayLateFrom;
+        }
+        // queda-brusca-ao-ir-para-o-final (André, 08/11): enquanto o cliente adiantado esta na janela da queda brusca (DEC-128), o
+        // "Nao chegou" fica bloqueado; a tolerancia conta a partir do aviso, ate o fim da janela.
+        if (attendance.isSuddenDropWindowOpen(now) && attendance.getSuddenDropWindowUntil().isAfter(availableAt)) {
+            availableAt = attendance.getSuddenDropWindowUntil();
+        }
+        return availableAt;
     }
 
     /**
@@ -232,7 +240,7 @@ public class LateArrivalService {
 
     private void notify(Client client, Attendance attendance, int count, boolean noShow, boolean penalized) {
         boolean third = count >= LATES_PER_PENALTY;
-        String fine = penalized ? "multa de R$ 5,00" : "sem multa nova (voce ja tem duas pendentes)";
+        String fine = penalized ? "multa de R$ 5,00" : "sem multa nova (você já tem duas pendentes)";
         String body;
         if (!third) {
             body = "Este é o seu " + count + "º atraso (" + count + " de " + LATES_PER_PENALTY + "). No " + LATES_PER_PENALTY

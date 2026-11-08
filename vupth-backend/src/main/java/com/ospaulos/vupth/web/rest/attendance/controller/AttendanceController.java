@@ -45,6 +45,7 @@ public class AttendanceController {
     private final com.ospaulos.vupth.domain.client.service.ClientPenaltyService clientPenaltyService;
     private final com.ospaulos.vupth.domain.payment.service.PaymentNotifier paymentNotifier;
     private final com.ospaulos.vupth.domain.attendance.service.NoShowHintService noShowHintService;
+    private final com.ospaulos.vupth.domain.queue.service.QueueService queueService;
 
     /**
      * GET /attendances — sem {@code page}/{@code size}, a lista inteira de sempre; com um dos dois
@@ -185,6 +186,8 @@ public class AttendanceController {
         // #42: saiu da fila → propostas de troca pendentes deixam de existir
         queueSwapService.expirePendingForAttendance(attendanceId);
         swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        // queda-brusca-ao-ir-para-o-final: quem subiu tem a queda brusca registrada antes do broadcast (que manda o aviso)
+        queueService.recalculateAfterQueueChange(response.professionalId());
         // WS: saiu da fila → atualiza a fila ao vivo da loja
         queuePublisher.broadcastQueue(response.establishmentId());
         // D8 (17/09): quem foi adiantado pela desistencia recebe o convite do horario novo
@@ -215,6 +218,8 @@ public class AttendanceController {
         // #42: saiu da fila → propostas de troca pendentes deixam de existir
         queueSwapService.expirePendingForAttendance(attendanceId);
         swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        // queda-brusca-ao-ir-para-o-final: quem subiu tem a queda brusca registrada antes do broadcast (que manda o aviso)
+        queueService.recalculateAfterQueueChange(response.professionalId());
         // WS: saiu da fila → atualiza a fila ao vivo da loja
         queuePublisher.broadcastQueue(response.establishmentId());
         // D8 (17/09): quem foi adiantado pela desistencia recebe o convite do horario novo
@@ -271,6 +276,8 @@ public class AttendanceController {
         // #42: a posicao mudou → propostas de troca pendentes deixam de valer
         queueSwapService.expirePendingForAttendance(attendanceId);
         swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        // queda-brusca-ao-ir-para-o-final (André, 08/11): o seguinte sobe e recebe o aviso e a faixa de tolerancia
+        queueService.recalculateAfterQueueChange(response.professionalId());
         // WS: a fila mudou → atualiza a fila ao vivo da loja
         queuePublisher.broadcastQueue(response.establishmentId());
 

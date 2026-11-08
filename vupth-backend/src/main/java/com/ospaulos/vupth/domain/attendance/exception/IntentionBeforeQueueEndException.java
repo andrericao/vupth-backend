@@ -13,7 +13,7 @@ import java.time.OffsetDateTime;
  */
 public class IntentionBeforeQueueEndException extends RuntimeException {
     public IntentionBeforeQueueEndException(OffsetDateTime desiredTime, OffsetDateTime projectedQueueEnd) {
-        super("Horario pretendido " + desiredTime + " e anterior ao termino previsto dos atendimentos ("
-                + projectedQueueEnd + "). Escolha um horario igual ou posterior.");
+        super("Horário pretendido " + desiredTime + " é anterior ao término previsto dos atendimentos ("
+                + projectedQueueEnd + "). Escolha um horário igual ou posterior.");
     }
 }

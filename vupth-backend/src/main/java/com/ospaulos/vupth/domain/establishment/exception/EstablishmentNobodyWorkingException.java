@@ -9,7 +9,7 @@ import java.util.UUID;
  */
 public class EstablishmentNobodyWorkingException extends RuntimeException {
     public EstablishmentNobodyWorkingException(UUID establishmentId) {
-        super("Nao da para abrir a loja " + establishmentId + " sem nenhum profissional trabalhando: "
-                + "marque alguem como trabalhando antes.");
+        super("Não dá para abrir a loja " + establishmentId + " sem nenhum profissional trabalhando: "
+                + "marque alguém como trabalhando antes.");
     }
 }

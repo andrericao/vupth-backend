@@ -22565,7 +22565,8 @@
        "script": {
         "exec": [
          "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
-         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_a\", pm.response.json().id);"
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_a\", pm.response.json().id);",
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_a_client_id\", pm.response.json().clientId);"
         ],
         "type": "text/javascript"
        }
@@ -23244,6 +23245,40 @@
        }
       ],
       "url": "{{base_url}}/professional-queue/{{so_att_b}}/remove",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "queda brusca: A subiu com a remocao de B -> wait-time de A traz a faixa (suddenDropWindowUntil)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"queda-brusca-ao-ir-para-o-final: toda saida da frente registra a queda de quem subiu\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.suddenDropWindowUntil, \"faixa de tolerancia\").to.be.a(\"string\");",
+         "  pm.expect(r.suddenDropPreviousTime, \"horario de antes\").to.be.a(\"string\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/client-queue/{{so_att_a}}/wait-time?clientId={{so_a_client_id}}",
       "auth": {
        "type": "noauth"
       }
@@ -31151,6 +31186,10 @@
   },
   {
    "key": "ow_id",
+   "value": ""
+  },
+  {
+   "key": "so_a_client_id",
    "value": ""
   }
  ],

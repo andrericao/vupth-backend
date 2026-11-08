@@ -176,7 +176,7 @@ public class FinanceAccountService {
     }
 
     private static AsaasException notFound() {
-        return new AsaasException(HttpStatus.NOT_FOUND, "FINANCE_ACCOUNT_NOT_FOUND", "Conta nao encontrada.");
+        return new AsaasException(HttpStatus.NOT_FOUND, "FINANCE_ACCOUNT_NOT_FOUND", "Conta não encontrada.");
     }
 
     private static BigDecimal nz(BigDecimal v) {

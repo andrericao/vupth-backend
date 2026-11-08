@@ -83,13 +83,13 @@ public class FitInRequestService {
                 .orElseThrow(() -> new ProfessionalNotFoundException(cmd.professionalId()));
         Client client = clientRepository.findById(clientId).orElseThrow(FitInException::notFound);
         if (professional.getEstablishment() == null || professional.getOperationMode() == OperationMode.AGENDA_ONLY) {
-            throw FitInException.invalid("Este profissional nao tem fila viva para encaixe.");
+            throw FitInException.invalid("Este profissional não tem fila viva para encaixe.");
         }
         if (cmd.aheadCount() < 0) {
-            throw FitInException.invalid("Depois de quantos clientes: nao pode ser negativo.");
+            throw FitInException.invalid("Depois de quantos clientes: não pode ser negativo.");
         }
         if (cmd.extra() == null || cmd.extra().signum() < 0) {
-            throw FitInException.invalid("O adicional nao pode ser negativo.");
+            throw FitInException.invalid("O adicional não pode ser negativo.");
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (cmd.desiredTime() == null || cmd.desiredTime().isBefore(now)
@@ -99,7 +99,7 @@ public class FitInRequestService {
         List<ServiceItem> items = cmd.serviceItemIds() == null ? List.of() : serviceItemRepository.findAllById(cmd.serviceItemIds());
         if (items.isEmpty() || items.stream().anyMatch(i -> i.getProfessional() == null
                 || !professional.getId().equals(i.getProfessional().getId()))) {
-            throw FitInException.invalid("Escolha servicos deste profissional.");
+            throw FitInException.invalid("Escolha serviços deste profissional.");
         }
         if (repository.existsByClientIdAndProfessionalIdAndStatusIn(clientId, professional.getId(),
                 EnumSet.of(FitInStatus.PENDING, FitInStatus.COUNTERED))) {
@@ -158,7 +158,7 @@ public class FitInRequestService {
         req.setDecidedAt(OffsetDateTime.now(clock));
         repository.save(req);
         UUID other = professional ? req.getClientId() : req.getProfessionalId();
-        tell(other, "Encaixe aceito", professional ? "Seu encaixe foi aceito: voce entrou na fila." : "O cliente aceitou o valor do encaixe.",
+        tell(other, "Encaixe aceito", professional ? "Seu encaixe foi aceito: você entrou na fila." : "O cliente aceitou o valor do encaixe.",
                 req, "FIT_IN_ACCEPTED");
         log.info("[FitIn] accept — id={} attendance={} extra={}", id, attendance.getId(), req.getFinalExtra());
         return view(req);
@@ -171,7 +171,7 @@ public class FitInRequestService {
             throw FitInException.notYourTurn();
         }
         finish(req, FitInStatus.DECLINED);
-        tell(req.getClientId(), "Encaixe recusado", "O profissional nao pode encaixar voce agora.", req, "FIT_IN_DECLINED");
+        tell(req.getClientId(), "Encaixe recusado", "O profissional não pode encaixar você agora.", req, "FIT_IN_DECLINED");
         return view(req);
     }
 
@@ -194,7 +194,7 @@ public class FitInRequestService {
             throw FitInException.notYourTurn();
         }
         if (extra == null || extra.signum() < 0) {
-            throw FitInException.invalid("O adicional nao pode ser negativo.");
+            throw FitInException.invalid("O adicional não pode ser negativo.");
         }
         req.setCurrentExtra(money(extra));
         req.setLastOfferBy(professional ? FitInRequest.PROFESSIONAL : FitInRequest.CLIENT);

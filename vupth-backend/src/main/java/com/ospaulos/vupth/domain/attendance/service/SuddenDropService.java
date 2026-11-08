@@ -57,7 +57,7 @@ public class SuddenDropService {
     public OffsetDateTime acknowledge(UUID attendanceId, UUID clientId) {
         Attendance attendance = ownAttendance(attendanceId, clientId);
         if (attendance.getSuddenDropAt() == null) {
-            throw new AttendanceInvalidStatusException("Nao ha queda de estimativa aberta para este atendimento");
+            throw new AttendanceInvalidStatusException("Não há queda de estimativa aberta para este atendimento");
         }
         OffsetDateTime promised = earlierTurnService.acceptEarlierTurn(attendanceId, clientId);
         attendance.setSuddenDropAt(null); // regras normais a partir daqui
@@ -71,7 +71,7 @@ public class SuddenDropService {
     public Options needMoreTime(UUID attendanceId, UUID clientId) {
         Attendance attendance = ownAttendance(attendanceId, clientId);
         if (!attendance.isSuddenDropNoticeOpen(OffsetDateTime.now())) {
-            throw new AttendanceInvalidStatusException("A janela da queda de estimativa ja se encerrou");
+            throw new AttendanceInvalidStatusException("A janela da queda de estimativa já se encerrou");
         }
         String base = "/attendances/" + attendanceId;
         return new Options(attendanceId, attendance.getSuddenDropWindowUntil(), List.of(
@@ -85,7 +85,7 @@ public class SuddenDropService {
     public SwapRequestResponse passTurn(UUID attendanceId, UUID clientId) {
         Attendance attendance = ownAttendance(attendanceId, clientId);
         if (!attendance.isSuddenDropNoticeOpen(OffsetDateTime.now())) {
-            throw new AttendanceInvalidStatusException("A janela da queda de estimativa ja se encerrou");
+            throw new AttendanceInvalidStatusException("A janela da queda de estimativa já se encerrou");
         }
         List<Attendance> queue = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 attendance.getProfessional().getId(), attendance.getEstablishment().getId());

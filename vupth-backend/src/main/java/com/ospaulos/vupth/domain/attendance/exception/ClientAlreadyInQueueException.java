@@ -29,7 +29,7 @@ public class ClientAlreadyInQueueException extends RuntimeException {
     private final UUID professionalId;
 
     public ClientAlreadyInQueueException(UUID clientId, UUID professionalId) {
-        super("Voce ja esta na fila deste profissional. "
+        super("Você já está na fila deste profissional. "
                 + "Conclua ou cancele o atendimento atual antes de entrar de novo.");
         this.clientId = clientId;
         this.professionalId = professionalId;

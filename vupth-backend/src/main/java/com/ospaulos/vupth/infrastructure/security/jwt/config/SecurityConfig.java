@@ -373,7 +373,7 @@ public class SecurityConfig {
 
         if (patterns.isEmpty()) {
             log.warn("[CORS] nenhuma origem autorizada (CORS_ALLOWED_ORIGINS vazia) — "
-                    + "build web nao funciona; apps nativos nao sao afetados.");
+                    + "build web não funciona; apps nativos não são afetados.");
         } else {
             log.info("[CORS] origens autorizadas: {}", patterns);
         }

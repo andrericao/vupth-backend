@@ -56,10 +56,10 @@ public class PaymentAccountService {
         if (!properties.sandbox()) {
             // o real pede o aceite real, o CPF/CNPJ do profissional e a verificacao da conta: ainda nao (fatia 4)
             throw new AsaasException(HttpStatus.CONFLICT, "PAYMENT_ACCOUNT_REAL_NOT_READY",
-                    "A conta de recebimento real ainda nao esta disponivel.");
+                    "A conta de recebimento real ainda não está disponível.");
         }
         BaseUser user = users.findById(userId).orElseThrow(() -> new AsaasException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND",
-                "Usuario nao encontrado."));
+                "Usuário não encontrado."));
         AsaasClient.Subaccount sub = client.createSubaccount(testSubaccountBody(user));
         PaymentAccount saved = accounts.save(new PaymentAccount(userId, sub.id(), sub.walletId(), properties.mode(), acceptVersion,
                 OffsetDateTime.now(), ip, true));

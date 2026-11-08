@@ -96,7 +96,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         }
         if (attendance.getStatus() != AttendanceStatus.SCHEDULED) {
             throw new SwapOfferNotAllowedException(
-                    "So um atendimento aguardando (SCHEDULED) pode ofertar troca. Status atual: "
+                    "Só um atendimento aguardando (SCHEDULED) pode ofertar troca. Status atual: "
                             + attendance.getStatus());
         }
         assertNoOpenOffer(requesterClientId);
@@ -127,7 +127,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         // Quem esta fora da fila esta, por definicao, atras de todo mundo: so faz sentido ADIANTAR.
         if (request.direction() != SwapOfferDirection.EARLIER) {
             throw new SwapOfferNotAllowedException(
-                    "Fora da fila a posicao implicita e o fim, entao so cabe a direcao EARLIER.");
+                    "Fora da fila a posição implícita é o fim, então só cabe a direção EARLIER.");
         }
 
         Professional professional = professionalRepository
@@ -135,7 +135,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                 .orElseThrow(() -> new ProfessionalNotFoundException(request.professionalId()));
         Establishment establishment = professional.getEstablishment();
         if (establishment == null) {
-            throw new SwapOfferNotAllowedException("Este profissional nao esta vinculado a um estabelecimento.");
+            throw new SwapOfferNotAllowedException("Este profissional não está vinculado a um estabelecimento.");
         }
 
         if (request.serviceItemIds() == null || request.serviceItemIds().isEmpty()) {
@@ -164,7 +164,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                 .anyMatch(a -> a.getClient() != null && a.getClient().getId().equals(requesterClientId));
         if (alreadyInQueue) {
             throw new SwapOfferNotAllowedException(
-                    "Voce ja esta na fila deste profissional — publique a oferta com o seu attendanceId.");
+                    "Você já está na fila deste profissional — publique a oferta com o seu attendanceId.");
         }
         assertNoOpenOffer(requesterClientId);
 
@@ -231,10 +231,10 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                 .orElseThrow(() -> new SwapOfferNotFoundException(offerId));
 
         if (offer.getStatus() != SwapOfferStatus.OPEN) {
-            throw new SwapOfferNotAllowedException("Esta oferta de troca nao esta mais disponivel.");
+            throw new SwapOfferNotAllowedException("Esta oferta de troca não está mais disponível.");
         }
         if (offer.getRequesterClient() != null && offer.getRequesterClient().getId().equals(callerClientId)) {
-            throw new SwapOfferNotAllowedException("Voce nao pode aceitar a sua propria oferta.");
+            throw new SwapOfferNotAllowedException("Você não pode aceitar a sua própria oferta.");
         }
 
         UUID professionalId = offer.getProfessional().getId();
@@ -243,13 +243,13 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         QueueSnapshot queue = snapshot(professionalId, establishmentId);
         Attendance callerAttendance = queue.attendanceOf(callerClientId);
         if (callerAttendance == null) {
-            throw new SwapOfferNotAllowedException("Voce precisa estar na fila deste profissional para aceitar a troca.");
+            throw new SwapOfferNotAllowedException("Você precisa estar na fila deste profissional para aceitar a troca.");
         }
 
         int callerPos = queue.posByAttendance().get(callerAttendance.getId());
         if (!isEligible(offer, callerPos, queue)) {
             throw new SwapOfferNotAllowedException(
-                    "Voce nao e elegivel para aceitar esta oferta (posicao/direcao incompativel).");
+                    "Você não é elegível para aceitar esta oferta (posição/direção incompatível).");
         }
         // D14: ate 10 min de diferenca de duracao — senao a troca empurra todo mundo de tras.
         int requesterMinutes = requesterMinutes(offer);
@@ -276,9 +276,9 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         // Notifica os DOIS lados da troca (contrato do handoff Front-Client, secao 7).
         notifySwapParty(offer.getRequesterClient() != null ? offer.getRequesterClient().getId() : null,
                 requesterAttendance, establishmentId, "SWAP_OFFER_ACCEPTED",
-                "Sua oferta de troca de posicao foi aceita.");
+                "Sua oferta de troca de posição foi aceita.");
         notifySwapParty(callerClientId, callerAttendance, establishmentId, "SWAP_OFFER_ACCEPTED",
-                "Troca de posicao confirmada. Sua posicao na fila foi atualizada.");
+                "Troca de posição confirmada. Sua posição na fila foi atualizada.");
 
         log.info("[SwapOffer] accept — oferta {} ACCEPTED, posicoes trocadas", offerId);
         return SwapOfferResponse.from(offer);
@@ -291,7 +291,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
     private Attendance acceptFromQueue(SwapOffer offer, Attendance callerAttendance) {
         Attendance requesterAttendance = offer.getRequesterAttendance();
         if (requesterAttendance.getStatus() != AttendanceStatus.SCHEDULED) {
-            throw new SwapOfferNotAllowedException("O solicitante nao esta mais aguardando na fila.");
+            throw new SwapOfferNotAllowedException("O solicitante não está mais aguardando na fila.");
         }
 
         OffsetDateTime callerSlot = callerAttendance.getScheduledTime();
@@ -316,7 +316,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         UUID requesterClientId = offer.getRequesterClient().getId();
         if (queue.clientIds().contains(requesterClientId)) {
             throw new SwapOfferNotAllowedException(
-                    "O solicitante ja entrou na fila por conta propria — esta oferta nao vale mais.");
+                    "O solicitante já entrou na fila por conta própria — esta oferta não vale mais.");
         }
 
         OffsetDateTime freedSlot = callerAttendance.getScheduledTime();
@@ -349,7 +349,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             throw new EstablishmentAccessDeniedException("You can only cancel your own swap offers.");
         }
         if (offer.getStatus() != SwapOfferStatus.OPEN) {
-            throw new SwapOfferNotAllowedException("Esta oferta de troca nao esta mais aberta.");
+            throw new SwapOfferNotAllowedException("Esta oferta de troca não está mais aberta.");
         }
 
         offer.setStatus(SwapOfferStatus.CANCELLED);
@@ -497,7 +497,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         int requesterMinutes = requesterMinutes(offer);
         String message = offer.getDirection() == SwapOfferDirection.EARLIER
                 ? "Um cliente pediu para passar na sua frente na fila. Veja em Pedidos de troca."
-                : "Um cliente pediu para ficar atras de voce na fila. Veja em Pedidos de troca.";
+                : "Um cliente pediu para ficar atrás de você na fila. Veja em Pedidos de troca.";
 
         for (Attendance a : queue.waiting()) {
             if (a.getClient() == null || a.getClient().getId().equals(requesterId)) {
@@ -522,7 +522,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         }
         UUID attendanceId = attendance != null ? attendance.getId() : null;
         publisher.notifyClient(clientId, QueueNotification.of(type, attendanceId, establishmentId, message));
-        pushPublisher.notifyUser(clientId, "Troca de posicao", message,
+        pushPublisher.notifyUser(clientId, "Troca de posição", message,
                 Map.of("type", type, "attendanceId", attendanceId != null ? attendanceId.toString() : ""));
     }
 }
