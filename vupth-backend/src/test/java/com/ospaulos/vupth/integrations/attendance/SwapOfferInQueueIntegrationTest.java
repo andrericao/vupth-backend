@@ -531,6 +531,45 @@ class SwapOfferInQueueIntegrationTest {
         assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
     }
 
+    @Test @Order(52)
+    @DisplayName("pedido-de-troca-vale-so-para-o-corte: o atendimento sai da fila por um caminho sem gancho -> o pedido morre; ao entrar de novo, pede outra vez (201)")
+    void orphanOffer_expiresAndClientCanAskAgain() throws Exception {
+        enqueue();
+        Q b = enqueue();
+        String offer = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+
+        // sai da fila por um caminho qualquer (aqui direto no banco, como um no-show ou um cancelamento do profissional)
+        Attendance gone = attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow();
+        gone.setStatus(AttendanceStatus.REMOVED);
+        attendanceRepository.save(gone);
+
+        // a lista "meus pedidos" ja nao traz o pedido orfao
+        MvcResult mine = mvc.perform(get("/swap-offers/me").header("Authorization", b.token())).andReturn();
+        assertThat(new JSONArray(mine.getResponse().getContentAsString()).length()).isZero();
+        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
+
+        // entra de novo (mesmo cliente) e pede: o limite e por atendimento
+        AttendanceRequest again = new AttendanceRequest(
+                UUID.fromString(professionalId), UUID.fromString(establishmentId),
+                UUID.fromString(b.clientId()), serviceItemIds, AttendanceStatus.SCHEDULED,
+                OffsetDateTime.now(), 30, OffsetDateTime.now(), null);
+        MvcResult r = mvc.perform(post("/attendances").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", b.token()).content(mapper.writeValueAsString(again)))
+                .andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        String newAttendance = new JSONObject(r.getResponse().getContentAsString()).getString("id");
+        assertThat(createInQueue(b.token(), newAttendance, SwapOfferDirection.EARLIER).getResponse().getStatus()).isEqualTo(201);
+    }
+
+    @Test @Order(53)
+    @DisplayName("pedido-de-troca-vale-so-para-o-corte: quem esta a frente ve o pedido de adiantar de quem acabou de entrar (entra no fim)")
+    void newcomerOffer_visibleToThoseAhead() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        String offer = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+        assertThat(listContains(listAcceptable(a.token()), offer)).isTrue();
+    }
+
     @AfterAll
     void tearDown() {
         swapOfferRepository.deleteAll();

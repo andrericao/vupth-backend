@@ -99,7 +99,11 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                     "Só um atendimento aguardando (SCHEDULED) pode ofertar troca. Status atual: "
                             + attendance.getStatus());
         }
-        assertNoOpenOffer(requesterClientId);
+        expireOrphansOf(requesterClientId);
+        // pedido-de-troca-vale-so-para-o-corte (André, 08/11): um pedido aberto por atendimento
+        if (!swapOfferRepository.findByRequesterAttendanceAndStatus(attendance.getId(), SwapOfferStatus.OPEN).isEmpty()) {
+            throw new SwapOfferAlreadyOpenException();
+        }
 
         SwapOffer offer = new SwapOffer();
         offer.setRequesterClient(attendance.getClient());
@@ -166,7 +170,14 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             throw new SwapOfferNotAllowedException(
                     "Você já está na fila deste profissional — publique a oferta com o seu attendanceId.");
         }
-        assertNoOpenOffer(requesterClientId);
+        expireOrphansOf(requesterClientId);
+        // de fora da fila: um pedido aberto por cliente e profissional (ainda nao ha atendimento)
+        boolean openOutside = swapOfferRepository.findByRequesterClientAndStatus(requesterClientId, SwapOfferStatus.OPEN).stream()
+                .anyMatch(o -> !o.isFromQueue() && o.getProfessional() != null
+                        && professional.getId().equals(o.getProfessional().getId()));
+        if (openOutside) {
+            throw new SwapOfferAlreadyOpenException();
+        }
 
         SwapOffer offer = new SwapOffer();
         offer.setRequesterClient(client);
@@ -215,8 +226,8 @@ public class SwapOfferServiceImpl implements SwapOfferService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<SwapOfferResponse> listMine(UUID requesterClientId) {
+        expireOrphansOf(requesterClientId);
         return swapOfferRepository.findByRequesterClientAndStatus(requesterClientId, SwapOfferStatus.OPEN)
                 .stream()
                 .map(this::withOfferedTime)
@@ -374,12 +385,31 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                 attendanceId, open.size());
     }
 
-    /** um-pedido-de-troca-por-cliente (André, 08/11): um pedido OPEN por cliente; o segundo e 409. */
-    private void assertNoOpenOffer(UUID requesterClientId) {
-        if (swapOfferRepository.existsByRequesterClientIdAndStatus(requesterClientId, SwapOfferStatus.OPEN)) {
-            throw new SwapOfferAlreadyOpenException();
+    /**
+     * pedido-de-troca-vale-so-para-o-corte (André, 08/11): o pedido vive com o atendimento. Qualquer saida da fila (sair, cancelar,
+     * ser removido, nao chegar, finalizar) o mata, por qualquer caminho: o de dentro da fila vence quando o atendimento deixa de
+     * esperar; o de fora vence quando o cliente entra na fila daquele profissional (a posicao "fim" deixou de valer).
+     */
+    private void expireOrphansOf(UUID requesterClientId) {
+        List<SwapOffer> orphans = swapOfferRepository.findByRequesterClientAndStatus(requesterClientId, SwapOfferStatus.OPEN).stream()
+                .filter(o -> o.isFromQueue()
+                        ? !WAITING.contains(o.getRequesterAttendance().getStatus())
+                        : o.getProfessional() != null && attendanceRepository.existsByClient_IdAndProfessional_IdAndStatusIn(
+                                requesterClientId, o.getProfessional().getId(), WAITING))
+                .toList();
+        if (orphans.isEmpty()) {
+            return;
         }
+        OffsetDateTime now = OffsetDateTime.now();
+        orphans.forEach(o -> {
+            o.setStatus(SwapOfferStatus.EXPIRED);
+            o.setRespondedAt(now);
+        });
+        swapOfferRepository.saveAll(orphans);
+        log.info("[SwapOffer] {} pedido(s) orfao(s) do cliente {} vencido(s)", orphans.size(), requesterClientId);
     }
+
+    private static final List<AttendanceStatus> WAITING = List.of(AttendanceStatus.SCHEDULED, AttendanceStatus.LATE);
 
     // ─────────────────────────────────────────────────────────────
     // Horario oferecido (pedido-de-troca-traz-horario)

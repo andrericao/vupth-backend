@@ -387,11 +387,8 @@ public class AttendanceController {
         queuePublisher.notifyClient(att.clientId(), QueueNotification.of(
                 "ATTENDANCE_STARTED", attendanceId, att.establishmentId(),
                 "É a sua vez! Seu atendimento começou."));
-        // Push (mesmo aviso do WS, para o app em background)
-        pushPublisher.notifyUser(att.clientId(), "É a sua vez!", "Seu atendimento começou.",
-                java.util.Map.of("type", "ATTENDANCE_STARTED",
-                        "attendanceId", attendanceId.toString(),
-                        "establishmentId", String.valueOf(att.establishmentId())));
+        // sem-push-de-atendimento-iniciado (André, 08/11): o cliente ja esta na cadeira; o push "É a sua vez!" saiu (o WS fica,
+        // para a tela do app trocar de estado)
 
         return ResponseEntity.ok(response);
     }
@@ -464,6 +461,9 @@ public class AttendanceController {
         log.info("ATTENDANCE CONTROLLER NO-SHOW {} by user={}", attendanceId, principal.getUserId());
 
         QueueResponse response = professionalService.markNoShow(principal.getUserId(), attendanceId);
+        // pedido-de-troca-vale-so-para-o-corte: quem nao chegou sai da fila; os pedidos de troca dele morrem
+        queueSwapService.expirePendingForAttendance(attendanceId);
+        swapOfferService.expireOpenOffersForAttendance(attendanceId);
         queuePublisher.broadcastQueue(response.establishmentId());
         return ResponseEntity.ok(response);
     }
