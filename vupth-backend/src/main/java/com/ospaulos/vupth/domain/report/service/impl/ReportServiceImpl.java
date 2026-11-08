@@ -131,10 +131,15 @@ public class ReportServiceImpl implements ReportService {
         Professional professional = professionalRepository.findByIdWithBaseUser(userId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(userId));
 
+        long t0 = System.nanoTime();
         List<Attendance> finished = attendanceRepository.findFinishedByProfessionalBetween(
                 professional.getId(), from(dateFrom), to(dateTo));
+        long t1 = System.nanoTime();
 
         Receipts receipts = receipts(finished);
+        // historico-relatorios-lento (08/11): a medida vai ao log do Render
+        log.info("[Perf] relatorio profissional cortes={} — consulta {} ms, contas {} ms", finished.size(),
+                (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
         return new ProfessionalReportResponse(
                 finished.size(),
                 totalRevenue(finished),

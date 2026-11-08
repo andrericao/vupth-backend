@@ -1821,15 +1821,21 @@ public class AttendanceServiceImpl implements AttendanceService {
                 ? BusinessClock.endOfDayExclusive(dateTo)
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
+        // historico-relatorios-lento (08/11): a medida vai ao log do Render (ids+contagem e detalhes, em ms)
+        long t0 = System.nanoTime();
         // Duas idas, qualquer que seja o tamanho do historico: os ids da pagina e os detalhes deles.
         org.springframework.data.domain.Page<UUID> ids = attendanceRepository.findIdPageByFilters(
                 resolvedEstablishmentId, professionalId, status, from, to,
                 org.springframework.data.domain.PageRequest.of(page.page(), page.size()));
+        long t1 = System.nanoTime();
         List<StoreAttendanceResponse> items = ids.isEmpty()
                 ? List.of()
                 : storeWithReasons(attendanceRepository.findAllByIdsWithDetails(ids.getContent()).stream()
                         .map(StoreAttendanceResponse::fromEntity)
                         .collect(Collectors.toList()));
+        long t2 = System.nanoTime();
+        log.info("[Perf] historico pagina={} itens={} total={} — ids+contagem {} ms, detalhes {} ms",
+                page.page(), items.size(), ids.getTotalElements(), (t1 - t0) / 1_000_000, (t2 - t1) / 1_000_000);
 
         return new AttendancePageResponse<>(
                 items, page.page(), page.size(), ids.getTotalElements(), ids.getTotalPages(), ids.hasNext());
