@@ -40,6 +40,16 @@ public class VacancyWatch {
     @Column(name = "valid_until", nullable = false)
     private OffsetDateTime until;
 
+    /**
+     * 2+ servicos (DEC-191): cada servico e um monitoramento, ligados por {@code groupId}. ANY = "o que vier primeiro" (aceitar um
+     * cancela os outros do grupo); ALL = "os dois" (independentes). Nulos com um servico so. Guardados para medir se um pacote vale.
+     */
+    @Column(name = "group_id")
+    private UUID groupId;
+
+    @Column(name = "group_mode", length = 4)
+    private String groupMode;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 10)
     private VacancyWatchStatus status;

@@ -83,7 +83,10 @@ public class VacancyService {
                               long freeMinutes, VacancyStatus status, boolean mine) {}
 
     public record WatchView(UUID id, UUID establishmentId, UUID professionalId, ServiceItemType serviceType, OffsetDateTime until,
-                            VacancyWatchStatus status) {}
+                            VacancyWatchStatus status, UUID groupId, String groupMode) {}
+
+    public static final String ANY = "ANY";
+    public static final String ALL = "ALL";
 
     // ─────────────────────────────────────────────────────────────
     // Abrir e oferecer
@@ -356,13 +359,26 @@ public class VacancyService {
         }
     }
 
-    /** O monitoramento usado vira FULFILLED; os outros do mesmo tipo caem (DEC-191). */
+    /**
+     * O monitoramento usado vira FULFILLED; caem os outros do mesmo tipo fino (DEC-191) e, num grupo ANY ("o que vier primeiro"), os
+     * outros do grupo. Num grupo ALL ("os dois") os outros seguem.
+     */
     private void fulfil(UUID clientId, VacancyWatch used) {
+        if (used == null) {
+            return;
+        }
+        boolean anyGroup = used.getGroupId() != null && ANY.equals(used.getGroupMode());
         for (VacancyWatch w : watches.findByClientIdAndStatusOrderByCreatedAtDesc(clientId, VacancyWatchStatus.ACTIVE)) {
-            if (used != null && w.getServiceType() == used.getServiceType()) {
-                w.setStatus(w.getId().equals(used.getId()) ? VacancyWatchStatus.FULFILLED : VacancyWatchStatus.CANCELLED);
-                watches.save(w);
+            boolean sameType = w.getServiceType() == used.getServiceType();
+            boolean sameAnyGroup = anyGroup && used.getGroupId().equals(w.getGroupId());
+            if (w.getId().equals(used.getId())) {
+                w.setStatus(VacancyWatchStatus.FULFILLED);
+            } else if (sameType || sameAnyGroup) {
+                w.setStatus(VacancyWatchStatus.CANCELLED);
+            } else {
+                continue;
             }
+            watches.save(w);
         }
     }
 
@@ -420,6 +436,36 @@ public class VacancyService {
     // ─────────────────────────────────────────────────────────────
 
     /** "Avisar se abrir vaga": profissional especifico ou qualquer da loja, com o tipo de servico; vale ate o fim do expediente. */
+    /**
+     * 2+ servicos (DEC-191): um monitoramento por servico, num grupo com o modo da resposta a "os dois ou o que vier primeiro"
+     * (ALL ou ANY). Um servico so: sem grupo.
+     */
+    public List<WatchView> watchGroup(UUID clientId, UUID establishmentId, UUID professionalId, List<ServiceItemType> types,
+                                      String mode) {
+        List<ServiceItemType> distinct = types == null ? List.of() : types.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            throw VacancyException.invalid("Escolha ao menos um serviço.");
+        }
+        if (distinct.size() == 1) {
+            return List.of(watch(clientId, establishmentId, professionalId, distinct.get(0)));
+        }
+        if (!ANY.equals(mode) && !ALL.equals(mode)) {
+            throw VacancyException.invalid("Com mais de um serviço, diga se quer os dois (ALL) ou o que vier primeiro (ANY).");
+        }
+        UUID groupId = UUID.randomUUID();
+        List<WatchView> out = new ArrayList<>();
+        for (ServiceItemType t : distinct) {
+            WatchView v = watch(clientId, establishmentId, professionalId, t);
+            VacancyWatch w = watches.findById(v.id()).orElseThrow();
+            w.setGroupId(groupId);
+            w.setGroupMode(mode);
+            watches.save(w);
+            out.add(view(w));
+        }
+        log.info("[Vacancy] grupo de monitoramento — client={} {} servicos modo={}", clientId, distinct.size(), mode);
+        return out;
+    }
+
     public WatchView watch(UUID clientId, UUID establishmentId, UUID professionalId, ServiceItemType type) {
         if (establishmentId == null || type == null) {
             throw VacancyException.invalid("Informe a loja e o serviço.");
@@ -465,7 +511,8 @@ public class VacancyService {
     }
 
     private static WatchView view(VacancyWatch w) {
-        return new WatchView(w.getId(), w.getEstablishmentId(), w.getProfessionalId(), w.getServiceType(), w.getUntil(), w.getStatus());
+        return new WatchView(w.getId(), w.getEstablishmentId(), w.getProfessionalId(), w.getServiceType(), w.getUntil(), w.getStatus(),
+                w.getGroupId(), w.getGroupMode());
     }
 
     /** O fim do expediente de hoje: o fechamento do profissional (ou o mais tarde da loja); sem horario configurado, o fim do dia. */

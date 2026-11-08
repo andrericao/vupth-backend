@@ -262,4 +262,56 @@ class VacancyIntegrationTest {
         assertThat(new JSONArray(mvc.perform(get("/vacancy-watches/me").header("Authorization", client.token())).andReturn()
                 .getResponse().getContentAsString()).length()).isZero();
     }
+
+    /** Monitora barba e corte num grupo com o modo dado; devolve o token. */
+    private String groupWatcher(String mode) throws Exception {
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        MvcResult r = mvc.perform(post("/vacancy-watches/group").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", client.token())
+                .content(new JSONObject().put("establishment_id", establishmentId)
+                        .put("service_types", new JSONArray(List.of("BARBA", "CORTE_TESOURA"))).put("mode", mode).toString()))
+                .andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        JSONArray created = new JSONArray(r.getResponse().getContentAsString());
+        assertThat(created.length()).isEqualTo(2);
+        assertThat(created.getJSONObject(0).getString("groupId")).isEqualTo(created.getJSONObject(1).getString("groupId"));
+        return client.token();
+    }
+
+    private int activeWatches(String token) throws Exception {
+        return new JSONArray(mvc.perform(get("/vacancy-watches/me").header("Authorization", token)).andReturn()
+                .getResponse().getContentAsString()).length();
+    }
+
+    @Test
+    @DisplayName("2+ servicos, 'o que vier primeiro' (ANY): aceitar a barba cancela o monitoramento do corte do grupo")
+    void groupAnyCancelsTheOthers() throws Exception {
+        String w = groupWatcher("ANY");
+        dropOpensVacancy();
+        String vacancyId = vacancyRepository.findAll().get(0).getId().toString();
+        assertThat(accept(w, vacancyId, barba).getResponse().getStatus()).isEqualTo(200);
+        assertThat(activeWatches(w)).isZero();
+    }
+
+    @Test
+    @DisplayName("2+ servicos, 'os dois' (ALL): aceitar a barba mantem o monitoramento do corte")
+    void groupAllKeepsTheOthers() throws Exception {
+        String w = groupWatcher("ALL");
+        dropOpensVacancy();
+        String vacancyId = vacancyRepository.findAll().get(0).getId().toString();
+        assertThat(accept(w, vacancyId, barba).getResponse().getStatus()).isEqualTo(200);
+        assertThat(activeWatches(w)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("2+ servicos sem dizer o modo: 422 VACANCY_INVALID")
+    void groupNeedsMode() throws Exception {
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        MvcResult r = mvc.perform(post("/vacancy-watches/group").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", client.token())
+                .content(new JSONObject().put("establishment_id", establishmentId)
+                        .put("service_types", new JSONArray(List.of("BARBA", "CORTE_TESOURA"))).toString()))
+                .andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+    }
 }

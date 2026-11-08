@@ -42,6 +42,12 @@ public class VacancyController {
                             @JsonProperty("professional_id") UUID professionalId,
                             @NotNull @JsonProperty("service_type") ServiceItemType serviceType) {}
 
+    /** 2+ servicos (DEC-191): {@code mode} ALL ("os dois") ou ANY ("o que vier primeiro"); um servico so dispensa o modo. */
+    public record WatchGroupBody(@NotNull @JsonProperty("establishment_id") UUID establishmentId,
+                                 @JsonProperty("professional_id") UUID professionalId,
+                                 @NotNull @JsonProperty("service_types") List<ServiceItemType> serviceTypes,
+                                 @JsonProperty("mode") String mode) {}
+
     @GetMapping("/vacancies/me")
     public ResponseEntity<List<VacancyService.VacancyView>> mine(@AuthenticationPrincipal UserDetailsImpl user) {
         return ResponseEntity.ok(service.openForClient(user.getUserId()));
@@ -67,6 +73,13 @@ public class VacancyController {
                                                           @AuthenticationPrincipal UserDetailsImpl user) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(service.watch(user.getUserId(), body.establishmentId(), body.professionalId(), body.serviceType()));
+    }
+
+    @PostMapping("/vacancy-watches/group")
+    public ResponseEntity<List<VacancyService.WatchView>> watchGroup(@RequestBody @Valid WatchGroupBody body,
+                                                                     @AuthenticationPrincipal UserDetailsImpl user) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.watchGroup(user.getUserId(), body.establishmentId(),
+                body.professionalId(), body.serviceTypes(), body.mode()));
     }
 
     @GetMapping("/vacancy-watches/me")
