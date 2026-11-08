@@ -361,7 +361,8 @@ class ReportIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total.finished").value(1))
                 .andExpect(jsonPath("$.total.gross_revenue").value(55.80))
-                .andExpect(jsonPath("$.total.professionals_net").value(50.00))
+                // campos-seguem-a-chave (DEC-186): chave de taxa desligada, o profissional recebe o total
+                .andExpect(jsonPath("$.total.professionals_net").value(55.80))
                 .andExpect(jsonPath("$.total.gateway_fee").isNumber())
                 .andExpect(jsonPath("$.total.app_fee").isNumber())
                 .andExpect(jsonPath("$.total.cancelled").value(0))

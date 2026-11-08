@@ -135,6 +135,7 @@ class AttendanceServiceImplTest {
         // chega para trabalhar, porque o assunto destes casos e outro (dono do establishment,
         // servico inexistente, duplo ingresso).
         professional.setWorkStatus(ProfessionalStatus.WORKING);
+        professional.setAcceptingNew(true); // loja-nasce-fechada: o profissional nasce com a fila fechada
         professional.setAttendances(new ArrayList<>());
 
         clientUser = new BaseUser();
