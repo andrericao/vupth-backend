@@ -483,7 +483,10 @@
         "type": "text"
        }
       ],
-      "url": "{{base_url}}/profile/me"
+      "url": "{{base_url}}/profile/me",
+      "auth": {
+       "type": "noauth"
+      }
      }
     },
     {
@@ -1203,6 +1206,9 @@
         "establishment",
         "mine"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3490,6 +3496,9 @@
         "profile",
         "general-infos"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3527,6 +3536,9 @@
         "professional",
         "me"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3587,6 +3599,9 @@
         "professional",
         "me"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3634,6 +3649,9 @@
          "value": "barb"
         }
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3680,6 +3698,9 @@
         "me",
         "reports"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -5611,6 +5632,9 @@
         "me",
         "establishment"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -5654,6 +5678,9 @@
       "body": {
        "mode": "raw",
        "raw": "{\"professionalId\": \"{{owner_id}}\"}"
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -12891,6 +12918,9 @@
         "{{owner_establishment_id}}",
         "reports"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      }
     }
@@ -27933,7 +27963,10 @@
         "type": "text"
        }
       ],
-      "url": "{{base_url}}/campaigns/active"
+      "url": "{{base_url}}/campaigns/active",
+      "auth": {
+       "type": "noauth"
+      }
      },
      "response": []
     },
