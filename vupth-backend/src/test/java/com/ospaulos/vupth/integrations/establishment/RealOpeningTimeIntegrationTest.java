@@ -142,8 +142,11 @@ class RealOpeningTimeIntegrationTest {
         String real = openingTimeOfToday();
         Assertions.assertNotEquals(planejado, real,
                 "o dia devia passar a valer a hora da chegada, nao a cadastrada");
-        Assertions.assertEquals(agora.withSecond(0).withNano(0).toString().substring(0, 5), real.substring(0, 5),
-                "o opening_time do dia e a hora em que o profissional marcou trabalhando");
+        // a chegada e marcada depois de 'agora' (o setup leva alguns segundos): o minuto pode ter virado entre um e outro
+        LocalTime chegada = LocalTime.parse(real.substring(0, 5));
+        LocalTime antes = agora.withSecond(0).withNano(0);
+        Assertions.assertTrue(!chegada.isBefore(antes) && !chegada.isAfter(BusinessClock.nowTime()),
+                "o opening_time do dia e a hora em que o profissional marcou trabalhando: " + real + ", agora era " + agora);
         Assertions.assertEquals(fechamentoPlanejado, closingTimeOfToday(),
                 "o fechamento do plano fica — e ele que guia o auto-fechamento");
 
