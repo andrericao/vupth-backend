@@ -292,9 +292,15 @@ public class VacancyService {
             throw VacancyException.filled();
         }
 
-        // o UPDATE limpou o contexto: os servicos voltam do banco antes de entrar no atendimento novo
+        // o UPDATE limpou o contexto: o que vai ser alterado volta do banco (copia solta nao grava com o rastreio do bytecode)
         if (items != null) {
             items = serviceItemRepository.findAllById(items.stream().map(ServiceItem::getId).toList());
+        }
+        if (mine != null) {
+            mine = attendanceRepository.findById(mine.getId()).orElseThrow(VacancyException::notFound);
+        }
+        if (source != null) {
+            source = attendanceRepository.findById(source.getId()).orElse(null);
         }
         UUID attendanceId;
         if (isSource) {
