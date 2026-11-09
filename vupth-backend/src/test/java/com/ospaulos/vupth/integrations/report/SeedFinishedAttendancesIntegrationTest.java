@@ -58,4 +58,17 @@ class SeedFinishedAttendancesIntegrationTest {
         assertThat(mvc.perform(post("/test/finished-attendances").header("Authorization", client.token())).andReturn()
                 .getResponse().getStatus()).isEqualTo(404);
     }
+
+    @Test
+    @DisplayName("GET /test/db-latency: a latencia do SELECT 1 e o plano da fila de espera do profissional logado")
+    void dbLatency() throws Exception {
+        var pro = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, pro.token()).id();
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), establishmentId, "Profissional");
+        JSONObject body = new JSONObject(mvc.perform(get("/test/db-latency").param("n", "3").header("Authorization", pro.token()))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(body.getInt("runs")).isEqualTo(3);
+        assertThat(body.has("select1_avg_ms")).isTrue();
+        assertThat(body.getJSONArray("waiting_queue_plan").toString()).contains("Execution Time");
+    }
 }

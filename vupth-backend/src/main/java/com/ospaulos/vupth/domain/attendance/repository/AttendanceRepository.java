@@ -99,16 +99,14 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
      * Find os attendances em espera para formar a fila. Inclui SCHEDULED e LATE (item #19):
      * o cliente marcado como atrasado NAO sai da fila — apenas cai de posicao (scheduledTime
      * empurrado), entao continua aparecendo aqui, ordenado por scheduledTime.
-     * JOIN FETCH evita LazyInitializationException ao serializar client/professional/serviceItems.
+     * SQL_SLOW da fila (09/11): so o cliente vem junto (o nome de cada linha). O profissional e a loja sao os mesmos para todas as
+     * linhas (ja estao na sessao ou carregam uma vez) e os servicos carregam em lote (default_batch_fetch_size). Sem a colecao no
+     * JOIN, sai o DISTINCT, que obrigava o banco a ordenar e comparar ~130 colunas por linha.
      */
     @Query("""
-        SELECT DISTINCT a FROM Attendance a
+        SELECT a FROM Attendance a
         LEFT JOIN FETCH a.client c
         LEFT JOIN FETCH c.baseUser
-        LEFT JOIN FETCH a.professional p
-        LEFT JOIN FETCH p.baseUser
-        LEFT JOIN FETCH a.establishment
-        LEFT JOIN FETCH a.serviceItems
         WHERE a.professional.id = :professionalId
           AND a.establishment.id = :establishmentId
           AND a.status IN ('SCHEDULED', 'LATE')

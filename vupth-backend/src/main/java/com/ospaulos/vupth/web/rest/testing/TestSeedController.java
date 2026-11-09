@@ -44,6 +44,7 @@ public class TestSeedController {
     private final com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository professionals;
     private final com.ospaulos.vupth.domain.serviceItem.repository.ServiceItemRepository serviceItems;
     private final com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository attendances;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     /** Teto por chamada: volume para medir, sem derrubar o staging. */
     static final int MAX_SEED = 2000;
@@ -107,5 +108,43 @@ public class TestSeedController {
         attendances.saveAll(batch);
         log.info("[TestSeed] {} cortes finalizados de teste nos ultimos {} dias para o professional={}", n, span, pro.getId());
         return ResponseEntity.status(HttpStatus.CREATED).body(new SeededAttendances(n, span));
+    }
+
+    /**
+     * SQL_SLOW da fila (09/11): separa a latencia pura do banco (ida e volta de um SELECT 1, media de {@code n}) do custo da consulta da
+     * fila de espera (EXPLAIN ANALYZE com o Execution Time). Staging e testes; nada de dado pessoal na resposta.
+     */
+    @org.springframework.web.bind.annotation.GetMapping("/db-latency")
+    public ResponseEntity<java.util.Map<String, Object>> dbLatency(
+            @AuthenticationPrincipal UserDetailsImpl user,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "10") int n) {
+        int runs = Math.max(1, Math.min(n, 50));
+        long total = 0;
+        long worst = 0;
+        for (int i = 0; i < runs; i++) {
+            long t0 = System.nanoTime();
+            jdbc.queryForObject("SELECT 1", Integer.class);
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            total += ms;
+            worst = Math.max(worst, ms);
+        }
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("select1_avg_ms", total / runs);
+        out.put("select1_max_ms", worst);
+        out.put("runs", runs);
+        var pro = professionals.findById(user.getUserId()).orElse(null);
+        if (pro != null && pro.getEstablishment() != null) {
+            List<String> plan = jdbc.queryForList("""
+                    EXPLAIN (ANALYZE, BUFFERS)
+                    SELECT a.*, c.*, u.* FROM attendance a
+                    LEFT JOIN client c ON c.id = a.client_id
+                    LEFT JOIN base_user u ON u.id = c.id
+                    WHERE a.professional_id = ? AND a.establishment_id = ? AND a.status IN ('SCHEDULED', 'LATE')
+                    ORDER BY a.scheduled_time
+                    """, String.class, pro.getId(), pro.getEstablishment().getId());
+            out.put("waiting_queue_plan", plan);
+        }
+        log.info("[TestSeed] db-latency SELECT 1 media={} ms max={} ms ({} vezes)", total / runs, worst, runs);
+        return ResponseEntity.ok(out);
     }
 }
