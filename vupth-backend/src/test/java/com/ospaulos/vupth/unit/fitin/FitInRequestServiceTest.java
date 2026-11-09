@@ -188,7 +188,7 @@ class FitInRequestServiceTest {
         assertThat(attendance.getFitInExtra()).isEqualByComparingTo("15.01");
         assertThat(attendance.getFitInProfessionalShare()).isEqualByComparingTo("7.50");
         assertThat(attendance.getFitInAppShare()).isEqualByComparingTo("7.51");
-        verify(attendanceRepository).save(attendance);
+        verify(attendanceRepository).setFitInExtra(attendance.getId(), new BigDecimal("15.01"));
         verify(professionalService).fitInAttendance(professionalId, attendance.getId(), 4);
         verify(push).notifyUser(eq(clientId), any(), any(), anyMap());
         assertThatThrownBy(() -> service.accept(created.id(), professionalId)).hasMessageContaining("já foi decidido");

@@ -50,7 +50,8 @@ public record ValueComposition(
 
     /** O adicional do encaixe, ou nulo fora do encaixe (o campo some do JSON). */
     private static BigDecimal fitIn(Attendance a) {
-        return a.getFitInExtra().signum() > 0 ? a.getFitInExtra() : null;
+        BigDecimal extra = a.getFitInExtra();
+        return extra != null && extra.signum() > 0 ? extra : null;
     }
 
     private static BigDecimal orZero(BigDecimal v) {
@@ -69,7 +70,7 @@ public record ValueComposition(
         return new ValueComposition(a.getTotalValue(),
                 legacy ? null : orZero(a.getIntermediaryFee()),
                 legacy ? null : orZero(a.getPlatformFee()),
-                pen, orZero(a.getTotalValue()).add(pen).add(a.getFitInExtra()), charged(a),
+                pen, orZero(a.getTotalValue()).add(pen).add(orZero(a.getFitInExtra())), charged(a),
                 new GoesTo("professional", "gateway", "app", splitPix ? "app" : "professional"), null, null, null, null,
                 fitIn(a), fitIn(a) == null ? null : a.getFitInProfessionalShare(), fitIn(a) == null ? null : a.getFitInAppShare());
     }
@@ -78,6 +79,6 @@ public record ValueComposition(
     public static ValueComposition forClient(Attendance a, BigDecimal penalty) {
         BigDecimal pen = orZero(penalty);
         return new ValueComposition(a.getTotalValue(), null, null, pen,
-                orZero(a.getTotalValue()).add(pen).add(a.getFitInExtra()), charged(a), null, null, null, null, null, fitIn(a), null, null);
+                orZero(a.getTotalValue()).add(pen).add(orZero(a.getFitInExtra())), charged(a), null, null, null, null, null, fitIn(a), null, null);
     }
 }

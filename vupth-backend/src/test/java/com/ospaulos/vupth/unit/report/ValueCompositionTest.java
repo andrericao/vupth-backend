@@ -82,7 +82,9 @@ class ValueCompositionTest {
     void fitInExtraLines() {
         var a = cut("50.00", "47.00", "1.00", "2.00", null);
         assertThat(ValueComposition.forProfessional(a, null, false).fitInExtra()).isNull();
-        a.setFitInExtra(new BigDecimal("15.01"));
+        when(a.getFitInExtra()).thenReturn(new BigDecimal("15.01"));
+        when(a.getFitInProfessionalShare()).thenReturn(new BigDecimal("7.50"));
+        when(a.getFitInAppShare()).thenReturn(new BigDecimal("7.51"));
         ValueComposition pro = ValueComposition.forProfessional(a, null, false);
         assertThat(pro.fitInExtra()).isEqualByComparingTo("15.01");
         assertThat(pro.fitInProfessional()).isEqualByComparingTo("7.50");

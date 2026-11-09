@@ -157,8 +157,8 @@ public class FitInRequestService {
         Attendance attendance = attendanceService.createScheduledFromCutRequest(pro, pro.getEstablishment(), client, items);
         professionalService.fitInAttendance(pro.getId(), attendance.getId(), req.getAheadCount());
         // DEC-136: o adicional vai na mesma cobranca do corte (metade do profissional, metade do app)
-        attendance.setFitInExtra(req.getCurrentExtra());
-        attendanceRepository.save(attendance);
+        attendanceRepository.setFitInExtra(attendance.getId(), req.getCurrentExtra());
+        attendance.setFitInExtra(req.getCurrentExtra()); // a copia em memoria fica igual ao banco
         req.setStatus(FitInStatus.ACCEPTED);
         req.setFinalExtra(req.getCurrentExtra());
         req.setResultingAttendanceId(attendance.getId());

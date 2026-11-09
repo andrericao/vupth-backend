@@ -690,4 +690,12 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
             @Param("professionalId") UUID professionalId,
             @Param("dateFrom") OffsetDateTime dateFrom,
             @Param("dateTo") OffsetDateTime dateTo);
+
+    /**
+     * encaixe-diluido (DEC-136): grava o adicional do encaixe direto pelo id. O atendimento passa por outros servicos no aceite (criado,
+     * encaixado e recalculado); com o rastreio de mudancas do bytecode, um set na copia que voltou nao chegava ao banco.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("UPDATE Attendance a SET a.fitInExtra = :extra WHERE a.id = :id")
+    int setFitInExtra(@Param("id") UUID id, @Param("extra") java.math.BigDecimal extra);
 }
