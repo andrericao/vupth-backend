@@ -97,6 +97,8 @@ class VacancyIntegrationTest {
         return UUID.fromString(new JSONObject(r.getResponse().getContentAsString()).getString("id"));
     }
 
+    /** Outras classes de teste tambem abrem vagas (toda queda brusca abre uma): comeca e termina limpo. */
+    @BeforeEach
     @AfterEach
     void clear() {
         noticeRepository.deleteAll();
@@ -154,7 +156,8 @@ class VacancyIntegrationTest {
     void dropOpensAndOffers() throws Exception {
         String w = watcher();
         List<Q> q = dropOpensVacancy();
-        List<Vacancy> open = vacancyRepository.findAll().stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).toList();
+        List<Vacancy> open = vacancyRepository.findAll().stream()
+                .filter(v -> v.getStatus() == VacancyStatus.OPEN && v.getProfessionalId().toString().equals(professionalId)).toList();
         assertThat(open).hasSize(1);
         assertThat(open.get(0).getSourceAttendanceId().toString()).isEqualTo(q.get(1).id());
 
@@ -174,7 +177,7 @@ class VacancyIntegrationTest {
         for (int i = 0; i < 4; i++) tokens.add(watcher());
         List<Q> q = dropOpensVacancy();
         tokens.add(q.get(2).token()); // C, na fila
-        String vacancyId = vacancyRepository.findAll().get(0).getId().toString();
+        String vacancyId = myVacancy().getId().toString();
 
         ExecutorService pool = Executors.newFixedThreadPool(tokens.size());
         CountDownLatch start = new CountDownLatch(1);
@@ -216,7 +219,7 @@ class VacancyIntegrationTest {
     void remainderReopens() throws Exception {
         String w = watcher();
         List<Q> q = dropOpensVacancy();
-        String vacancyId = vacancyRepository.findAll().get(0).getId().toString();
+        String vacancyId = myVacancy().getId().toString();
 
         MvcResult r = accept(q.get(2).token(), vacancyId, null);
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
@@ -241,7 +244,7 @@ class VacancyIntegrationTest {
         int status = mvc.perform(post("/attendances/{id}/sudden-drop/ack", q.get(1).id()).header("Authorization", q.get(1).token()))
                 .andReturn().getResponse().getStatus();
         assertThat(status).isEqualTo(200);
-        assertThat(vacancyRepository.findAll().get(0).getStatus()).isEqualTo(VacancyStatus.FILLED);
+        assertThat(myVacancy().getStatus()).isEqualTo(VacancyStatus.FILLED);
         assertThat(mine(w).length()).isZero();
     }
 
@@ -288,7 +291,7 @@ class VacancyIntegrationTest {
     void groupAnyCancelsTheOthers() throws Exception {
         String w = groupWatcher("ANY");
         dropOpensVacancy();
-        String vacancyId = vacancyRepository.findAll().get(0).getId().toString();
+        String vacancyId = myVacancy().getId().toString();
         assertThat(accept(w, vacancyId, barba).getResponse().getStatus()).isEqualTo(200);
         assertThat(activeWatches(w)).isZero();
     }
@@ -298,7 +301,7 @@ class VacancyIntegrationTest {
     void groupAllKeepsTheOthers() throws Exception {
         String w = groupWatcher("ALL");
         dropOpensVacancy();
-        String vacancyId = vacancyRepository.findAll().get(0).getId().toString();
+        String vacancyId = myVacancy().getId().toString();
         assertThat(accept(w, vacancyId, barba).getResponse().getStatus()).isEqualTo(200);
         assertThat(activeWatches(w)).isEqualTo(1);
     }
@@ -313,5 +316,11 @@ class VacancyIntegrationTest {
                         .put("service_types", new JSONArray(List.of("BARBA", "CORTE_TESOURA"))).toString()))
                 .andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(422);
+    }
+
+    /** A vaga deste profissional (a mais antiga). */
+    private Vacancy myVacancy() {
+        return vacancyRepository.findAll().stream().filter(v -> v.getProfessionalId().toString().equals(professionalId))
+                .min(java.util.Comparator.comparing(Vacancy::getCreatedAt)).orElseThrow();
     }
 }

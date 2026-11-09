@@ -63,6 +63,7 @@ public class Vacancy {
     /** Minutos livres que ainda restam (de agora, se ja comecou, ate o fim). */
     public long remainingMinutes(OffsetDateTime now) {
         OffsetDateTime from = startsAt.isAfter(now) ? startsAt : now;
-        return Math.max(0, Duration.between(from, endsAt).toMinutes());
+        // arredonda ao minuto: a previsao nova nasce alguns ms depois da antiga e 39:59 nao pode virar 39
+        return Math.max(0, Math.round(Duration.between(from, endsAt).getSeconds() / 60.0));
     }
 }
