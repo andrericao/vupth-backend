@@ -104,7 +104,7 @@ public class PaymentGatewayService {
     public void setConnected(boolean connected, java.util.UUID by) {
         if (connected && !properties.keyConfigured()) {
             throw new AsaasException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "ASAAS_NOT_CONFIGURED",
-                    "Nao da para ligar: falta a ASAAS_API_KEY.");
+                    "Não dá para ligar: falta a ASAAS_API_KEY.");
         }
         boolean was = settings.flag(AppSettingService.ASAAS_CONNECTED, false);
         settings.setFlag(AppSettingService.ASAAS_CONNECTED, connected, by);
@@ -211,13 +211,16 @@ public class PaymentGatewayService {
     /**
      * A divisao do pagamento (fatia 1): o que o profissional estipulou vai direto para a carteira da subconta dele; o resto (a taxa,
      * a margem do app e a multa) fica na conta do app. So com conta de recebimento no mesmo modo e SEM cupom (o desconto sai do app,
-     * DEC-120, e fica para a fatia 2: o valor do profissional pode passar do cobrado). Sem isso, sem divisao: o fluxo de antes.
+     * DEC-120, e fica para a fatia 2: o valor do profissional pode passar do cobrado). Sem isso, sem divisao: o fluxo de antes. No
+     * encaixe, o profissional leva tambem metade do adicional.
      */
     public List<AsaasClient.Split> splitsFor(Attendance attendance, BigDecimal charged) {
         BigDecimal pro = attendance.getProReceives();
         if (pro == null || pro.signum() <= 0) {
             return List.of();
         }
+        // encaixe-diluido (DEC-136): metade do adicional do encaixe vai junto ao profissional; a outra metade fica na conta do app
+        pro = pro.add(attendance.getFitInProfessionalShare());
         BigDecimal toPro = pro;
         if (attendance.getDiscount() != null && attendance.getDiscount().signum() > 0) {
             // fatia 2 (DEC-127, decisao do Andre 29/10): com desconto o cobrado nao cobre o que o profissional estipulou; o Asaas

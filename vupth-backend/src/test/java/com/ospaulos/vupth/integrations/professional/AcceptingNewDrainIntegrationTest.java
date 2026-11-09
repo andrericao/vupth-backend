@@ -156,6 +156,7 @@ class AcceptingNewDrainIntegrationTest {
     @DisplayName("fila aberta por padrao: WORKING abre a loja e o walk-in entra (201)")
     void defaultOpen_walkinEnters() throws Exception {
         patchStatus("WORKING"); // derivacao (fatia 2) abre a loja; sem janela de horario, isOpenNow=true
+        patchAcceptingNew(true).andExpect(status().isOk()); // nasce com a fila fechada
         assertOpenStatus("OPEN");
         assertAvailability("DISPONIVEL"); // fatia 4: WORKING + aceitando
 

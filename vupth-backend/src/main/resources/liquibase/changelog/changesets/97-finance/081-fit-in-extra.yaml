@@ -1,0 +1,35 @@
+databaseChangeLog:
+  # encaixe-diluido (DEC-136/190, Andre 08/11): o adicional do encaixe vai na mesma cobranca do corte, metade do profissional e
+  # metade do app. A chave 'encaixe' do Recursos nasce desligada: desligada, nenhum endpoint do encaixe funciona.
+  - changeSet:
+      id: 081-fit-in-extra-column
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: attendance
+                columnName: fit_in_extra
+      changes:
+        - addColumn:
+            tableName: attendance
+            columns:
+              - column:
+                  name: fit_in_extra
+                  type: "NUMERIC(10,2)"
+                  defaultValueNumeric: 0
+                  constraints: {nullable: false}
+  - changeSet:
+      id: 081-fit-in-feature-key
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT COUNT(*) FROM app_feature WHERE feature_key = 'encaixe'
+      changes:
+        - insert:
+            tableName: app_feature
+            columns:
+              - column: {name: feature_key, value: encaixe}
+              - column: {name: description, value: "Encaixe na fila do dia, com adicional negociado"}

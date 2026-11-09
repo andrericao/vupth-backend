@@ -36,6 +36,13 @@ public interface QueueService {
     void updateQueueEstimates(Professional professional);
 
     /**
+     * queda-brusca-ao-ir-para-o-final (André, 08/11): toda saida da frente (sair, cancelar, ir para o final, remover) recalcula a fila
+     * do profissional, para que a queda brusca (DEC-128) de quem subiu seja registrada e o aviso saia no broadcast seguinte.
+     * Sem profissional (id nulo ou inexistente), nada a fazer.
+     */
+    void recalculateAfterQueueChange(java.util.UUID professionalId);
+
+    /**
      * Calculates the wait time for a specific attendance already in the queue.
      */
     ClientInQueueResponse queueWaitingTime(Attendance attendance);

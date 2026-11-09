@@ -7,6 +7,6 @@ package com.ospaulos.vupth.domain.professional.exception;
  */
 public class ProfessionalHoursOutsideEstablishmentException extends RuntimeException {
     public ProfessionalHoursOutsideEstablishmentException(String day) {
-        super("O horario de " + day + " passa do horario da loja. Escolha um horario dentro do expediente dela.");
+        super("O horário de " + day + " passa do horário da loja. Escolha um horário dentro do expediente dela.");
     }
 }

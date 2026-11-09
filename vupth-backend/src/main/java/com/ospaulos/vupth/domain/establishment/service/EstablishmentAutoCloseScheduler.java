@@ -182,7 +182,7 @@ public class EstablishmentAutoCloseScheduler {
 
         queuePublisher.notifyClient(prompt.professionalId(), QueueNotification.of(
                         "CLOSING_PROMPT", null, prompt.establishmentId(),
-                        "O horario de fechamento passou — quer encerrar? Sem resposta, encerramos sozinho.")
+                        "O horário de fechamento passou — quer encerrar? Sem resposta, encerramos sozinho.")
                 .withGraceUntil(prompt.graceUntil()));
         pushPublisher.notifyUser(prompt.professionalId(), "Hora de fechar?",
                 "O horário de fechamento passou. Sem resposta em alguns minutos, encerramos sozinho.",

@@ -483,7 +483,10 @@
         "type": "text"
        }
       ],
-      "url": "{{base_url}}/profile/me"
+      "url": "{{base_url}}/profile/me",
+      "auth": {
+       "type": "noauth"
+      }
      }
     },
     {
@@ -1203,6 +1206,9 @@
         "establishment",
         "mine"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3490,6 +3496,9 @@
         "profile",
         "general-infos"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3527,6 +3536,9 @@
         "professional",
         "me"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3587,6 +3599,9 @@
         "professional",
         "me"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3634,6 +3649,9 @@
          "value": "barb"
         }
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -3680,6 +3698,9 @@
         "me",
         "reports"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -5611,6 +5632,9 @@
         "me",
         "establishment"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -5654,6 +5678,9 @@
       "body": {
        "mode": "raw",
        "raw": "{\"professionalId\": \"{{owner_id}}\"}"
+      },
+      "auth": {
+       "type": "noauth"
       }
      },
      "event": [
@@ -7556,6 +7583,44 @@
       "body": {
        "mode": "raw",
        "raw": "{\"status\":\"WORKING\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "PATCH /professional/me/accepting-new → abre a fila (o profissional nasce com ela fechada)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"fila aberta\", () => pm.expect(pm.response.json().accepting_new).to.be.true);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"value\":true}"
+      },
+      "url": "{{base_url}}/professional/me/accepting-new",
+      "auth": {
+       "type": "noauth"
       }
      },
      "response": []
@@ -12853,6 +12918,9 @@
         "{{owner_establishment_id}}",
         "reports"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      }
     }
@@ -22300,6 +22368,82 @@
      "response": []
     },
     {
+     "name": "encaixe com a chave desligada (DEC-190) -> 404 FIT_IN_DISABLED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+         "pm.test(\"code FIT_IN_DISABLED\", () => pm.expect(pm.response.json().code).to.eql(\"FIT_IN_DISABLED\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/fit-in-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professional_id\":\"{{so_prof_id}}\",\"service_item_ids\":[\"{{so_service_item_id}}\"],\"ahead_count\":0,\"desired_time\":\"{{$isoTimestamp}}\",\"extra\":10}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "PATCH /professional/me/accepting-new → abre a fila (o profissional nasce com ela fechada)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"fila aberta\", () => pm.expect(pm.response.json().accepting_new).to.be.true);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"value\":true}"
+      },
+      "url": "{{base_url}}/professional/me/accepting-new",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "setup: register cliente A (C13)",
      "event": [
       {
@@ -22459,7 +22603,9 @@
        "script": {
         "exec": [
          "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
-         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_a\", pm.response.json().id);"
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_a\", pm.response.json().id);",
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_a_client_id\", pm.response.json().clientId);",
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_a_sched\", pm.response.json().scheduledTime);"
         ],
         "type": "text/javascript"
        }
@@ -22497,7 +22643,8 @@
        "script": {
         "exec": [
          "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
-         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_b\", pm.response.json().id);"
+         "if(pm.response.code===201) pm.collectionVariables.set(\"so_att_b\", pm.response.json().id);",
+         "pm.test(\"BAK-7: B entra no fim (depois de A), mesmo pedindo agora\", () => pm.expect(new Date(pm.response.json().scheduledTime).getTime()).to.be.above(new Date(pm.collectionVariables.get(\"so_a_sched\")).getTime()));"
         ],
         "type": "text/javascript"
        }
@@ -22540,6 +22687,7 @@
          "  pm.collectionVariables.set(\"so_offer_id\", o.id);",
          "  pm.test(\"nasce OPEN / EARLIER\", () => { pm.expect(o.status).to.equal(\"OPEN\"); pm.expect(o.direction).to.equal(\"EARLIER\"); });",
          "  pm.test(\"aponta o atendimento do solicitante\", () => pm.expect(o.requesterAttendanceId).to.equal(pm.collectionVariables.get(\"so_att_b\")));",
+         "  pm.test(\"traz o horario oferecido (offeredTime)\", () => pm.expect(o.offeredTime).to.be.a(\"string\"));",
          "}"
         ],
         "type": "text/javascript"
@@ -22566,6 +22714,44 @@
       "body": {
        "mode": "raw",
        "raw": "{\"attendanceId\":\"{{so_att_b}}\",\"direction\":\"EARLIER\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] B pede outra troca com uma em aberto -> 409 QUEUE_SWAP_OFFER_ALREADY_OPEN",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"codigo estavel\", () => pm.expect(pm.response.json().code).to.equal(\"QUEUE_SWAP_OFFER_ALREADY_OPEN\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"attendanceId\":\"{{so_att_b}}\",\"direction\":\"LATER\"}"
       }
      },
      "response": []
@@ -22658,6 +22844,10 @@
          "pm.test(\"EARLIER visivel a quem esta a frente\", () => {",
          "  const ids = pm.response.json().map(o => o.id);",
          "  pm.expect(ids).to.include(pm.collectionVariables.get(\"so_offer_id\"));",
+         "});",
+         "pm.test(\"cada pedido traz o horario oferecido (offeredTime)\", () => {",
+         "  const o = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"so_offer_id\"));",
+         "  pm.expect(o.offeredTime).to.be.a(\"string\");",
          "});"
         ],
         "type": "text/javascript"
@@ -23095,6 +23285,40 @@
        }
       ],
       "url": "{{base_url}}/professional-queue/{{so_att_b}}/remove",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "queda brusca: A subiu com a remocao de B -> wait-time de A traz a faixa (suddenDropWindowUntil)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"queda-brusca-ao-ir-para-o-final: toda saida da frente registra a queda de quem subiu\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.suddenDropWindowUntil, \"faixa de tolerancia\").to.be.a(\"string\");",
+         "  pm.expect(r.suddenDropPreviousTime, \"horario de antes\").to.be.a(\"string\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/client-queue/{{so_att_a}}/wait-time?clientId={{so_a_client_id}}",
       "auth": {
        "type": "noauth"
       }
@@ -25785,6 +26009,44 @@
      "response": []
     },
     {
+     "name": "PATCH /professional/me/accepting-new → abre a fila (o profissional nasce com ela fechada)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"fila aberta\", () => pm.expect(pm.response.json().accepting_new).to.be.true);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{da_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"value\":true}"
+      },
+      "url": "{{base_url}}/professional/me/accepting-new",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "setup: register cliente (S19)",
      "event": [
       {
@@ -27819,7 +28081,10 @@
         "type": "text"
        }
       ],
-      "url": "{{base_url}}/campaigns/active"
+      "url": "{{base_url}}/campaigns/active",
+      "auth": {
+       "type": "noauth"
+      }
      },
      "response": []
     },
@@ -29080,6 +29345,100 @@
       "body": {
        "mode": "raw",
        "raw": "{\"accept\":true,\"accept_version\":\"2026-10-24-rascunho\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] POST /admin/auth/refresh com refresh desconhecido → 401 ADMIN_SESSION_INVALID (sessao-configuravel-do-painel, DEC-187)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401\", () => pm.response.to.have.status(401));",
+         "pm.test(\"code\", () => pm.expect(pm.response.json().code).to.eql(\"ADMIN_SESSION_INVALID\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/admin/auth/refresh",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"refresh_token\":\"desconhecido\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "POST /admin/auth/logout sem sessao → 204 (DEC-187)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/admin/auth/logout",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /admin/session-settings sem o papel ADMIN → 403 (DEC-187)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/session-settings",
+      "auth": {
+       "type": "noauth"
       }
      },
      "response": []
@@ -30867,6 +31226,10 @@
   },
   {
    "key": "ow_id",
+   "value": ""
+  },
+  {
+   "key": "so_a_client_id",
    "value": ""
   }
  ],

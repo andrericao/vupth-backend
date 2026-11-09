@@ -25,4 +25,12 @@ public interface EstablishmentOpenStatusService {
      * @return {@code true} se o {@code open_status} persistido mudou.
      */
     public boolean deriveFromProfessionals(UUID establishmentId);
+
+    /**
+     * loja-nasce-fechada-e-reset: o unico ponto que deixa a loja sem operacao — {@code closedStatus} na loja e todos os profissionais
+     * afiliados Fora, com a fila fechada. Chamado na criacao e no fechamento da loja, na transacao de quem chama. Idempotente. Nao
+     * mexe em atendimento: quem fecha a loja ja barra fechar com fila viva.
+     */
+    public void resetOperational(com.ospaulos.vupth.domain.establishment.model.Establishment establishment,
+                                 com.ospaulos.vupth.domain.establishment.valueObject.OpenStatus closedStatus);
 }

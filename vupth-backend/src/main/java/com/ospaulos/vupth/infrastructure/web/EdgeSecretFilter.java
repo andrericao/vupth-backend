@@ -62,7 +62,7 @@ public class EdgeSecretFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setCharacterEncoding("UTF-8");
-            response.getWriter().write("{\"status\":403,\"message\":\"Acesso so pelo endereco oficial.\",\"code\":\"EDGE_FORBIDDEN\"}");
+            response.getWriter().write("{\"status\":403,\"message\":\"Acesso só pelo endereço oficial.\",\"code\":\"EDGE_FORBIDDEN\"}");
             return;
         }
         chain.doFilter(request, response);

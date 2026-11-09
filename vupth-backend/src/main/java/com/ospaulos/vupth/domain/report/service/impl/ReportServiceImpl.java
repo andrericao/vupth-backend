@@ -81,14 +81,16 @@ public class ReportServiceImpl implements ReportService {
 
         // Breakdown por profissional — agregado uma vez, ordenado por receita desc.
         Map<UUID, EstablishmentReportResponse.ProfessionalRevenue> byProfessional = new LinkedHashMap<>();
+        Map<UUID, Boolean> feesActive = new java.util.HashMap<>();
         for (Attendance a : finished) {
             Professional p = a.getProfessional();
             UUID pid = p.getId();
             var current = byProfessional.get(pid);
             BigDecimal revenue = (current != null ? current.revenue() : BigDecimal.ZERO).add(a.getTotalValue());
             long count = (current != null ? current.attendances() : 0L) + 1;
+            BigDecimal entitled = entitled(a, feesActive);
             BigDecimal net = (current != null ? current.netRevenue() : BigDecimal.ZERO)
-                    .add(a.getProReceives() != null ? a.getProReceives() : BigDecimal.ZERO);
+                    .add(entitled != null ? entitled : BigDecimal.ZERO);
             byProfessional.put(pid,
                     new EstablishmentReportResponse.ProfessionalRevenue(pid, p.getName(), revenue, count, net));
         }
@@ -129,10 +131,15 @@ public class ReportServiceImpl implements ReportService {
         Professional professional = professionalRepository.findByIdWithBaseUser(userId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(userId));
 
+        long t0 = System.nanoTime();
         List<Attendance> finished = attendanceRepository.findFinishedByProfessionalBetween(
                 professional.getId(), from(dateFrom), to(dateTo));
+        long t1 = System.nanoTime();
 
         Receipts receipts = receipts(finished);
+        // historico-relatorios-lento (08/11): a medida vai ao log do Render
+        log.info("[Perf] relatorio profissional cortes={} — consulta {} ms, contas {} ms", finished.size(),
+                (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
         return new ProfessionalReportResponse(
                 finished.size(),
                 totalRevenue(finished),
@@ -179,8 +186,9 @@ public class ReportServiceImpl implements ReportService {
             BigDecimal fees = a.getProReceives() == null ? null
                     : (a.getIntermediaryFee() != null ? a.getIntermediaryFee() : BigDecimal.ZERO)
                     .add(a.getPlatformFee() != null ? a.getPlatformFee() : BigDecimal.ZERO);
-            return new ProfessionalReportResponse.Cut(a.getId(), a.getEndTime(), a.getTotalValue(), a.getProReceives(), fees, real, simulated,
-                    com.ospaulos.vupth.domain.payment.DiscountBreakdown.of(a.getTotalValue(), a.getProReceives(), a.getDiscount(),
+            BigDecimal entitled = entitled(a, feesActive);
+            return new ProfessionalReportResponse.Cut(a.getId(), a.getEndTime(), a.getTotalValue(), entitled, fees, real, simulated,
+                    com.ospaulos.vupth.domain.payment.DiscountBreakdown.of(a.getTotalValue(), entitled, a.getDiscount(),
                             BigDecimal.ZERO, a.getReceivedAmount()),
                     com.ospaulos.vupth.api.report.dto.response.ValueComposition.forProfessional(a, penalty, paymentMode.splitPix())
                             .withFees(feeService == null || a.getProfessional() == null ? null
@@ -332,10 +340,20 @@ public class ReportServiceImpl implements ReportService {
     }
 
     private BigDecimal netRevenue(List<Attendance> attendances) {
+        Map<UUID, Boolean> feesActive = new java.util.HashMap<>();
         return attendances.stream()
-                .map(Attendance::getProReceives)
+                .map(a -> entitled(a, feesActive))
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** campos-seguem-a-chave (DEC-186): o que o profissional recebe pelo corte; {@code feesActive} guarda a chave de cada um. */
+    private BigDecimal entitled(Attendance a, Map<UUID, Boolean> feesActive) {
+        if (feeService == null || a.getProfessional() == null) {
+            return a.getProReceives();
+        }
+        return com.ospaulos.vupth.domain.feature.ProfessionalFeeService.entitled(a,
+                feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active));
     }
 
     private long withoutSplit(List<Attendance> attendances) {

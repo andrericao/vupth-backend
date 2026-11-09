@@ -77,6 +77,7 @@ import java.util.stream.Collectors;
 public class AttendanceServiceImpl implements AttendanceService {
 
     private final AttendanceRepository attendanceRepository;
+    private final com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimateRepository estimateRepository;
 
     /** estorno-asaas-casos (DEC-137, caso 2): sem o gateway (testes de unidade) nada a cancelar. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -216,6 +217,9 @@ public class AttendanceServiceImpl implements AttendanceService {
             // D4: o horario prometido — ninguem e marcado atrasado antes dele + 5 min.
             saved.setPromisedTime(now.plusMinutes(waitAtEntry));
             attendanceRepository.save(saved);
+            // guardar-dados-do-painel: a 1a previsao do historico e a prometida na entrada
+            estimateRepository.save(new com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimate(
+                    saved.getId(), saved.getPromisedTime(), now));
         } catch (Exception e) {
             log.warn("[Attendance] lockMealsAtIngress falhou para {}: {}", saved.getId(), e.getMessage());
         }
@@ -778,6 +782,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setScheduledTime(request.scheduledTime());
         // item #40: se veio horario-alvo, entra como INTENCAO (sobrescreve o scheduledTime com o slot)
         applyIntentIfRequested(attendance, professional, establishment, request.targetTime());
+        if (!attendance.isIntent()) {
+            placeAtEndOfQueue(attendance, professional, establishment.getId());
+        }
 
         testRunService.tag(attendance); // teste ativo na loja (DEC-106)
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
@@ -787,6 +794,34 @@ public class AttendanceServiceImpl implements AttendanceService {
         log.info("[Attendance] createAttendance — created id={} totalValue={} intent={} targetTime={}",
                 saved.getId(), saved.getTotalValue(), saved.isIntent(), saved.getTargetTime());
         return AttendanceInQueueResponse.fromEntity(saved);
+    }
+
+    /**
+     * entrada-na-fila-sem-recalculo (BAK-7, 08/11): a fila e ordenada por scheduledTime e o app manda "agora" ao entrar; gravado
+     * assim, o novo ficava a frente de todos cuja previsao e depois de agora ate a proxima mudanca da fila. Entra depois do ultimo
+     * em espera, com a previsao do fim da fila (fim do ultimo, ou do atendimento atual); os outros nao mudam.
+     */
+    private void placeAtEndOfQueue(com.ospaulos.vupth.domain.attendance.model.Attendance attendance, Professional professional,
+                                   UUID establishmentId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        // previsao: fim do ultimo em espera (intencao nao consome a linha do tempo); sem ninguem, o fim do atendimento atual
+        OffsetDateTime slot = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)
+                .stream()
+                .filter(a -> !a.isIntent() && a.getScheduledTime() != null)
+                .map(a -> a.getScheduledTime().plusMinutes(a.getEstimatedMinutes()))
+                .max(java.util.Comparator.naturalOrder())
+                .orElseGet(() -> professional.getCurrentAttendance()
+                        .map(current -> now.plusMinutes(current.getRemainingMinutes()))
+                        .orElse(now));
+        if (slot.isBefore(now)) {
+            slot = now;
+        }
+        // horario pedido mais tarde que o fim da fila vale (nunca antes do fim: isso e que furava a fila)
+        OffsetDateTime requested = attendance.getScheduledTime();
+        if (requested != null && requested.isAfter(slot)) {
+            slot = requested;
+        }
+        attendance.setScheduledTime(slot);
     }
 
     @Override
@@ -810,6 +845,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setGuestName(request.clientName());
         attendance.setStatus(AttendanceStatus.SCHEDULED);
         attendance.setScheduledTime(OffsetDateTime.now());
+        placeAtEndOfQueue(attendance, professional, establishment.getId());
 
         // serviceItemIds is optional in the MVP
         if (request.serviceItemIds() != null && !request.serviceItemIds().isEmpty()) {
@@ -943,6 +979,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // marcar CANCELLED, enquanto ainda esta na fila de espera.
         registerExitPenaltyIfApplicable(attendance, acknowledgedPenalty);
 
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
@@ -1093,6 +1130,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     public AttendanceInQueueResponse cancelAttendance(com.ospaulos.vupth.domain.attendance.model.Attendance attendance) {
         log.info("[Attendance] cancelAttendance(entity) — attendanceId={}", attendance.getId());
 
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
@@ -1125,6 +1163,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // D4: sair da fila e o mesmo ato que cancelar para a multa.
         registerExitPenaltyIfApplicable(attendance, acknowledgedPenalty);
 
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         Attendance saved = attendanceRepository.save(attendance);
@@ -1142,7 +1181,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 attendanceId, clientId, targetTime);
 
         if (targetTime == null) {
-            throw new IllegalArgumentException("targetTime e obrigatorio para remanejar por horario-alvo");
+            throw new IllegalArgumentException("targetTime é obrigatório para remanejar por horário-alvo");
         }
 
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
@@ -1411,6 +1450,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         // Quem tirou foi o PROFISSIONAL: REMOVED, nao CANCELLED (18/09). O cliente desistindo
         // continua CANCELLED — e a distincao que o app precisa para contar a historia certa.
+        attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
         attendance.setStatus(AttendanceStatus.REMOVED);
         Attendance saved = attendanceRepository.save(attendance);
 
@@ -1789,15 +1829,21 @@ public class AttendanceServiceImpl implements AttendanceService {
                 ? BusinessClock.endOfDayExclusive(dateTo)
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
+        // historico-relatorios-lento (08/11): a medida vai ao log do Render (ids+contagem e detalhes, em ms)
+        long t0 = System.nanoTime();
         // Duas idas, qualquer que seja o tamanho do historico: os ids da pagina e os detalhes deles.
         org.springframework.data.domain.Page<UUID> ids = attendanceRepository.findIdPageByFilters(
                 resolvedEstablishmentId, professionalId, status, from, to,
                 org.springframework.data.domain.PageRequest.of(page.page(), page.size()));
+        long t1 = System.nanoTime();
         List<StoreAttendanceResponse> items = ids.isEmpty()
                 ? List.of()
                 : storeWithReasons(attendanceRepository.findAllByIdsWithDetails(ids.getContent()).stream()
                         .map(StoreAttendanceResponse::fromEntity)
                         .collect(Collectors.toList()));
+        long t2 = System.nanoTime();
+        log.info("[Perf] historico pagina={} itens={} total={} — ids+contagem {} ms, detalhes {} ms",
+                page.page(), items.size(), ids.getTotalElements(), (t1 - t0) / 1_000_000, (t2 - t1) / 1_000_000);
 
         return new AttendancePageResponse<>(
                 items, page.page(), page.size(), ids.getTotalElements(), ids.getTotalPages(), ids.hasNext());

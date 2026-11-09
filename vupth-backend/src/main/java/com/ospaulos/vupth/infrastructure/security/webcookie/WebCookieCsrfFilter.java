@@ -38,7 +38,8 @@ public class WebCookieCsrfFilter extends OncePerRequestFilter {
         return !webCookie.enabled() || SAFE.contains(request.getMethod())
                 || request.getHeader("Authorization") != null
                 || (WebCookieAuth.read(request, WebCookieAuth.ACCESS).isEmpty()
-                    && WebCookieAuth.read(request, WebCookieAuth.REFRESH).isEmpty());
+                    && WebCookieAuth.read(request, WebCookieAuth.REFRESH).isEmpty()
+                    && WebCookieAuth.read(request, WebCookieAuth.ADMIN_REFRESH).isEmpty());
     }
 
     @Override
@@ -54,7 +55,7 @@ public class WebCookieCsrfFilter extends OncePerRequestFilter {
         // S18 (api-no-dominio, DEC-180): alem do token duplo, a escrita por cookie tem de vir de uma origem conhecida. Com o dominio
         // proprio, os subdominios de vupth.com sao o mesmo "site" e o SameSite=Lax nao separa um do outro; a Origin separa.
         if (!origins.allows(request.getHeader("Origin"))) {
-            deny(response, "Origem nao autorizada.", "ORIGIN_INVALID");
+            deny(response, "Origem não autorizada.", "ORIGIN_INVALID");
             return;
         }
         chain.doFilter(request, response);

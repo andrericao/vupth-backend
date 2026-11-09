@@ -181,7 +181,7 @@ public class ReferralService {
                 return codeRepository.save(new ReferralCode(userId, candidate, OffsetDateTime.now(clock)));
             }
         }
-        throw new IllegalStateException("Nao foi possivel gerar um codigo de indicacao unico");
+        throw new IllegalStateException("Não foi possível gerar um código de indicação único");
     }
 
     String randomCode() {

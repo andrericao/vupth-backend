@@ -258,6 +258,51 @@ class SwapOfferInQueueIntegrationTest {
         assertThat(r.getResponse().getStatus()).isEqualTo(422);
     }
 
+    @Test @Order(14)
+    @DisplayName("um-pedido-de-troca-por-cliente: segundo pedido com um OPEN -> 409 QUEUE_SWAP_OFFER_ALREADY_OPEN")
+    void create_secondWhileOpen_409() throws Exception {
+        enqueue();
+        Q b = enqueue();
+        String first = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+
+        MvcResult r = createInQueue(b.token(), b.id(), SwapOfferDirection.LATER);
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code"))
+                .isEqualTo("QUEUE_SWAP_OFFER_ALREADY_OPEN");
+        assertThat(swapOfferRepository.findAll()).hasSize(1);
+
+        // Cancelado o primeiro, o cliente volta a poder pedir.
+        mvc.perform(delete("/swap-offers/{id}", first).header("Authorization", b.token()))
+                .andExpect(status().isNoContent());
+        assertThat(createInQueue(b.token(), b.id(), SwapOfferDirection.EARLIER).getResponse().getStatus())
+                .isEqualTo(201);
+    }
+
+    @Test @Order(15)
+    @DisplayName("pedido-de-troca-traz-horario: offeredTime = previsao do solicitante (criar, /me e lista)")
+    void offeredTime_isRequesterSlot() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        MvcResult r = createInQueue(b.token(), b.id(), SwapOfferDirection.EARLIER);
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        String offer = new JSONObject(r.getResponse().getContentAsString()).getString("id");
+        OffsetDateTime bSlot = attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().getScheduledTime();
+
+        OffsetDateTime created = OffsetDateTime.parse(
+                new JSONObject(r.getResponse().getContentAsString()).getString("offeredTime"));
+        assertThat(created.toInstant()).isEqualTo(bSlot.toInstant());
+
+        JSONArray mine = new JSONArray(mvc.perform(get("/swap-offers/me").header("Authorization", b.token()))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(OffsetDateTime.parse(mine.getJSONObject(0).getString("offeredTime")).toInstant())
+                .isEqualTo(bSlot.toInstant());
+
+        JSONArray acceptable = listAcceptable(a.token());
+        assertThat(listContains(acceptable, offer)).isTrue();
+        assertThat(OffsetDateTime.parse(acceptable.getJSONObject(0).getString("offeredTime")).toInstant())
+                .isEqualTo(bSlot.toInstant());
+    }
+
     // ── Listar (elegibilidade por posicao/direcao) ────────────────
 
     @Test @Order(20)
@@ -484,6 +529,45 @@ class SwapOfferInQueueIntegrationTest {
         mvc.perform(put("/attendances/{id}/cancel", b.id()).header("Authorization", b.token()))
                 .andExpect(status().isOk());
         assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
+    }
+
+    @Test @Order(52)
+    @DisplayName("pedido-de-troca-vale-so-para-o-corte: o atendimento sai da fila por um caminho sem gancho -> o pedido morre; ao entrar de novo, pede outra vez (201)")
+    void orphanOffer_expiresAndClientCanAskAgain() throws Exception {
+        enqueue();
+        Q b = enqueue();
+        String offer = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+
+        // sai da fila por um caminho qualquer (aqui direto no banco, como um no-show ou um cancelamento do profissional)
+        Attendance gone = attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow();
+        gone.setStatus(AttendanceStatus.REMOVED);
+        attendanceRepository.save(gone);
+
+        // a lista "meus pedidos" ja nao traz o pedido orfao
+        MvcResult mine = mvc.perform(get("/swap-offers/me").header("Authorization", b.token())).andReturn();
+        assertThat(new JSONArray(mine.getResponse().getContentAsString()).length()).isZero();
+        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
+
+        // entra de novo (mesmo cliente) e pede: o limite e por atendimento
+        AttendanceRequest again = new AttendanceRequest(
+                UUID.fromString(professionalId), UUID.fromString(establishmentId),
+                UUID.fromString(b.clientId()), serviceItemIds, AttendanceStatus.SCHEDULED,
+                OffsetDateTime.now(), 30, OffsetDateTime.now(), null);
+        MvcResult r = mvc.perform(post("/attendances").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", b.token()).content(mapper.writeValueAsString(again)))
+                .andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        String newAttendance = new JSONObject(r.getResponse().getContentAsString()).getString("id");
+        assertThat(createInQueue(b.token(), newAttendance, SwapOfferDirection.EARLIER).getResponse().getStatus()).isEqualTo(201);
+    }
+
+    @Test @Order(53)
+    @DisplayName("pedido-de-troca-vale-so-para-o-corte: quem esta a frente ve o pedido de adiantar de quem acabou de entrar (entra no fim)")
+    void newcomerOffer_visibleToThoseAhead() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        String offer = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+        assertThat(listContains(listAcceptable(a.token()), offer)).isTrue();
     }
 
     @AfterAll

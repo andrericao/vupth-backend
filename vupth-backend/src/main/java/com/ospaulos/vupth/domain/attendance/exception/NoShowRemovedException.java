@@ -7,6 +7,6 @@ package com.ospaulos.vupth.domain.attendance.exception;
  */
 public class NoShowRemovedException extends RuntimeException {
     public NoShowRemovedException() {
-        super("O 'nao compareceu' foi substituido pela regra dos 3 atrasos: use PATCH /attendances/{id}/late.");
+        super("O 'não compareceu' foi substituído pela regra dos 3 atrasos: use PATCH /attendances/{id}/late.");
     }
 }

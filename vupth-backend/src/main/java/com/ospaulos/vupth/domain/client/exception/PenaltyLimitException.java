@@ -18,7 +18,7 @@ public class PenaltyLimitException extends RuntimeException {
     private final UUID paymentId;
 
     public PenaltyLimitException(int limit, BigDecimal total, List<PenaltyChargeResponse> penalties, UUID paymentId) {
-        super("Voce tem " + penalties.size() + " multas a pagar. Pague para marcar um novo corte.");
+        super("Você tem " + penalties.size() + " multas a pagar. Pague para marcar um novo corte.");
         this.limit = limit;
         this.total = total;
         this.penalties = penalties;

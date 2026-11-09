@@ -254,7 +254,7 @@ class CutRequestValidityTest {
 
             assertThat(cut.getStatus()).isEqualTo(CutRequestStatus.EXPIRED);
             verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de corte expirado"),
-                    eq("O horario pedido passou sem resposta do profissional."), anyMap());
+                    eq("O horário pedido passou sem resposta do profissional."), anyMap());
             verify(queuePublisher).notifyClient(eq(profId), any(QueueNotification.class));
         }
 
@@ -584,7 +584,7 @@ class CutRequestValidityTest {
             service.acceptCutRequest(cutId, profId);
             assertThat(second.getStatus()).isEqualTo(CutRequestStatus.ACCEPTED);
             verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de corte aceito"),
-                    org.mockito.ArgumentMatchers.contains("cupom nao pode ser aplicado"), anyMap());
+                    org.mockito.ArgumentMatchers.contains("cupom não pode ser aplicado"), anyMap());
         }
 
         @Test

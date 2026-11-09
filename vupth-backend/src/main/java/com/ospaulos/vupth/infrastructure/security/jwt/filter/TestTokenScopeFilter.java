@@ -38,7 +38,7 @@ public class TestTokenScopeFilter extends OncePerRequestFilter {
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setCharacterEncoding("UTF-8");
             response.getWriter().write(String.format(
-                    "{\"status\":403,\"message\":\"O token de teste nao abre esta rota.\",\"code\":\"TEST_TOKEN_SCOPE\",\"timestamp\":\"%s\"}",
+                    "{\"status\":403,\"message\":\"O token de teste não abre esta rota.\",\"code\":\"TEST_TOKEN_SCOPE\",\"timestamp\":\"%s\"}",
                     OffsetDateTime.now()));
             return;
         }

@@ -57,6 +57,26 @@ class CouponCreditServiceTest {
     }
 
     @Test
+    @DisplayName("DEC-186: com a chave de taxa desligada o app cobre o desconto inteiro (R$ 32,90 − R$ 22,90 = R$ 10,00); ligada, a diferenca do declarado")
+    void creditFollowsTheFeeKey() {
+        var feeService = mock(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "feeService", feeService);
+        when(feeService.active(any())).thenReturn(false, true);
+
+        Attendance off = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
+        off.setTotalValue(new BigDecimal("32.90"));
+        org.springframework.test.util.ReflectionTestUtils.setField(off, "proReceives", new BigDecimal("30.00"));
+        service.credit(off.getId());
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(c -> c.getAmount().compareTo(new BigDecimal("10.00")) == 0));
+
+        Attendance on = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
+        on.setTotalValue(new BigDecimal("32.90"));
+        org.springframework.test.util.ReflectionTestUtils.setField(on, "proReceives", new BigDecimal("30.00"));
+        service.credit(on.getId());
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(c -> c.getAmount().compareTo(new BigDecimal("7.10")) == 0));
+    }
+
+    @Test
     @DisplayName("DEC-127: com divisao, o app repassa a diferenca (R$ 30,00 − R$ 22,90 = R$ 7,10), nao o desconto inteiro")
     void creditsTheDifference() {
         Attendance a = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
@@ -70,6 +90,28 @@ class CouponCreditServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(small, "proReceives", new BigDecimal("30.00"));
         service.credit(small.getId()); // 30,90 ja cobre os 30,00: a tarifa absorve, nada a repassar
         verify(credits, org.mockito.Mockito.times(1)).save(any());
+    }
+
+    @Test
+    @DisplayName("encaixe (DEC-136): o adicional nao mexe no repasse do cupom (segue R$ 7,10 por fora e R$ 4,09 pelo Asaas)")
+    void fitInExtraDoesNotChangeTheRepass() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
+        a.setTotalValue(new BigDecimal("32.90"));
+        a.setFitInExtra(new BigDecimal("10.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(a, "proReceives", new BigDecimal("30.00"));
+        service.credit(a.getId());
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(c ->
+                c.getAttendanceId().equals(a.getId()) && c.getAmount().compareTo(new BigDecimal("7.10")) == 0));
+
+        Attendance g = attendance(AttendanceStatus.FINISHED, "5.00", true, false);
+        g.setTotalValue(new BigDecimal("32.90"));
+        g.setFitInExtra(new BigDecimal("10.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(g, "proReceives", new BigDecimal("30.00"));
+        g.setAsaasPaymentId("pay_1");
+        g.setAsaasSplitAmount(new BigDecimal("30.91")); // 25,91 do corte + 5,00 (metade do adicional)
+        service.credit(g.getId());
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(c ->
+                c.getAttendanceId().equals(g.getId()) && c.getAmount().compareTo(new BigDecimal("4.09")) == 0));
     }
 
     @Test

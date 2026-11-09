@@ -42,6 +42,10 @@ public class CouponCreditService {
     private final AttendanceRepository attendanceRepository;
     private final CampaignRepository campaignRepository;
 
+    /** campos-seguem-a-chave (DEC-186). Opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.feature.ProfessionalFeeService feeService;
+
     public record Item(
             @JsonProperty("attendance_id") UUID attendanceId,
             @JsonProperty("campaign") String campaign,
@@ -88,14 +92,21 @@ public class CouponCreditService {
      * DEC-127: o app repassa a diferenca entre o que o profissional estipulou e o que o cliente paga com desconto
      * (R$ 30,00 − R$ 22,90 = R$ 7,10), nao o desconto inteiro: os R$ 2,90 de tarifa e margem sao do app. Servico legado
      * (sem divisao): o desconto inteiro, como antes.
+     *
+     * <p>DEC-186: com a chave de taxa desligada o profissional recebe o total, entao a diferenca parte dele
+     * (R$ 32,90 − R$ 22,90 = R$ 10,00).</p>
      */
-    static BigDecimal repass(Attendance a) {
+    BigDecimal repass(Attendance a) {
         if (a.getProReceives() == null) {
             return a.getDiscount();
         }
         // pelo Asaas o profissional recebe o split (ja sem a tarifa, que o app paga): o app repassa o resto (decisao do Andre, 29/10)
-        BigDecimal received = a.isViaGateway() ? a.getAsaasSplitAmount() : a.getAmountDue();
-        return a.getProReceives().subtract(received).max(BigDecimal.ZERO);
+        // o adicional do encaixe (DEC-136) nao entra na conta do desconto: tira a metade do profissional (gateway) ou o adicional todo
+        BigDecimal received = a.isViaGateway() ? a.getAsaasSplitAmount().subtract(a.getFitInProfessionalShare())
+                : a.getAmountDue().subtract(a.getFitInExtra());
+        BigDecimal entitled = feeService == null ? a.getProReceives()
+                : com.ospaulos.vupth.domain.feature.ProfessionalFeeService.entitled(a, feeService.active(a.getProfessional().getId()));
+        return entitled.subtract(received).max(BigDecimal.ZERO);
     }
 
     /** Ao profissional: o que o app deve a ele pelos descontos e quando e o proximo pagamento. */

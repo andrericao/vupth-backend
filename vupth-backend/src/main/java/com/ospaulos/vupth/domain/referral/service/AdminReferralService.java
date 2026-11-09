@@ -60,7 +60,7 @@ public class AdminReferralService {
     public AutoPaid payAuto(UUID adminId, UUID campaignId, UUID userId) {
         if (!payoutAuto || asaasClient == null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                    "PAYOUT_AUTO_DISABLED", "O repasse automatico esta desligado: pague pelo Pix e marque como pago.");
+                    "PAYOUT_AUTO_DISABLED", "O repasse automático está desligado: pague pelo Pix e marque como pago.");
         }
         AdminReferralPayoutResponse row = payouts().stream()
                 .filter(p -> campaignId.equals(p.campaignId()) && userId.equals(p.beneficiaryId())).findFirst()
@@ -68,7 +68,7 @@ public class AdminReferralService {
         BaseUser user = userRepository.findById(userId).orElseThrow(ReferralException::nothingToPay);
         if (user.getPixKey() == null || user.getPixKeyType() == null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
-                    "PAYOUT_NO_PIX_KEY", "O beneficiario nao cadastrou a chave Pix.");
+                    "PAYOUT_NO_PIX_KEY", "O beneficiário não cadastrou a chave Pix.");
         }
         String transferId = asaasClient.transferPix(row.amount(), user.getPixKey(),
                 user.getPixKeyType() == com.ospaulos.vupth.domain.payment.PixKeyType.RANDOM ? "EVP" : user.getPixKeyType().name(),

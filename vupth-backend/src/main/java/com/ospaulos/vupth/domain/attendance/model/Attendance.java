@@ -67,6 +67,42 @@ public class Attendance implements Serializable {
     @Column(name = "status", nullable = false)
     private AttendanceStatus status;
 
+    /**
+     * guardar-dados-do-painel (Andre, 08/11): a saida da fila sem atendimento (o cliente cancelou ou saiu, ou a loja tirou). A hora, a
+     * posicao e o horario previsto naquele momento; e a base da "desistencia da fila" do painel. Dado que nao e guardado nao volta.
+     */
+    @Column(name = "left_at")
+    private OffsetDateTime leftAt;
+    @Column(name = "left_position")
+    private Integer leftPosition;
+    @Column(name = "left_expected_start")
+    private OffsetDateTime leftExpectedStart;
+
+    /** A resposta do cliente a queda brusca (DEC-128): OK, NEED_TIME, PASS_TURN, LEFT ou VACANCY_TAKEN (outro levou a vaga). */
+    @Column(name = "sudden_drop_response", length = 16)
+    private String suddenDropResponse;
+    @Column(name = "sudden_drop_response_at")
+    private OffsetDateTime suddenDropResponseAt;
+
+    /** Troca o estado e, se o atendimento saiu da espera sem ser atendido, carimba a hora e o horario previsto da saida. */
+    public void setStatus(AttendanceStatus status) {
+        boolean wasWaiting = this.status == AttendanceStatus.SCHEDULED || this.status == AttendanceStatus.LATE;
+        if (wasWaiting && (status == AttendanceStatus.CANCELLED || status == AttendanceStatus.REMOVED) && this.leftAt == null) {
+            this.leftAt = OffsetDateTime.now();
+            this.leftExpectedStart = this.scheduledTime;
+            if (this.suddenDropAt != null && this.suddenDropResponse == null) {
+                recordSuddenDropResponse("LEFT", this.leftAt);
+            }
+        }
+        this.status = status;
+    }
+
+    /** Guarda a primeira resposta a queda brusca aberta. */
+    public void recordSuddenDropResponse(String response, OffsetDateTime at) {
+        this.suddenDropResponse = response;
+        this.suddenDropResponseAt = at;
+    }
+
     @Column(name = "scheduled_time", nullable = false)
     private OffsetDateTime scheduledTime;
 
@@ -105,6 +141,12 @@ public class Attendance implements Serializable {
      */
     @Column(name = "discount", nullable = false, precision = 10, scale = 2)
     private BigDecimal discount = BigDecimal.ZERO;
+    /**
+     * encaixe-diluido (DEC-136/190): o adicional negociado no encaixe, na mesma cobranca do corte e sem relacao com o preco. Metade do
+     * profissional ({@link #getFitInProfessionalShare()}), metade do app ({@link #getFitInAppShare()}). Zero fora do encaixe.
+     */
+    @Column(name = "fit_in_extra", nullable = false, precision = 10, scale = 2)
+    private BigDecimal fitInExtra = BigDecimal.ZERO;
 
     /** DEC-127: quando o profissional iniciou o corte com promocao; so entao ela conta para o cliente (pedido so reserva). */
     @Column(name = "coupon_counted_at")
@@ -531,11 +573,27 @@ public class Attendance implements Serializable {
         return this.estimatedMinutes != null ? this.estimatedMinutes : 0;
     }
 
-    /** O que o cliente paga pelo corte: o preco cheio menos o desconto do cupom. */
+    /** O que o cliente paga pelo corte: o preco cheio menos o desconto do cupom, mais o adicional do encaixe. */
     @Transient
     public BigDecimal getAmountDue() {
         BigDecimal d = this.discount != null ? this.discount : BigDecimal.ZERO;
-        return getTotalValue().subtract(d).max(BigDecimal.ZERO);
+        return getTotalValue().subtract(d).max(BigDecimal.ZERO).add(getFitInExtra());
+    }
+
+    @Transient
+    public BigDecimal getFitInExtra() {
+        return this.fitInExtra != null ? this.fitInExtra : BigDecimal.ZERO;
+    }
+
+    /** Metade do adicional do encaixe para o profissional (o centavo impar fica com o app). */
+    @Transient
+    public BigDecimal getFitInProfessionalShare() {
+        return getFitInExtra().divide(BigDecimal.valueOf(2), 2, java.math.RoundingMode.DOWN);
+    }
+
+    @Transient
+    public BigDecimal getFitInAppShare() {
+        return getFitInExtra().subtract(getFitInProfessionalShare());
     }
 
     @Transient

@@ -96,8 +96,8 @@ public class AsaasSandboxReportService {
 
         Attendance attendance = attendanceOf(reference);
         if (attendance == null || attendance.getProReceives() == null) {
-            String note = reference == null ? "Cobranca sem atendimento: so o que o Asaas informou."
-                    : attendance == null ? "O atendimento da referencia nao foi encontrado." : "Atendimento de servico antigo, sem a divisao gravada.";
+            String note = reference == null ? "Cobrança sem atendimento: só o que o Asaas informou."
+                    : attendance == null ? "O atendimento da referência não foi encontrado." : "Atendimento de serviço antigo, sem a divisão gravada.";
             return new Line(paymentId, reference, billing, last.getStatus(), names, value, net, real,
                     null, null, null, null, null, null, null, note, null, null, null, null);
         }
@@ -123,7 +123,7 @@ public class AsaasSandboxReportService {
         return new Line(paymentId, reference, billing, last.getStatus(), names, value, net, real,
                 attendance.getProReceives(), twoPercent, rounding, penalty, charged, leftover, appNet,
                 differenceCents != null && differenceCents != 0
-                        ? "O valor cobrado nao e o corte, menos o cupom, mais a multa do atendimento." : null,
+                        ? "O valor cobrado não é o corte, menos o cupom, mais a multa do atendimento." : null,
                 service, discount, bonus, differenceCents);
     }
 

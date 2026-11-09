@@ -46,13 +46,14 @@ class ProfessionalDebtServiceTest {
     }
 
     @Test
-    @DisplayName("chave-profissional-paga-taxa: ligada, o Recebi sem forma vira divida real; pelo gateway nao; desligada, sem forma nao vira")
+    @DisplayName("chave-profissional-paga-taxa: ligada, o Recebi sem forma vira divida real; pelo gateway nao; desligada, nenhuma forma vira")
     void feeKey() {
         var features = mock(com.ospaulos.vupth.domain.feature.AppFeatureService.class);
         ReflectionTestUtils.setField(service, "features", features);
         Attendance a = attendance("32.90", "30.00", false);
 
         service.recordOnReceived(a, null);
+        service.recordOnReceived(a, com.ospaulos.vupth.domain.payment.PaymentMethod.CARTAO); // DEC-186: desligada, nem simulada
         org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
 
         when(features.isEnabled("profissional_paga_taxa", professionalId)).thenReturn(true);
@@ -102,6 +103,42 @@ class ProfessionalDebtServiceTest {
         full.setReceivedAmount(new BigDecimal("32.90"));
         service.recordOnReceived(full, PaymentMethod.CARTAO);
         verify(repository).save(org.mockito.ArgumentMatchers.<ProfessionalDebt>argThat(d -> d.getAmount().compareTo(new BigDecimal("10.00")) == 0));
+    }
+
+    @Test
+    @DisplayName("encaixe (DEC-136): por fora a divida soma a metade do app no adicional (2,90 + 7,51); no Pix direto, so os 7,51")
+    void fitInExtraAppShare() {
+        Attendance card = attendance("32.90", "30.00", false);
+        card.setFitInExtra(new BigDecimal("15.01"));
+        service.recordOnReceived(card, PaymentMethod.CARTAO);
+        verify(repository).save(org.mockito.ArgumentMatchers.<ProfessionalDebt>argThat(d ->
+                d.getAttendanceId().equals(card.getId()) && d.getAmount().compareTo(new BigDecimal("10.41")) == 0));
+
+        Attendance pix = attendance("32.90", "30.00", false);
+        pix.setFitInExtra(new BigDecimal("15.01"));
+        service.recordOnReceived(pix, PaymentMethod.PIX);
+        verify(repository).save(org.mockito.ArgumentMatchers.<ProfessionalDebt>argThat(d ->
+                d.getAttendanceId().equals(pix.getId()) && d.getAmount().compareTo(new BigDecimal("7.51")) == 0));
+    }
+
+    @Test
+    @DisplayName("encaixe (DEC-136): com a chave de taxa desligada, a metade do app no adicional ainda vira divida; pelo Asaas, nao")
+    void fitInExtraWithFeeKey() {
+        var features = mock(com.ospaulos.vupth.domain.feature.AppFeatureService.class);
+        ReflectionTestUtils.setField(service, "features", features);
+        Attendance off = attendance("32.90", "30.00", false);
+        off.setFitInExtra(new BigDecimal("10.00"));
+        service.recordOnReceived(off, PaymentMethod.CARTAO);
+        verify(repository).save(org.mockito.ArgumentMatchers.<ProfessionalDebt>argThat(d ->
+                d.getAttendanceId().equals(off.getId()) && d.getAmount().compareTo(new BigDecimal("5.00")) == 0));
+
+        when(features.isEnabled("profissional_paga_taxa", professionalId)).thenReturn(true);
+        Attendance viaGateway = attendance("32.90", "30.00", false);
+        viaGateway.setFitInExtra(new BigDecimal("10.00"));
+        viaGateway.setAsaasPaymentId("pay_1");
+        service.recordOnReceived(viaGateway, null);
+        verify(repository, never()).save(org.mockito.ArgumentMatchers.<ProfessionalDebt>argThat(d ->
+                d.getAttendanceId().equals(viaGateway.getId())));
     }
 
     @Test

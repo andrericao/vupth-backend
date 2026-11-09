@@ -227,8 +227,34 @@ class AppFeatureIntegrationTest {
                 .andExpect(jsonPath("$.gateway_fee_simulated").doesNotExist())
                 .andExpect(jsonPath("$.fees_active").doesNotExist());
 
+        // campos-seguem-a-chave (DEC-186): corte de R$ 32,90 com cupom de R$ 10,00. Ligada, ele recebe o declarado
+        jdbc.update("UPDATE attendance SET total_value = 32.90, discount = 10.00 WHERE id = ?", attendanceId);
+        mvc.perform(get("/attendances/{id}/payment", attendanceId).header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.breakdown.client_pays").value(22.90))
+                .andExpect(jsonPath("$.breakdown.pro_receives").value(30.00))
+                .andExpect(jsonPath("$.breakdown.app_pays").value(7.10))
+                .andExpect(jsonPath("$.breakdown.net_to_professional").value(7.10));
+        mvc.perform(get("/professional/me/reports").header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.netRevenue").value(30.00))
+                .andExpect(jsonPath("$.cuts[0].receives").value(30.00));
+
         // desligou: depois do proximo corte o modal volta
         change(admin, FEE, rule(false, 100, "", "", "")).andExpect(status().isOk());
+
+        // desligada, ele recebe o total, com ou sem cupom: o cliente paga R$ 22,90 e o app cobre R$ 10,00
+        mvc.perform(get("/attendances/{id}/payment", attendanceId).header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.breakdown.client_pays").value(22.90))
+                .andExpect(jsonPath("$.breakdown.pro_receives").value(32.90))
+                .andExpect(jsonPath("$.breakdown.app_pays").value(10.00))
+                .andExpect(jsonPath("$.breakdown.net_to_professional").value(10.00));
+        mvc.perform(get("/professional/me/reports").header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.netRevenue").value(32.90))
+                .andExpect(jsonPath("$.cuts[0].receives").value(32.90))
+                .andExpect(jsonPath("$.cuts[0].breakdown.app_pays").value(10.00));
+        mvc.perform(get("/establishment/{id}/reports", establishmentId).header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.netRevenue").value(32.90))
+                .andExpect(jsonPath("$.professionals[0].netRevenue").value(32.90));
+
         var second = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         cut(pro.id(), establishmentId, second.id(), second.token(), pro.token(), item);
         mvc.perform(get("/professional/me/fee-notice").header("Authorization", pro.token()))

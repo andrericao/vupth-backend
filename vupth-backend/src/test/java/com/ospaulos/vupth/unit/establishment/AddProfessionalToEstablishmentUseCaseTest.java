@@ -124,7 +124,7 @@ class AddProfessionalToEstablishmentUseCaseTest {
             assertThat(result.name()).isEqualTo("Carlos");
             assertThat(result.specialty()).isEqualTo("Corte Masculino");
             assertThat(result.establishmentName()).isEqualTo("Barbearia do Owner");
-            assertThat(result.isAvailable()).isTrue();
+            assertThat(result.isAvailable()).isFalse(); // nasce Fora
         }
     }
 

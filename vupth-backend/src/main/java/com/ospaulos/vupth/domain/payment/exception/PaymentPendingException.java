@@ -11,7 +11,7 @@ public class PaymentPendingException extends RuntimeException {
     private final transient PendingPaymentsResponse pending;
 
     public PaymentPendingException(PendingPaymentsResponse pending) {
-        super("Voce tem pagamento pendente. Pague para entrar numa nova fila.");
+        super("Você tem pagamento pendente. Pague para entrar numa nova fila.");
         this.pending = pending;
     }
 

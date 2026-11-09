@@ -228,6 +228,21 @@ class PaymentGatewayServiceTest {
     }
 
     @Test
+    @DisplayName("encaixe (DEC-136): o adicional vai na mesma cobranca; o profissional leva o que estipulou mais metade do adicional")
+    void splitWithFitInExtra() {
+        asaasAnswers();
+        Attendance a = attendanceOf("30.00", "0.00");
+        a.setFitInExtra(new BigDecimal("15.01"));
+        when(paymentAccounts.walletFor(a.getProfessional().getId(), "SANDBOX")).thenReturn(Optional.of("wallet-pro"));
+
+        var splits = gateway("k", SANDBOX, true).splitsFor(a, new BigDecimal("47.91"));
+
+        assertThat(splits).hasSize(1);
+        assertThat(splits.get(0).fixedValue()).as("30,00 + 7,50; os 7,51 do app e a margem ficam na conta do app")
+                .isEqualByComparingTo("37.50");
+    }
+
+    @Test
     @DisplayName("fatia 1: sem conta de recebimento, com cupom, sem o valor do profissional ou com ele >= cobrado: sem divisao")
     void noSplit() {
         asaasAnswers();

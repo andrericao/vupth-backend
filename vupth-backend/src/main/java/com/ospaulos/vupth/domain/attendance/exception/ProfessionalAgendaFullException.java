@@ -12,6 +12,6 @@ import java.time.OffsetDateTime;
  */
 public class ProfessionalAgendaFullException extends RuntimeException {
     public ProfessionalAgendaFullException(OffsetDateTime desiredTime) {
-        super("Agenda cheia para " + desiredTime + ": nao ha horario disponivel antes do fechamento neste dia.");
+        super("Agenda cheia para " + desiredTime + ": não há horário disponível antes do fechamento neste dia.");
     }
 }

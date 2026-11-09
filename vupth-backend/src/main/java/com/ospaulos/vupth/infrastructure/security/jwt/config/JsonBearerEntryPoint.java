@@ -53,8 +53,8 @@ public class JsonBearerEntryPoint implements AuthenticationEntryPoint {
         return switch (code) {
             case "TOKEN_MISSING" -> "Falta o token de acesso.";
             case "TOKEN_EXPIRED" -> "O token de acesso venceu: entre de novo.";
-            case "TEST_TOKEN_REFUSED" -> "O token de teste esta desligado, fora do sandbox ou foi revogado.";
-            default -> "O token de acesso nao vale.";
+            case "TEST_TOKEN_REFUSED" -> "O token de teste está desligado, fora do sandbox ou foi revogado.";
+            default -> "O token de acesso não vale.";
         };
     }
 }

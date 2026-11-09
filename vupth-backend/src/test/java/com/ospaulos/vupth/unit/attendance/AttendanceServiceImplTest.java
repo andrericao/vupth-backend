@@ -99,6 +99,7 @@ class AttendanceServiceImplTest {
     @Mock com.ospaulos.vupth.domain.testrun.service.TestRunService testRunService;
     @Mock com.ospaulos.vupth.domain.campaign.service.CouponService couponService;
     @Mock com.ospaulos.vupth.domain.client.service.ClientAbsenceService clientAbsenceService;
+    @Mock com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimateRepository estimateRepository;
     @InjectMocks AttendanceServiceImpl attendanceService;
 
     // shared test data
@@ -135,6 +136,7 @@ class AttendanceServiceImplTest {
         // chega para trabalhar, porque o assunto destes casos e outro (dono do establishment,
         // servico inexistente, duplo ingresso).
         professional.setWorkStatus(ProfessionalStatus.WORKING);
+        professional.setAcceptingNew(true); // loja-nasce-fechada: o profissional nasce com a fila fechada
         professional.setAttendances(new ArrayList<>());
 
         clientUser = new BaseUser();

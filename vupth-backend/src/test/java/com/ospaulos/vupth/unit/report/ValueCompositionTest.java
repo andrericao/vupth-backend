@@ -76,4 +76,23 @@ class ValueCompositionTest {
         assertThat(c.service()).isEqualByComparingTo("50.00");
         assertThat(c.total()).isEqualByComparingTo("55.00");
     }
+
+    @Test
+    @DisplayName("encaixe (DEC-136): o adicional em linhas separadas (profissional e app) e somado ao total; sem encaixe os campos somem")
+    void fitInExtraLines() {
+        var a = cut("50.00", "47.00", "1.00", "2.00", null);
+        assertThat(ValueComposition.forProfessional(a, null, false).fitInExtra()).isNull();
+        when(a.getFitInExtra()).thenReturn(new BigDecimal("15.01"));
+        when(a.getFitInProfessionalShare()).thenReturn(new BigDecimal("7.50"));
+        when(a.getFitInAppShare()).thenReturn(new BigDecimal("7.51"));
+        ValueComposition pro = ValueComposition.forProfessional(a, null, false);
+        assertThat(pro.fitInExtra()).isEqualByComparingTo("15.01");
+        assertThat(pro.fitInProfessional()).isEqualByComparingTo("7.50");
+        assertThat(pro.fitInApp()).isEqualByComparingTo("7.51");
+        assertThat(pro.total()).isEqualByComparingTo("65.01");
+        ValueComposition client = ValueComposition.forClient(a, null);
+        assertThat(client.fitInExtra()).isEqualByComparingTo("15.01");
+        assertThat(client.fitInProfessional()).isNull();
+        assertThat(client.total()).isEqualByComparingTo("65.01");
+    }
 }

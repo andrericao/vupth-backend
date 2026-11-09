@@ -41,6 +41,7 @@ public class QueueServiceImpl implements QueueService {
 
     private final ProfessionalRepository professionalRepository;
     private final AttendanceRepository attendanceRepository;
+    private final com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimateRepository estimateRepository;
     private final ClientWaitCalculator clientWaitCalculator;
     private final com.ospaulos.vupth.domain.client.service.FirstAttendanceExemption firstAttendanceExemption;
     private final com.ospaulos.vupth.domain.client.repository.ClientPenaltyEventRepository penaltyEventRepository;
@@ -222,6 +223,14 @@ public class QueueServiceImpl implements QueueService {
         updateQueueScheduledTimes(queuedAttendances, nextAvailableTime);
     }
 
+    @Override
+    public void recalculateAfterQueueChange(java.util.UUID professionalId) {
+        if (professionalId == null) {
+            return;
+        }
+        professionalRepository.findByIdWithBaseUser(professionalId).ifPresent(this::updateQueueEstimates);
+    }
+
     private OffsetDateTime calculateNextAvailableTime(Professional professional) {
         return professional.getCurrentAttendance()
                 .map(currentAttendance -> {
@@ -262,6 +271,7 @@ public class QueueServiceImpl implements QueueService {
         attendance.setSuddenDropFrom(oldTime);
         attendance.setSuddenDropCount(attendance.getSuddenDropCount() + 1);
         attendance.setSuddenDropNotified(false);
+        attendance.recordSuddenDropResponse(null, null); // queda nova: a resposta e desta (guardar-dados-do-painel)
         log.info("[SuddenDrop] attendance={} estimativa caiu de {} para {} (queda {} de {})", attendance.getId(), oldTime, newTime,
                 attendance.getSuddenDropCount(), Attendance.SUDDEN_DROP_MAX);
     }
@@ -301,15 +311,24 @@ public class QueueServiceImpl implements QueueService {
             }
 
             OffsetDateTime oldTime = attendance.getScheduledTime();
+            OffsetDateTime dropBefore = attendance.getSuddenDropAt();
             registerSuddenDrop(attendance, oldTime, currentTime, OffsetDateTime.now());
 
             attendance.setScheduledTime(currentTime);
             currentTime = currentTime.plusMinutes(attendance.getEstimatedMinutes());
 
-            Attendance saved = attendanceRepository.save(attendance);
-
-            log.debug("⏰ Updated attendance {} - Old: {} → New: {}",
-                    attendance.getId(), oldTime, saved.getScheduledTime());
+            // queda-brusca-ao-ir-para-o-final: o recalculo roda em toda mutacao da fila; grava so quem mudou
+            boolean moved = oldTime == null || !oldTime.isEqual(attendance.getScheduledTime());
+            if (moved || dropBefore != attendance.getSuddenDropAt()) {
+                attendanceRepository.save(attendance);
+                if (moved && attendance.getId() != null) {
+                    // guardar-dados-do-painel: o historico da previsao (o scheduled_time so guarda a ultima)
+                    estimateRepository.save(new com.ospaulos.vupth.domain.attendance.estimate.AttendanceEstimate(
+                            attendance.getId(), attendance.getScheduledTime(), OffsetDateTime.now()));
+                }
+                log.debug("⏰ Updated attendance {} - Old: {} → New: {}",
+                        attendance.getId(), oldTime, attendance.getScheduledTime());
+            }
         }
 
         log.info("Updated {} attendances in queue", queuedAttendances.size());

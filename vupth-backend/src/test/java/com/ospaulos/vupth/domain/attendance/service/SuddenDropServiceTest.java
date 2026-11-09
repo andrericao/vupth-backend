@@ -32,7 +32,8 @@ class SuddenDropServiceTest {
     private final AttendanceRepository attendances = mock(AttendanceRepository.class);
     private final EarlierTurnService earlier = mock(EarlierTurnService.class);
     private final QueueSwapService swaps = mock(QueueSwapService.class);
-    private final SuddenDropService service = new SuddenDropService(attendances, earlier, swaps);
+    private final SuddenDropService service = new SuddenDropService(attendances, earlier, swaps,
+            org.mockito.Mockito.mock(com.ospaulos.vupth.domain.queue.vacancy.service.VacancyService.class));
     private final UUID clientId = UUID.randomUUID();
 
     private Attendance attendance(boolean drop) {

@@ -35,7 +35,7 @@ public class ShowcaseMetrics {
         this.capped = registry == null ? null : DistributionSummary.builder("vupth.showcase.list.capped")
                 .description("Lojas cortadas pelo teto numa listagem").register(registry);
         this.openedPosition = registry == null ? null : DistributionSummary.builder("vupth.showcase.opened.position")
-                .description("Posicao (1 = primeira) da loja aberta pelo cliente na lista").publishPercentiles(0.5, 0.9, 0.99)
+                .description("Posição (1 = primeira) da loja aberta pelo cliente na lista").publishPercentiles(0.5, 0.9, 0.99)
                 .register(registry);
     }
 

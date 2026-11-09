@@ -63,7 +63,7 @@ public class AdminFineService {
         String kind = type == null || type.isBlank() ? null : type.trim().toUpperCase(Locale.ROOT);
         if (kind != null && !TYPES.contains(kind)) {
             throw new IllegalArgumentException(
-                    "Tipo de multa invalido: use LATE_ARRIVAL, NO_SHOW, LATE_CANCEL ou PAYMENT_PENDING");
+                    "Tipo de multa inválido: use LATE_ARRIVAL, NO_SHOW, LATE_CANCEL ou PAYMENT_PENDING");
         }
         int s = Math.min(Math.max(size, 1), AdminReadService.MAX_SIZE), p = Math.max(page, 0);
         String like = q == null || q.isBlank() ? null : "%" + q.trim().toLowerCase(Locale.ROOT) + "%";

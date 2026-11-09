@@ -201,7 +201,7 @@ public class ProfessionalIntervalService {
                 .filter(iv -> !iv.isStartedOn(today) && !iv.isDoneOn(today) && !iv.isSkippedOn(today))
                 .filter(iv -> !com.ospaulos.vupth.domain.queue.service.QueueUtils.isSuppressed(iv, all, now))
                 .min(java.util.Comparator.comparing(ProfessionalInterval::getFixedStartTime))
-                .orElseThrow(() -> new IntervalConflictException("Nao sobrou refeicao para hoje: todas feitas, puladas ou suprimidas."));
+                .orElseThrow(() -> new IntervalConflictException("Não sobrou refeição para hoje: todas feitas, puladas ou suprimidas."));
         return startInterval(professionalId, next.getId());
     }
 

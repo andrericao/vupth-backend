@@ -34,7 +34,7 @@ public class AdminTestTokenController {
     public ResponseEntity<Issued> issue(@AuthenticationPrincipal UserDetailsImpl admin) {
         if (!policy.usable()) {
             throw new TestTokenException(HttpStatus.FORBIDDEN, "TEST_TOKEN_DISABLED",
-                    "O token de teste esta desligado ou o Asaas nao esta em sandbox.");
+                    "O token de teste está desligado ou o Asaas não está em sandbox.");
         }
         UUID jti = UUID.randomUUID();
         Instant issuedAt = Instant.now();

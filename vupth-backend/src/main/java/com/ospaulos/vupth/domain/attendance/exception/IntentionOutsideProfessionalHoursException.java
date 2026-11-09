@@ -8,7 +8,7 @@ import java.time.OffsetDateTime;
  */
 public class IntentionOutsideProfessionalHoursException extends RuntimeException {
     public IntentionOutsideProfessionalHoursException(OffsetDateTime desiredTime) {
-        super("Horario pretendido " + desiredTime + " esta fora da agenda do profissional. "
-                + "Escolha um horario em que ele atende.");
+        super("Horário pretendido " + desiredTime + " está fora da agenda do profissional. "
+                + "Escolha um horário em que ele atende.");
     }
 }

@@ -56,6 +56,7 @@ class FitInRequestServiceTest {
     private final AttendanceService attendanceService = mock(AttendanceService.class);
     private final ProfessionalService professionalService = mock(ProfessionalService.class);
     private final PushNotificationPublisher push = mock(PushNotificationPublisher.class);
+    private final com.ospaulos.vupth.domain.feature.AppFeatureService features = mock(com.ospaulos.vupth.domain.feature.AppFeatureService.class);
     private FitInRequestService service;
 
     private final UUID clientId = UUID.randomUUID();
@@ -69,13 +70,15 @@ class FitInRequestServiceTest {
     @BeforeEach
     void setUp() {
         service = new FitInRequestService(repository, professionalRepository, clientRepository, serviceItemRepository,
-                attendanceRepository, attendanceService, professionalService, push);
+                attendanceRepository, attendanceService, professionalService, push, features);
+        when(features.isEnabled(eq("encaixe"), any())).thenReturn(true);
         ReflectionTestUtils.invokeMethod(service, "setClock", Clock.fixed(now.toInstant(), SP));
         professional = new Professional(new BaseUser("p@x.com"));
         professional.setId(professionalId);
         professional.setOperationMode(OperationMode.QUEUE);
         Establishment establishment = new Establishment();
         establishment.setId(UUID.randomUUID());
+        establishment.setName("Loja X");
         professional.setEstablishment(establishment);
         client = new Client(new BaseUser("c@x.com"));
         client.setId(clientId);
@@ -86,6 +89,16 @@ class FitInRequestServiceTest {
         when(clientRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(serviceItemRepository.findAllById(any())).thenReturn(List.of(item));
         when(repository.save(any(FitInRequest.class))).thenAnswer(i -> i.getArgument(0));
+        // fila de verdade: 5 em espera, de 30 em 30 min; o pedido para daqui a 2 h fica depois de 4 (o servidor conta)
+        List<Attendance> waiting = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            Attendance w = new Attendance();
+            w.setId(UUID.randomUUID());
+            w.setScheduledTime(now.plusMinutes(30L * i));
+            waiting.add(w);
+        }
+        when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professionalId, establishment.getId()))
+                .thenReturn(waiting);
     }
 
     private FitInRequestService.CreateCommand command(BigDecimal extra) {
@@ -112,8 +125,11 @@ class FitInRequestServiceTest {
     @Test
     @DisplayName("pedir: nasce PENDING, o profissional e avisado; so hoje, num horario que nao passou; adicional nao negativo; so servico dele; um aberto por vez")
     void create() {
-        var view = service.create(clientId, command(new BigDecimal("10")));
+        var view = service.create(clientId, new FitInRequestService.CreateCommand(professionalId, List.of(item.getId()), 99,
+                now.plusHours(2), new BigDecimal("10")));
         assertThat(view.status()).isEqualTo(FitInStatus.PENDING);
+        assertThat(view.aheadCount()).as("o ahead_count do app (99) e ignorado: o servidor conta pela fila e o horario").isEqualTo(4);
+        assertThat(view.establishmentName()).isEqualTo("Loja X");
         assertThat(view.currentExtra()).isEqualByComparingTo("10.00");
         assertThat(view.lastOfferBy()).isEqualTo("CLIENT");
         verify(push).notifyUser(eq(professionalId), any(), any(), anyMap());
@@ -124,10 +140,10 @@ class FitInRequestServiceTest {
                 now.plusDays(1), BigDecimal.TEN))).hasMessageContaining("hoje");
         assertThatThrownBy(() -> service.create(clientId, command(new BigDecimal("-1")))).hasMessageContaining("negativo");
         item.setProfessional(new Professional(new BaseUser("o@x.com")));
-        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("servicos deste profissional");
+        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("serviços deste profissional");
         item.setProfessional(professional);
         when(repository.existsByClientIdAndProfessionalIdAndStatusIn(eq(clientId), eq(professionalId), any())).thenReturn(true);
-        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("ja tem um pedido");
+        assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("já tem um pedido");
         professional.setOperationMode(OperationMode.AGENDA_ONLY);
         when(repository.existsByClientIdAndProfessionalIdAndStatusIn(any(), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.create(clientId, command(BigDecimal.TEN))).hasMessageContaining("fila viva");
@@ -168,9 +184,14 @@ class FitInRequestServiceTest {
         assertThat(accepted.professionalShare()).isEqualByComparingTo("7.50");
         assertThat(accepted.appShare()).isEqualByComparingTo("7.51");
         assertThat(accepted.attendanceId()).isEqualTo(attendance.getId());
+        // DEC-136: o adicional vai para o atendimento, na mesma cobranca do corte, e se divide 50/50
+        assertThat(attendance.getFitInExtra()).isEqualByComparingTo("15.01");
+        assertThat(attendance.getFitInProfessionalShare()).isEqualByComparingTo("7.50");
+        assertThat(attendance.getFitInAppShare()).isEqualByComparingTo("7.51");
+        verify(attendanceRepository).setFitInExtra(attendance.getId(), new BigDecimal("15.01"));
         verify(professionalService).fitInAttendance(professionalId, attendance.getId(), 4);
         verify(push).notifyUser(eq(clientId), any(), any(), anyMap());
-        assertThatThrownBy(() -> service.accept(created.id(), professionalId)).hasMessageContaining("ja foi decidido");
+        assertThatThrownBy(() -> service.accept(created.id(), professionalId)).hasMessageContaining("já foi decidido");
     }
 
     @Test
@@ -263,5 +284,26 @@ class FitInRequestServiceTest {
         when(long1.getEstimatedTotalMinutes()).thenReturn(60);
         when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any())).thenReturn(List.of(long1));
         assertThat(service.support(created.id(), professionalId).passesClosing()).as("10:00 + 60 + 30 = 11:30").isTrue();
+    }
+
+    @Test
+    @DisplayName("chave 'encaixe' desligada para a conta (DEC-190): todo endpoint responde 404 FIT_IN_DISABLED, sem gravar nada")
+    void disabledKey() {
+        var created = service.create(clientId, command(BigDecimal.TEN));
+        stored(created);
+        when(features.isEnabled(eq("encaixe"), any())).thenReturn(false);
+        for (Runnable call : List.<Runnable>of(
+                () -> service.create(clientId, command(BigDecimal.TEN)),
+                () -> service.list(clientId),
+                () -> service.get(created.id(), clientId),
+                () -> service.accept(created.id(), professionalId),
+                () -> service.decline(created.id(), professionalId),
+                () -> service.cancel(created.id(), clientId),
+                () -> service.counter(created.id(), professionalId, BigDecimal.ONE),
+                () -> service.support(created.id(), professionalId))) {
+            assertThatThrownBy(call::run).isInstanceOf(FitInException.class)
+                    .satisfies(e -> assertThat(((FitInException) e).getCode()).isEqualTo("FIT_IN_DISABLED"));
+        }
+        verify(attendanceService, never()).createScheduledFromCutRequest(any(), any(), any(), any());
     }
 }

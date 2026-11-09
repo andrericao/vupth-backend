@@ -243,12 +243,12 @@ class PushNotificationIntegrationTest {
         String att2 = join(c2);
         verify(pushSender, never()).send(any(), eq("É quase a sua vez!"), any(), any());
 
-        // profissional inicia client1 -> STARTED para t1 + 'proximo' para t2 (agora frente)
+        // profissional inicia client1 -> sem push para t1 (sem-push-de-atendimento-iniciado, 08/11) + 'proximo' para t2 (agora frente)
         clearInvocations(pushSender);
         mvc.perform(patch("/attendances/{id}/start", att1)
                         .header("Authorization", ownerProfToken))
                 .andExpect(status().isOk());
-        verify(pushSender).send(argThat(l -> l.contains(t1)), eq("É a sua vez!"), any(), any());
+        verify(pushSender, never()).send(argThat(l -> l.contains(t1)), eq("É a sua vez!"), any(), any());
         verify(pushSender).send(argThat(l -> l.contains(t2)), eq("É quase a sua vez!"), any(), any());
 
         // finish -> FINISHED para t1

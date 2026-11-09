@@ -22,6 +22,11 @@ public class DeviceTokenServiceImpl implements DeviceTokenService {
     public DeviceToken register(UUID userId, String token, String platform) {
         DeviceToken entity = deviceTokenRepository.findByToken(token)
                 .map(existing -> {
+                    if (!java.util.Objects.equals(existing.getUserId(), userId)) {
+                        // BAK-1 push-quase-a-vez-nao-chega: o aparelho troca de dono e o anterior fica sem push (devices=0)
+                        log.info("[PUSH] device token trocou de usuario — de={} para={} platform={}",
+                                existing.getUserId(), userId, platform);
+                    }
                     existing.setUserId(userId);
                     existing.setPlatform(platform);
                     return existing;

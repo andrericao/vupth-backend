@@ -25,28 +25,28 @@ public class ReferralException extends RuntimeException {
     }
 
     public static ReferralException notFound() {
-        return new ReferralException(HttpStatus.NOT_FOUND, "REFERRAL_NOT_FOUND", "Codigo de indicacao nao encontrado.");
+        return new ReferralException(HttpStatus.NOT_FOUND, "REFERRAL_NOT_FOUND", "Código de indicação não encontrado.");
     }
 
     public static ReferralException alreadySet() {
-        return new ReferralException(HttpStatus.CONFLICT, "REFERRAL_ALREADY_SET", "Voce ja foi indicado por outra pessoa.");
+        return new ReferralException(HttpStatus.CONFLICT, "REFERRAL_ALREADY_SET", "Você já foi indicado por outra pessoa.");
     }
 
     public static ReferralException self() {
-        return new ReferralException(HttpStatus.UNPROCESSABLE_ENTITY, "REFERRAL_SELF", "Este codigo e o seu.");
+        return new ReferralException(HttpStatus.UNPROCESSABLE_ENTITY, "REFERRAL_SELF", "Este código é o seu.");
     }
 
     public static ReferralException notForYou() {
-        return new ReferralException(HttpStatus.FORBIDDEN, "REFERRAL_NOT_FOR_YOU", "Usuario nao encontrado para o link de indicacao.");
+        return new ReferralException(HttpStatus.FORBIDDEN, "REFERRAL_NOT_FOR_YOU", "Usuário não encontrado para o link de indicação.");
     }
 
     public static ReferralException paymentNotFound() {
-        return new ReferralException(org.springframework.http.HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Pagamento nao encontrado.");
+        return new ReferralException(org.springframework.http.HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Pagamento não encontrado.");
     }
 
     public static ReferralException alreadyReversed() {
         return new ReferralException(org.springframework.http.HttpStatus.CONFLICT, "PAYMENT_ALREADY_REVERSED",
-                "Este pagamento ja foi estornado.");
+                "Este pagamento já foi estornado.");
     }
 
     public static ReferralException nothingToPay() {
@@ -54,7 +54,7 @@ public class ReferralException extends RuntimeException {
     }
 
     public static ReferralException nothingToRelease() {
-        return new ReferralException(HttpStatus.NOT_FOUND, "REFERRAL_NOTHING_TO_RELEASE", "Nenhum premio travado para liberar nesta campanha.");
+        return new ReferralException(HttpStatus.NOT_FOUND, "REFERRAL_NOTHING_TO_RELEASE", "Nenhum prêmio travado para liberar nesta campanha.");
     }
 
     public HttpStatus getStatus() {

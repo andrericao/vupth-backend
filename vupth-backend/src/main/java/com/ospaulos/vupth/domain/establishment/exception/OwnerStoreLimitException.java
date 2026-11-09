@@ -6,7 +6,7 @@ public class OwnerStoreLimitException extends RuntimeException {
     private final int limit;
 
     public OwnerStoreLimitException(int limit) {
-        super("Voce ja tem o maximo de " + limit + " lojas.");
+        super("Você já tem o máximo de " + limit + " lojas.");
         this.limit = limit;
     }
 

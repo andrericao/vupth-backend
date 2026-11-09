@@ -143,6 +143,8 @@ public class SecurityConfig {
                         // formulario-do-suporte (DEC-59): o site de suporte nao tem login
                         .requestMatchers(HttpMethod.POST, "/support/contact").permitAll()
                         .requestMatchers(HttpMethod.POST, "/admin/invitations/accept").permitAll()
+                        // DEC-187: o token do painel pode ja ter vencido; quem prova a sessao e o refresh
+                        .requestMatchers(HttpMethod.POST, "/admin/auth/refresh", "/admin/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.POST, "/support/articles/*/vote").permitAll()
                         // testes-asaas-sandbox: o aviso do Asaas nao tem login; o controller confere o asaas-access-token
                         .requestMatchers(HttpMethod.POST, "/webhooks/asaas").permitAll()
@@ -234,6 +236,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/swap-offers/me").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.PATCH, "/swap-offers/*/accept").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.DELETE, "/swap-offers/*").hasRole("CLIENT")
+                        // DEC-191: vaga aberta por queda brusca e monitoramento de vaga (cliente)
+                        .requestMatchers(HttpMethod.GET, "/vacancies/me", "/vacancies/*").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/vacancies/*/accept", "/vacancy-watches", "/vacancy-watches/group").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.GET, "/vacancy-watches/me").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.DELETE, "/vacancy-watches/*").hasRole("CLIENT")
 
                         .requestMatchers(HttpMethod.POST, "/establishment/quick-create").hasRole("CLIENT")
 
@@ -371,7 +378,7 @@ public class SecurityConfig {
 
         if (patterns.isEmpty()) {
             log.warn("[CORS] nenhuma origem autorizada (CORS_ALLOWED_ORIGINS vazia) — "
-                    + "build web nao funciona; apps nativos nao sao afetados.");
+                    + "build web não funciona; apps nativos não são afetados.");
         } else {
             log.info("[CORS] origens autorizadas: {}", patterns);
         }

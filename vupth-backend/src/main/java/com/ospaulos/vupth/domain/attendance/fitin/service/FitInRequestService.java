@@ -59,6 +59,7 @@ public class FitInRequestService {
     private final AttendanceService attendanceService;
     private final ProfessionalService professionalService;
     private final PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.feature.AppFeatureService features;
 
     private Clock clock = Clock.systemDefaultZone();
 
@@ -69,7 +70,8 @@ public class FitInRequestService {
     /** A visao do pedido (as duas partes veem o mesmo). */
     public record View(UUID id, FitInStatus status, int aheadCount, OffsetDateTime desiredTime, BigDecimal currentExtra,
                        String lastOfferBy, BigDecimal finalExtra, BigDecimal professionalShare, BigDecimal appShare,
-                       UUID clientId, UUID professionalId, UUID attendanceId, OffsetDateTime createdAt, OffsetDateTime decidedAt) {}
+                       UUID clientId, UUID professionalId, UUID attendanceId, OffsetDateTime createdAt, OffsetDateTime decidedAt,
+                       String establishmentName, String professionalName) {}
 
     /** O apoio ao profissional: quantos absorvem a fatia sem perceber e se o encaixe passa do fechamento. */
     public record Support(int aheadNow, int behindNow, int durationMinutes, int sliceMinutesPerClient, boolean absorbedUnnoticed,
@@ -79,17 +81,15 @@ public class FitInRequestService {
                                 BigDecimal extra) {}
 
     public View create(UUID clientId, CreateCommand cmd) {
+        requireEnabled(clientId);
         Professional professional = professionalRepository.findById(cmd.professionalId())
                 .orElseThrow(() -> new ProfessionalNotFoundException(cmd.professionalId()));
         Client client = clientRepository.findById(clientId).orElseThrow(FitInException::notFound);
         if (professional.getEstablishment() == null || professional.getOperationMode() == OperationMode.AGENDA_ONLY) {
-            throw FitInException.invalid("Este profissional nao tem fila viva para encaixe.");
-        }
-        if (cmd.aheadCount() < 0) {
-            throw FitInException.invalid("Depois de quantos clientes: nao pode ser negativo.");
+            throw FitInException.invalid("Este profissional não tem fila viva para encaixe.");
         }
         if (cmd.extra() == null || cmd.extra().signum() < 0) {
-            throw FitInException.invalid("O adicional nao pode ser negativo.");
+            throw FitInException.invalid("O adicional não pode ser negativo.");
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (cmd.desiredTime() == null || cmd.desiredTime().isBefore(now)
@@ -99,7 +99,7 @@ public class FitInRequestService {
         List<ServiceItem> items = cmd.serviceItemIds() == null ? List.of() : serviceItemRepository.findAllById(cmd.serviceItemIds());
         if (items.isEmpty() || items.stream().anyMatch(i -> i.getProfessional() == null
                 || !professional.getId().equals(i.getProfessional().getId()))) {
-            throw FitInException.invalid("Escolha servicos deste profissional.");
+            throw FitInException.invalid("Escolha serviços deste profissional.");
         }
         if (repository.existsByClientIdAndProfessionalIdAndStatusIn(clientId, professional.getId(),
                 EnumSet.of(FitInStatus.PENDING, FitInStatus.COUNTERED))) {
@@ -111,7 +111,8 @@ public class FitInRequestService {
         req.setProfessionalId(professional.getId());
         req.setEstablishmentId(professional.getEstablishment().getId());
         req.setServiceItemIds(items.stream().map(i -> i.getId().toString()).collect(Collectors.joining(",")));
-        req.setAheadCount(cmd.aheadCount());
+        // o servidor decide a posicao pelo horario pedido e a fila de verdade; o ahead_count do app e so informativo (dinheiro)
+        req.setAheadCount(aheadAt(professional, cmd.desiredTime()));
         req.setDesiredTime(cmd.desiredTime());
         req.setCurrentExtra(money(cmd.extra()));
         req.setLastOfferBy(FitInRequest.CLIENT);
@@ -125,15 +126,17 @@ public class FitInRequestService {
 
     @Transactional
     public List<View> list(UUID userId) {
+        requireEnabled(userId);
         List<FitInRequest> mine = new ArrayList<>(repository.findByProfessionalIdOrderByCreatedAtDesc(userId));
         repository.findByClientIdOrderByCreatedAtDesc(userId).stream()
                 .filter(r -> mine.stream().noneMatch(m -> m.getId().equals(r.getId()))).forEach(mine::add);
         mine.forEach(this::expireIfDue);
-        return mine.stream().map(FitInRequestService::view).toList();
+        return mine.stream().map(this::view).toList();
     }
 
     @Transactional
     public View get(UUID id, UUID userId) {
+        requireEnabled(userId);
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         return view(req);
@@ -150,15 +153,19 @@ public class FitInRequestService {
                 .orElseThrow(() -> new ProfessionalNotFoundException(req.getProfessionalId()));
         Client client = clientRepository.findById(req.getClientId()).orElseThrow(FitInException::notFound);
         List<ServiceItem> items = serviceItemRepository.findAllById(req.serviceItems());
+        req.setAheadCount(aheadAt(pro, req.getDesiredTime())); // a fila mudou desde o pedido: recalcula no aceite
         Attendance attendance = attendanceService.createScheduledFromCutRequest(pro, pro.getEstablishment(), client, items);
         professionalService.fitInAttendance(pro.getId(), attendance.getId(), req.getAheadCount());
+        // DEC-136: o adicional vai na mesma cobranca do corte (metade do profissional, metade do app)
+        attendanceRepository.setFitInExtra(attendance.getId(), req.getCurrentExtra());
+        attendance.setFitInExtra(req.getCurrentExtra()); // a copia em memoria fica igual ao banco
         req.setStatus(FitInStatus.ACCEPTED);
         req.setFinalExtra(req.getCurrentExtra());
         req.setResultingAttendanceId(attendance.getId());
         req.setDecidedAt(OffsetDateTime.now(clock));
         repository.save(req);
         UUID other = professional ? req.getClientId() : req.getProfessionalId();
-        tell(other, "Encaixe aceito", professional ? "Seu encaixe foi aceito: voce entrou na fila." : "O cliente aceitou o valor do encaixe.",
+        tell(other, "Encaixe aceito", professional ? "Seu encaixe foi aceito: você entrou na fila." : "O cliente aceitou o valor do encaixe.",
                 req, "FIT_IN_ACCEPTED");
         log.info("[FitIn] accept — id={} attendance={} extra={}", id, attendance.getId(), req.getFinalExtra());
         return view(req);
@@ -171,7 +178,7 @@ public class FitInRequestService {
             throw FitInException.notYourTurn();
         }
         finish(req, FitInStatus.DECLINED);
-        tell(req.getClientId(), "Encaixe recusado", "O profissional nao pode encaixar voce agora.", req, "FIT_IN_DECLINED");
+        tell(req.getClientId(), "Encaixe recusado", "O profissional não pode encaixar você agora.", req, "FIT_IN_DECLINED");
         return view(req);
     }
 
@@ -194,7 +201,7 @@ public class FitInRequestService {
             throw FitInException.notYourTurn();
         }
         if (extra == null || extra.signum() < 0) {
-            throw FitInException.invalid("O adicional nao pode ser negativo.");
+            throw FitInException.invalid("O adicional não pode ser negativo.");
         }
         req.setCurrentExtra(money(extra));
         req.setLastOfferBy(professional ? FitInRequest.PROFESSIONAL : FitInRequest.CLIENT);
@@ -208,6 +215,7 @@ public class FitInRequestService {
     /** Apoio ao profissional (DEC-140): so ele. Avisa se passa do fechamento; ele decide ao aceitar. */
     @Transactional(readOnly = true)
     public Support support(UUID id, UUID userId) {
+        requireEnabled(userId);
         FitInRequest req = load(id, userId);
         if (!userId.equals(req.getProfessionalId())) {
             throw FitInException.notFound();
@@ -235,6 +243,24 @@ public class FitInRequestService {
 
     // ── internos ──
 
+    /** Quantos clientes em espera (fora as intencoes) comecam antes do horario pedido: e depois deles que o encaixe entra. */
+    private int aheadAt(Professional professional, OffsetDateTime desiredTime) {
+        if (professional.getEstablishment() == null) {
+            return 0;
+        }
+        return (int) attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
+                        professional.getId(), professional.getEstablishment().getId()).stream()
+                .filter(a -> !a.isIntent() && a.getScheduledTime() != null && a.getScheduledTime().isBefore(desiredTime))
+                .count();
+    }
+
+    /** DEC-190: a chave 'encaixe' do Recursos desligada para a conta = o encaixe nao existe para ela. */
+    private void requireEnabled(UUID userId) {
+        if (!features.isEnabled(com.ospaulos.vupth.domain.feature.AppFeatureService.FIT_IN, userId)) {
+            throw FitInException.disabled();
+        }
+    }
+
     private FitInRequest load(UUID id, UUID userId) {
         FitInRequest req = repository.findById(id).orElseThrow(FitInException::notFound);
         if (!req.involves(userId)) {
@@ -244,6 +270,7 @@ public class FitInRequestService {
     }
 
     private FitInRequest openFor(UUID id, UUID userId) {
+        requireEnabled(userId);
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         if (!req.getStatus().open()) {
@@ -274,11 +301,15 @@ public class FitInRequestService {
         return value.setScale(2, RoundingMode.HALF_UP);
     }
 
-    static View view(FitInRequest r) {
+    /** A visao, com o nome da loja e do profissional para o card do app. */
+    View view(FitInRequest r) {
         BigDecimal base = r.getFinalExtra() != null ? r.getFinalExtra() : r.getCurrentExtra();
         BigDecimal professionalShare = base.divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
+        Professional pro = professionalRepository.findById(r.getProfessionalId()).orElse(null);
+        String professionalName = pro == null ? null : pro.getName();
+        String establishmentName = pro == null || pro.getEstablishment() == null ? null : pro.getEstablishment().getName();
         return new View(r.getId(), r.getStatus(), r.getAheadCount(), r.getDesiredTime(), r.getCurrentExtra(), r.getLastOfferBy(),
                 r.getFinalExtra(), professionalShare, base.subtract(professionalShare), r.getClientId(), r.getProfessionalId(),
-                r.getResultingAttendanceId(), r.getCreatedAt(), r.getDecidedAt());
+                r.getResultingAttendanceId(), r.getCreatedAt(), r.getDecidedAt(), establishmentName, professionalName);
     }
 }

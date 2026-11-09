@@ -85,10 +85,18 @@ public class ProfessionalDebtService {
                 || repository.existsByAttendanceId(attendance.getId())) {
             return;
         }
-        // chave-profissional-paga-taxa: ligada, qualquer "Recebi" fora do gateway vira divida, em qualquer forma; desligada, tudo como antes
+        // chave-profissional-paga-taxa: ligada, qualquer "Recebi" fora do gateway vira divida, em qualquer forma
         boolean feeKey = features != null
                 && features.isEnabled(com.ospaulos.vupth.domain.feature.AppFeatureService.PROFESSIONAL_PAYS_FEE, attendance.getProfessional().getId());
+        // encaixe-diluido (DEC-136): fora do Asaas, a metade do app no adicional do encaixe vira "a pagar" ao app, com ou sem a chave
+        BigDecimal fitInAppShare = attendance.getAsaasPaymentId() == null ? attendance.getFitInAppShare() : BigDecimal.ZERO;
+        // DEC-186 (e DEC-163): desligada nao ha cobranca nem divida, nem simulada; o profissional recebe tudo
+        if (features != null && !feeKey) {
+            saveDebt(attendance, fitInAppShare, true);
+            return;
+        }
         if (feeKey ? attendance.getAsaasPaymentId() != null : method == null || method == PaymentMethod.PIX) {
+            saveDebt(attendance, fitInAppShare, !feeKey);
             return;
         }
         // DEC-127: o profissional recebeu received_amount (padrao: o valor com desconto). O desconto e do app: ele repassa
@@ -96,7 +104,9 @@ public class ProfessionalDebtService {
         // min(pro_receives, amount_due). Pagou 22,90 de 32,90/30,00: 22,90 − 22,90 = 0 (e o app repassa 7,10); pagou o cheio, 32,90:
         // 32,90 − 22,90 = 10,00, que desfaz o repasse e deixa a diferenca de 2,90 do app.
         BigDecimal received = attendance.getReceivedAmount() != null ? attendance.getReceivedAmount() : attendance.getAmountDue();
-        BigDecimal amount = received.subtract(attendance.getProReceives().min(attendance.getAmountDue()));
+        // o profissional fica com o que estipulou e com metade do adicional do encaixe; o resto e do app
+        BigDecimal entitled = attendance.getProReceives().add(attendance.getFitInProfessionalShare());
+        BigDecimal amount = received.subtract(entitled.min(attendance.getAmountDue()));
         if (amount.signum() <= 0) {
             return;
         }
@@ -104,6 +114,18 @@ public class ProfessionalDebtService {
         repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
                 DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
         log.info("[Debt] corte por fora — professional={} attendance={} R$ {} simulada={}",
+                attendance.getProfessional().getId(), attendance.getId(), amount, simulated);
+    }
+
+    /** So a metade do app no adicional do encaixe (DEC-136), quando nao ha outra divida do corte. */
+    private void saveDebt(Attendance attendance, BigDecimal amount, boolean simulatedByKey) {
+        if (amount == null || amount.signum() <= 0) {
+            return;
+        }
+        boolean simulated = simulatedByKey && !isReal();
+        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
+                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
+        log.info("[Debt] adicional do encaixe — professional={} attendance={} R$ {} simulada={}",
                 attendance.getProfessional().getId(), attendance.getId(), amount, simulated);
     }
 

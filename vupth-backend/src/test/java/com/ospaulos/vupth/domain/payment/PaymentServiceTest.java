@@ -273,14 +273,14 @@ class PaymentServiceTest {
         assertThat(penalty.getChargedAttendanceId()).as("a multa volta a pendente: o cliente segue devendo").isNull();
         assertThat(result.penaltiesReleased()).isEqualTo(1);
         assertThatThrownBy(() -> service.refund(paid.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED))
-                .hasMessageContaining("ja foi estornado");
+                .hasMessageContaining("já foi estornado");
 
         Attendance open = gatewayPaid("PENDING");
         assertThatThrownBy(() -> service.refund(open.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED))
                 .hasMessageContaining("se cancela");
         Attendance manual = attendance(AttendanceStatus.FINISHED, PaymentStatus.PAID);
         assertThatThrownBy(() -> service.refund(manual.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED))
-                .hasMessageContaining("nao foi pago pelo Asaas");
+                .hasMessageContaining("não foi pago pelo Asaas");
         Attendance another = gatewayPaid("CONFIRMED");
         assertThatThrownBy(() -> service.refund(another.getId(), null)).hasMessageContaining("por que");
         verify(gateway, times(1)).refundCharge(any());

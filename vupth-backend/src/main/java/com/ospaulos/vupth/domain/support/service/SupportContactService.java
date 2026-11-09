@@ -50,7 +50,7 @@ public class SupportContactService {
     public void forward(SupportContactRequest request) {
         if (inbox.isEmpty()) {
             log.error("[Suporte] SUPPORT_INBOX_EMAIL vazia — mensagem de {} nao encaminhada", LogMask.email(request.email()));
-            throw new EmailDeliveryException("SUPPORT_INBOX_EMAIL nao configurada", null);
+            throw new EmailDeliveryException("SUPPORT_INBOX_EMAIL não configurada", null);
         }
         String perfil = PROFILE_LABEL.getOrDefault(request.perfil(), request.perfil());
         String categoria = CATEGORY_LABEL.getOrDefault(request.categoria(), request.categoria());

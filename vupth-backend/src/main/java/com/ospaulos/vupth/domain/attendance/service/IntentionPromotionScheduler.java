@@ -205,7 +205,7 @@ public class IntentionPromotionScheduler {
         }
         queuePublisher.notifyClient(result.clientId(), QueueNotification.of(
                 "ATTENDANCE_PROMOTED", result.attendanceId(), result.establishmentId(),
-                "Seu horario esta chegando — voce entrou na fila."));
+                "Seu horário está chegando — você entrou na fila."));
         pushPublisher.notifyUser(result.clientId(), "Você entrou na fila",
                 "Seu horário está chegando. Você já está na fila.",
                 Map.of("type", "ATTENDANCE_PROMOTED",

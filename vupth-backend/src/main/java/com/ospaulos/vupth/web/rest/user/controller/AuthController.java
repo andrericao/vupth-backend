@@ -92,7 +92,7 @@ public class AuthController {
         }
         String refresh = com.ospaulos.vupth.infrastructure.security.webcookie.WebCookieAuth
                 .read(http, com.ospaulos.vupth.infrastructure.security.webcookie.WebCookieAuth.REFRESH)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sem sessao da web."));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sem sessão da web."));
         RefreshTokenResponse tokens = refreshTokenUseCase.execute(new RefreshTokenRequest(refresh));
         accessLogService.recordRefresh(tokens.refreshToken(), accessOrigin.ip(http), accessOrigin.port(http));
         webCookieAuth.write(httpResponse, tokens);

@@ -61,8 +61,8 @@ public class AsaasSandboxController {
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(new ChargeResponse(charge.id(), charge.status(), charge.value(),
                 charge.billingType(), charge.invoiceUrl(), charge.externalReference(), customer.hasEmail(),
-                "No painel do sandbox do Asaas, abra a cobranca e simule o pagamento; o aviso chega em /webhooks/asaas "
-                        + "e o relatorio (GET /admin/finance/asaas/sandbox/report) mostra para onde foi cada centavo."));
+                "No painel do sandbox do Asaas, abra a cobrança e simule o pagamento; o aviso chega em /webhooks/asaas "
+                        + "e o relatório (GET /admin/finance/asaas/sandbox/report) mostra para onde foi cada centavo."));
     }
 
     @GetMapping("/report")

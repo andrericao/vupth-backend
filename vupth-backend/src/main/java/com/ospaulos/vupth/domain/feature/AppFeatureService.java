@@ -38,6 +38,8 @@ public class AppFeatureService {
 
     public static final String ASAAS_SPLIT = "asaas_split";
     public static final String PROFESSIONAL_PAYS_FEE = "profissional_paga_taxa";
+    /** encaixe-diluido (DEC-190): desligada, nenhum endpoint do encaixe funciona. */
+    public static final String FIT_IN = "encaixe";
 
     private final AppFeatureRepository features;
     private final AppFeatureHistoryRepository history;
@@ -76,7 +78,7 @@ public class AppFeatureService {
         AppFeature feature = load(key);
         if (request.totp() == null || request.totp().isBlank()) {
             throw new AdminTotpException(org.springframework.http.HttpStatus.FORBIDDEN, "ADMIN_TOTP_CODE_REQUIRED",
-                    "Mudar uma chave exige o codigo do segundo fator.");
+                    "Mudar uma chave exige o código do segundo fator.");
         }
         totp.verify(adminId, request.totp());
         String previous = json(AppFeatureResponse.of(feature));

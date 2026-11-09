@@ -75,7 +75,7 @@ public final class BusinessHours {
         requireConfigured();
         requireNotPast(date, today);
         if (hours == null) {
-            throw new InvalidBusinessHoursException("A excecao precisa de horario ou de fechado");
+            throw new InvalidBusinessHoursException("A exceção precisa de horário ou de fechado");
         }
         Map<LocalDate, DayHours> next = new TreeMap<>(exceptions);
         next.put(date, hours);
@@ -89,7 +89,7 @@ public final class BusinessHours {
     public BusinessHours withOpenDay(LocalDate date, DayHours hours, LocalDate today) {
         requireNotPast(date, today);
         if (hours == null) {
-            throw new InvalidBusinessHoursException("O dia aberto precisa de horario");
+            throw new InvalidBusinessHoursException("O dia aberto precisa de horário");
         }
         Map<LocalDate, DayHours> next = new TreeMap<>(exceptions);
         next.put(date, hours);
@@ -175,17 +175,17 @@ public final class BusinessHours {
     private void requireConfigured() {
         if (!isConfigured()) {
             throw new InvalidBusinessHoursException(
-                    "Defina primeiro o horario da semana; so depois as excecoes por data");
+                    "Defina primeiro o horário da semana; só depois as exceções por data");
         }
     }
 
     private static void requireNotPast(LocalDate date, LocalDate today) {
         if (date == null) {
-            throw new InvalidBusinessHoursException("A excecao precisa de uma data");
+            throw new InvalidBusinessHoursException("A exceção precisa de uma data");
         }
         if (date.isBefore(today)) {
             throw new InvalidBusinessHoursException(
-                    "O passado e documento: nao se altera o horario de " + date);
+                    "O passado é documento: não se altera o horário de " + date);
         }
     }
 
@@ -196,7 +196,7 @@ public final class BusinessHours {
         Map<DayOfWeek, DayHours> week = new EnumMap<>(DayOfWeek.class);
         for (WeekdayHours entry : days) {
             if (entry == null || entry.day() == null || entry.hours() == null) {
-                throw new InvalidBusinessHoursException("Cada dia da semana precisa do nome e do horario (ou fechado)");
+                throw new InvalidBusinessHoursException("Cada dia da semana precisa do nome e do horário (ou fechado)");
             }
             if (week.put(entry.day(), entry.hours()) != null) {
                 throw new InvalidBusinessHoursException("Dia repetido na semana: " + entry.day());

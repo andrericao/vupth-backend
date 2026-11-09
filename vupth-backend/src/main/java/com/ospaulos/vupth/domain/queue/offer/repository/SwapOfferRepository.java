@@ -54,4 +54,7 @@ public interface SwapOfferRepository extends JpaRepository<SwapOffer, UUID> {
             """)
     List<SwapOffer> findByRequesterClientAndStatus(@Param("clientId") UUID clientId,
                                                    @Param("status") SwapOfferStatus status);
+
+    /** O cliente ja tem um pedido de troca com este status? (um-pedido-de-troca-por-cliente: um OPEN por vez) */
+    boolean existsByRequesterClientIdAndStatus(UUID requesterClientId, SwapOfferStatus status);
 }

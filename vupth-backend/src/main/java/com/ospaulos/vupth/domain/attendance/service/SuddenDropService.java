@@ -39,6 +39,7 @@ public class SuddenDropService {
     private final AttendanceRepository attendanceRepository;
     private final EarlierTurnService earlierTurnService;
     private final QueueSwapService swapService;
+    private final com.ospaulos.vupth.domain.queue.vacancy.service.VacancyService vacancyService;
 
     public record Option(
             @JsonProperty("action") String action,
@@ -57,9 +58,14 @@ public class SuddenDropService {
     public OffsetDateTime acknowledge(UUID attendanceId, UUID clientId) {
         Attendance attendance = ownAttendance(attendanceId, clientId);
         if (attendance.getSuddenDropAt() == null) {
-            throw new AttendanceInvalidStatusException("Nao ha queda de estimativa aberta para este atendimento");
+            throw new AttendanceInvalidStatusException("Não há queda de estimativa aberta para este atendimento");
         }
+        // DEC-191: o "ok" de quem subiu e ficar com a vaga do tempo livre, se ninguem levou antes
+        vacancyService.sourceAcknowledged(attendanceId, clientId);
         OffsetDateTime promised = earlierTurnService.acceptEarlierTurn(attendanceId, clientId);
+        if (attendance.getSuddenDropResponse() == null) {
+            attendance.recordSuddenDropResponse("OK", OffsetDateTime.now()); // guardar-dados-do-painel
+        }
         attendance.setSuddenDropAt(null); // regras normais a partir daqui
         attendanceRepository.save(attendance);
         log.info("[SuddenDrop] ok — attendance={} client={} prometido={}", attendanceId, clientId, promised);
@@ -67,11 +73,15 @@ public class SuddenDropService {
     }
 
     /** "Preciso de mais tempo": as opcoes, so enquanto a janela esta aberta. */
-    @Transactional(readOnly = true)
+    
     public Options needMoreTime(UUID attendanceId, UUID clientId) {
         Attendance attendance = ownAttendance(attendanceId, clientId);
         if (!attendance.isSuddenDropNoticeOpen(OffsetDateTime.now())) {
-            throw new AttendanceInvalidStatusException("A janela da queda de estimativa ja se encerrou");
+            throw new AttendanceInvalidStatusException("A janela da queda de estimativa já se encerrou");
+        }
+        if (attendance.getSuddenDropResponse() == null) {
+            attendance.recordSuddenDropResponse("NEED_TIME", OffsetDateTime.now()); // guardar-dados-do-painel
+            attendanceRepository.save(attendance);
         }
         String base = "/attendances/" + attendanceId;
         return new Options(attendanceId, attendance.getSuddenDropWindowUntil(), List.of(
@@ -85,8 +95,10 @@ public class SuddenDropService {
     public SwapRequestResponse passTurn(UUID attendanceId, UUID clientId) {
         Attendance attendance = ownAttendance(attendanceId, clientId);
         if (!attendance.isSuddenDropNoticeOpen(OffsetDateTime.now())) {
-            throw new AttendanceInvalidStatusException("A janela da queda de estimativa ja se encerrou");
+            throw new AttendanceInvalidStatusException("A janela da queda de estimativa já se encerrou");
         }
+        attendance.recordSuddenDropResponse("PASS_TURN", OffsetDateTime.now()); // guardar-dados-do-painel
+        attendanceRepository.save(attendance);
         List<Attendance> queue = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 attendance.getProfessional().getId(), attendance.getEstablishment().getId());
         UUID next = null;

@@ -45,7 +45,7 @@ public class AccountDeletionLedgerEntry {
                     .digest(userId.toString().getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 indisponivel", e);
+            throw new IllegalStateException("SHA-256 indisponível", e);
         }
     }
 }

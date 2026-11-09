@@ -284,6 +284,31 @@ class SwapOfferOutOfQueueIntegrationTest {
         assertThat(listContains(listAcceptable(a.token()), offer)).as("1o da fila ve").isTrue();
         assertThat(listContains(listAcceptable(b.token()), offer)).as("ultimo da fila ve").isTrue();
         assertThat(listAcceptable(r.token()).length()).as("o proprio solicitante (fora da fila) nao ve").isZero();
+
+        // pedido-de-troca-traz-horario: de fora, quem aceita vai para o FIM -> offeredTime = fim da fila,
+        // depois do ultimo (b). Igual na lista de quem aceita e no /me de quem pediu.
+        var bAtt = attendanceRepository.findById(java.util.UUID.fromString(b.id())).orElseThrow();
+        var end = bAtt.getScheduledTime().plusMinutes(bAtt.getEstimatedTotalMinutes()).toInstant();
+        var listed = listAcceptable(a.token()).getJSONObject(0);
+        assertThat(java.time.OffsetDateTime.parse(listed.getString("offeredTime")).toInstant()).isEqualTo(end);
+        var mine = new org.json.JSONArray(mvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/swap-offers/me")
+                                .header("Authorization", r.token()))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(java.time.OffsetDateTime.parse(mine.getJSONObject(0).getString("offeredTime")).toInstant())
+                .isEqualTo(end);
+    }
+
+    @Test @Order(21)
+    @DisplayName("um-pedido-de-troca-por-cliente: de fora, com um pedido OPEN, o segundo -> 409")
+    void create_secondWhileOpen_409() throws Exception {
+        enqueue();
+        C r = outsider();
+        createOutOfQueueId(r.token());
+        MvcResult res = createOutOfQueue(r.token(), serviceItemIds, SwapOfferDirection.EARLIER);
+        assertThat(res.getResponse().getStatus()).isEqualTo(409);
+        assertThat(new org.json.JSONObject(res.getResponse().getContentAsString()).getString("code"))
+                .isEqualTo("QUEUE_SWAP_OFFER_ALREADY_OPEN");
     }
 
     // ── Aceitar ───────────────────────────────────────────────────

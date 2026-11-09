@@ -34,14 +34,14 @@ public class FeedbackService {
         quota.take(userId);
         if (inbox.isEmpty()) {
             log.error("[Feedback] FEEDBACK_EMAIL vazia — feedback de {} nao encaminhado", LogMask.email(userEmail));
-            throw new EmailDeliveryException("FEEDBACK_EMAIL nao configurada", null);
+            throw new EmailDeliveryException("FEEDBACK_EMAIL não configurada", null);
         }
         String app = "PARTNER".equals(request.app()) ? "Partner" : "Client";
         String version = request.appVersion() == null || request.appVersion().isBlank() ? "?" : oneLine(request.appVersion());
         // "[VUPTH · Client · 1.4.2] feedback" — o titulo que o filtro do e-mail usa
         String subject = "[VUPTH · " + app + " · " + version + "] feedback";
         String body = "Responder para: " + oneLine(userEmail) + "\n"
-                + "Usuario: " + userId + "\n"
+                + "Usuário: " + userId + "\n"
                 + "App: " + app + " " + version + "\n"
                 + "Aparelho: " + (request.device() == null ? "?" : oneLine(request.device())) + "\n"
                 + "Categoria: " + (request.category() == null ? "-" : request.category()) + "\n\n"

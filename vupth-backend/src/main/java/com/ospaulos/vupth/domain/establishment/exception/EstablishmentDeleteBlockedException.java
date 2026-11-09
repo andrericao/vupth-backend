@@ -24,7 +24,7 @@ public class EstablishmentDeleteBlockedException extends RuntimeException {
     private final List<Blocker> blockers;
 
     public EstablishmentDeleteBlockedException(UUID establishmentId, List<Blocker> blockers) {
-        super("A loja " + establishmentId + " nao pode ser apagada: " + blockers.stream().map(Blocker::code).toList());
+        super("A loja " + establishmentId + " não pode ser apagada: " + blockers.stream().map(Blocker::code).toList());
         this.blockers = List.copyOf(blockers);
     }
 

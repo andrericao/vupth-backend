@@ -27,13 +27,18 @@ public record ValueComposition(
         @JsonProperty("app_percent_fee") BigDecimal appPercentFee,
         @JsonProperty("rounding_fee") BigDecimal roundingFee,
         @JsonProperty("gateway_fee_simulated") BigDecimal gatewayFeeSimulated,
-        @JsonProperty("fees_active") Boolean feesActive
+        @JsonProperty("fees_active") Boolean feesActive,
+        // encaixe-diluido (DEC-136): o adicional do encaixe em linhas separadas, metade do profissional e metade do app; nulo sem encaixe
+        @JsonProperty("fit_in_extra") BigDecimal fitInExtra,
+        @JsonProperty("fit_in_professional") BigDecimal fitInProfessional,
+        @JsonProperty("fit_in_app") BigDecimal fitInApp
 ) {
 
     /** As taxas separadas do corte; sem elas (servico legado), a composicao fica como esta. */
     public ValueComposition withFees(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.Fees fees) {
         return fees == null ? this : new ValueComposition(service, gatewayFee, appFee, penalty, total, charged, goesTo,
-                fees.appPercentFee(), fees.roundingFee(), fees.gatewayFeeSimulated(), fees.active());
+                fees.appPercentFee(), fees.roundingFee(), fees.gatewayFeeSimulated(), fees.active(), fitInExtra, fitInProfessional,
+                fitInApp);
     }
 
     /** Para quem vai cada parte: {@code professional}, {@code gateway} ou {@code app}. */
@@ -41,6 +46,12 @@ public record ValueComposition(
                          @JsonProperty("gateway_fee") String gatewayFee,
                          @JsonProperty("app_fee") String appFee,
                          String penalty) {
+    }
+
+    /** O adicional do encaixe, ou nulo fora do encaixe (o campo some do JSON). */
+    private static BigDecimal fitIn(Attendance a) {
+        BigDecimal extra = a.getFitInExtra();
+        return extra != null && extra.signum() > 0 ? extra : null;
     }
 
     private static BigDecimal orZero(BigDecimal v) {
@@ -59,14 +70,15 @@ public record ValueComposition(
         return new ValueComposition(a.getTotalValue(),
                 legacy ? null : orZero(a.getIntermediaryFee()),
                 legacy ? null : orZero(a.getPlatformFee()),
-                pen, orZero(a.getTotalValue()).add(pen), charged(a),
-                new GoesTo("professional", "gateway", "app", splitPix ? "app" : "professional"), null, null, null, null);
+                pen, orZero(a.getTotalValue()).add(pen).add(orZero(a.getFitInExtra())), charged(a),
+                new GoesTo("professional", "gateway", "app", splitPix ? "app" : "professional"), null, null, null, null,
+                fitIn(a), fitIn(a) == null ? null : a.getFitInProfessionalShare(), fitIn(a) == null ? null : a.getFitInAppShare());
     }
 
     /** Visao do cliente: servico, multa e total; sem as taxas (o cliente paga o valor cheio). */
     public static ValueComposition forClient(Attendance a, BigDecimal penalty) {
         BigDecimal pen = orZero(penalty);
         return new ValueComposition(a.getTotalValue(), null, null, pen,
-                orZero(a.getTotalValue()).add(pen), charged(a), null, null, null, null, null);
+                orZero(a.getTotalValue()).add(pen).add(orZero(a.getFitInExtra())), charged(a), null, null, null, null, null, fitIn(a), null, null);
     }
 }

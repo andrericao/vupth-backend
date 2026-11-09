@@ -243,7 +243,7 @@ public class ExpoPushSender implements PushSender {
             // Nunca deve acontecer (a API e posicional e 1-para-1), mas se acontecer o pareamento
             // por indice estaria errado — e apagar o token errado e pior que nao apagar nenhum.
             log.warn("[PUSH] Expo devolveu {} ticket(s) para {} mensagem(ns) title='{}' — "
-                            + "pareamento posicional abandonado, nenhum token sera desativado",
+                            + "pareamento posicional abandonado, nenhum token será desativado",
                     data.size(), batchTokens.size(), title);
             return List.of();
         }

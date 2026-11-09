@@ -54,6 +54,10 @@ public class FinanceAccountService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PaymentGatewayService gateway;
 
+    /** campos-seguem-a-chave (DEC-186): com a chave de taxa desligada o profissional recebe o total. Opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.feature.ProfessionalFeeService feeService;
+
     @Transactional(readOnly = true)
     public List<Account> list() {
         return accounts.findAllByOrderByKeyAsc().stream().map(this::toDto).toList();
@@ -109,6 +113,7 @@ public class FinanceAccountService {
             }
         }
         BigDecimal discount = ZERO, professional = ZERO;
+        java.util.Map<UUID, Boolean> feesActive = new java.util.HashMap<>();
         long pix = 0, other = 0;
         for (UUID id : ids) {
             Attendance a = byId.get(id);
@@ -116,7 +121,7 @@ public class FinanceAccountService {
                 continue;
             }
             discount = discount.add(nz(a.getDiscount()));
-            professional = professional.add(nz(a.getProReceives()));
+            professional = professional.add(nz(entitled(a, feesActive)));
             if (a.getPaymentMethod() == null || a.getPaymentMethod() == PaymentMethod.PIX) {
                 pix++;
             } else {
@@ -128,6 +133,14 @@ public class FinanceAccountService {
         BigDecimal entries = listTotal.subtract(discount);
         return new Totals(key, ids.size(), pix, other, listTotal, discount, entries, fees, entries.subtract(fees), professional,
                 appPart, bonus, charged.subtract(fees), entries.subtract(fees).subtract(professional).subtract(bonus), withoutSplit);
+    }
+
+    private BigDecimal entitled(Attendance a, java.util.Map<UUID, Boolean> feesActive) {
+        if (feeService == null || a.getProfessional() == null) {
+            return a.getProReceives();
+        }
+        return com.ospaulos.vupth.domain.feature.ProfessionalFeeService.entitled(a,
+                feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active));
     }
 
     private static Totals consolidate(List<Totals> parts) {
@@ -163,7 +176,7 @@ public class FinanceAccountService {
     }
 
     private static AsaasException notFound() {
-        return new AsaasException(HttpStatus.NOT_FOUND, "FINANCE_ACCOUNT_NOT_FOUND", "Conta nao encontrada.");
+        return new AsaasException(HttpStatus.NOT_FOUND, "FINANCE_ACCOUNT_NOT_FOUND", "Conta não encontrada.");
     }
 
     private static BigDecimal nz(BigDecimal v) {

@@ -662,3 +662,15 @@ databaseChangeLog:
   - include:
       file: changesets/97-finance/079-professional-fee-notice.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/97-finance/080-admin-session.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/97-finance/081-fit-in-extra.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/082-vacancy.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/083-panel-data.yaml
+      relativeToChangeLogFile: true
