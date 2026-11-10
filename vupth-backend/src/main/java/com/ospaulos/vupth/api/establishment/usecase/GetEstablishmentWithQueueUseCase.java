@@ -66,8 +66,28 @@ public class GetEstablishmentWithQueueUseCase {
                 // abria mostrando 0. Quem decide o que fazer com o status e a tela, nao a consulta.
                 .toList();
 
+        // SQL_SLOW da fila (09/11): duas consultas para a loja inteira, em vez de tres por profissional
+        java.util.Map<UUID, Attendance> currentByProfessional = new java.util.HashMap<>();
+        for (Attendance a : attendanceRepository.findCurrentByEstablishment(establishmentId)) {
+            UUID pid = a.getProfessional().getId();
+            Attendance seen = currentByProfessional.get(pid);
+            // IN_PROGRESS vence PAUSED (Partner BUG7: o pausado so vale na falta do em curso)
+            if (seen == null || (seen.getStatus() == AttendanceStatus.PAUSED && a.getStatus() == AttendanceStatus.IN_PROGRESS)) {
+                currentByProfessional.put(pid, a);
+            }
+        }
+        java.util.Map<UUID, List<Attendance>> waitingByProfessional = new java.util.HashMap<>();
+        for (Attendance a : attendanceRepository.findWaitingQueueByEstablishment(establishmentId)) {
+            waitingByProfessional.computeIfAbsent(a.getProfessional().getId(), k -> new java.util.ArrayList<>()).add(a);
+        }
+
         List<ProfessionalWithQueueResponse> professionalDtos = professionals.stream()
-                .map(prof -> buildProfessionalSnapshot(prof, establishmentId))
+                .map(prof -> ProfessionalWithQueueResponse.fromEntity(
+                        prof,
+                        currentByProfessional.get(prof.getId()),
+                        waitingByProfessional.getOrDefault(prof.getId(), List.of()),
+                        prof.getIntervals(), // ETA meal-aware (item #37 pre-req); inclui refeicoes
+                        OffsetDateTime.now()))
                 .toList();
 
         log.info("Establishment {} has {} professionals, total queue={}",
@@ -75,31 +95,5 @@ public class GetEstablishmentWithQueueUseCase {
                 professionalDtos.stream().mapToInt(ProfessionalWithQueueResponse::queueCount).sum());
 
         return EstablishmentWithProfessionalsResponse.fromEntity(establishment, professionalDtos);
-    }
-
-    private ProfessionalWithQueueResponse buildProfessionalSnapshot(
-            Professional professional, UUID establishmentId) {
-
-        UUID profId = professional.getId();
-
-        // Atendimento atual: IN_PROGRESS ou, na ausencia dele, PAUSED (max 1 por profissional).
-        // Partner BUG7: um atendimento pausado precisa continuar exposto como current_attendance
-        // (e retomavel) ate resume/finish — sem o fallback ele sumia deste snapshot (orfao).
-        Optional<Attendance> current = attendanceRepository
-                .findCurrentAttendanceByProfessional(profId, AttendanceStatus.IN_PROGRESS)
-                .or(() -> attendanceRepository
-                        .findCurrentAttendanceByProfessional(profId, AttendanceStatus.PAUSED));
-
-        // Fila de espera (SCHEDULED), ordenada por scheduledTime
-        List<Attendance> waiting = attendanceRepository
-                .findWaitingQueueByProfessionalAndEstablishment(profId, establishmentId);
-
-        return ProfessionalWithQueueResponse.fromEntity(
-                professional,
-                current.orElse(null),
-                waiting,
-                professional.getIntervals(), // ETA meal-aware (item #37 pre-req); inclui refeicoes
-                OffsetDateTime.now()
-        );
     }
 }

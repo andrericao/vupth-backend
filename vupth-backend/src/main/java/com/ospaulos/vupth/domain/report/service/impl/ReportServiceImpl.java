@@ -145,7 +145,7 @@ public class ReportServiceImpl implements ReportService {
                 totalRevenue(finished),
                 avgDuration(finished),
                 topService(finished),
-                netRevenue(finished),
+                receipts.receives(),
                 withoutSplit(finished),
                 workdays(shiftRepository
                         .findByProfessionalIdAndStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAtAsc(
@@ -202,7 +202,7 @@ public class ReportServiceImpl implements ReportService {
                 .filter(c -> c.getPaidAt() == null).map(com.ospaulos.vupth.domain.campaign.model.CouponCredit::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal toPay = cuts.stream().map(ProfessionalReportResponse.Cut::pendingDebt).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Receipts(netRevenue(finished), sum(finished, Attendance::getIntermediaryFee).add(sum(finished, Attendance::getPlatformFee)),
+        return new Receipts(netRevenue(finished, feesActive), sum(finished, Attendance::getIntermediaryFee).add(sum(finished, Attendance::getPlatformFee)),
                 cuts.stream().map(ProfessionalReportResponse.Cut::pendingDebt).reduce(BigDecimal.ZERO, BigDecimal::add),
                 cuts.stream().map(ProfessionalReportResponse.Cut::pendingDebtSimulated).reduce(BigDecimal.ZERO, BigDecimal::add), cuts,
                 toReceive, toPay);
@@ -340,7 +340,11 @@ public class ReportServiceImpl implements ReportService {
     }
 
     private BigDecimal netRevenue(List<Attendance> attendances) {
-        Map<UUID, Boolean> feesActive = new java.util.HashMap<>();
+        return netRevenue(attendances, new java.util.HashMap<>());
+    }
+
+    /** A chave de cada profissional e lida uma vez por request (cada leitura sao 2 idas ao banco). */
+    private BigDecimal netRevenue(List<Attendance> attendances, Map<UUID, Boolean> feesActive) {
         return attendances.stream()
                 .map(a -> entitled(a, feesActive))
                 .filter(Objects::nonNull)
