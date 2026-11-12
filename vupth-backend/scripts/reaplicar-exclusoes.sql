@@ -43,7 +43,7 @@ WHERE id IN (SELECT id FROM reapply_users);
 UPDATE base_user u SET
     first_name = 'Usuario', last_name = 'removido', nickname = NULL,
     email = 'deleted-' || u.id || '@deleted.invalid', phone = NULL, birth_date = NULL, gender = NULL,
-    profile_image_url = NULL, password = md5(random()::text) || md5(random()::text),
+    profile_image_url = NULL, cpf = NULL, password = md5(random()::text) || md5(random()::text),
     is_active = FALSE, deleted_at = r.deleted_at
 FROM reapply_users r
 WHERE u.id = r.id;

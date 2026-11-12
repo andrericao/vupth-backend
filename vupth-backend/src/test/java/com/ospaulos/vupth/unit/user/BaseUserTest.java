@@ -286,6 +286,16 @@ class BaseUserTest {
     }
 
     @Test
+    @DisplayName("anonymize apaga o CPF (DEC-164): a conta removida nao identifica a pessoa")
+    void anonymizeClearsCpf() {
+        user.setCpf("52998224725");
+
+        user.anonymize("x");
+
+        assertThat(user.getCpf()).isNull();
+    }
+
+    @Test
     @DisplayName("idade sem nascimento = 0; activate/deactivate")
     void ageAndActivation() {
         assertThat(user.getAge()).isZero();
