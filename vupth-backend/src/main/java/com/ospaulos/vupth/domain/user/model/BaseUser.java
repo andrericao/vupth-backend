@@ -504,6 +504,7 @@ public class BaseUser implements Serializable {
         this.pixKeyType = null; // a chave Pix e dado pessoal (DEC-65): sai com a conta
         this.pixKey = null;
         this.pixHolderName = null;
+        this.cpf = null; // o CPF identifica a pessoa (DEC-164): sai com a conta
         this.password = scrambledPassword;
         this.isActive = false;
         this.deletedAt = OffsetDateTime.now();

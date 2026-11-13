@@ -271,6 +271,12 @@ class AccountDeletionIntegrationTest {
     // Caminho feliz do CLIENTE — e o que sobrevive
     // ───────────────────────────────────────────
 
+    private void setCpf(String userId, String cpf) {
+        BaseUser user = userRepository.findById(UUID.fromString(userId)).orElseThrow();
+        user.setCpf(cpf);
+        userRepository.save(user);
+    }
+
     @Test
     @Order(20)
     @DisplayName("DELETE /profile/delete/me — 200 {still_professional:false} apos sair da fila; base_user anonimizado")
@@ -279,9 +285,16 @@ class AccountDeletionIntegrationTest {
                         .header("Authorization", client.token()))
                 .andExpect(status().isOk());
 
+        // O CPF de quem apaga sai; o de outra conta, viva, nao muda.
+        setCpf(client.id(), "52998224725");
+        setCpf(otherClient.id(), "11144477735");
+
         MvcResult result = deleteAccount(client.token(), client.password());
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         assertThat(result.getResponse().getContentAsString()).contains("\"still_professional\":false");
+        assertThat(userRepository.findById(UUID.fromString(client.id())).orElseThrow().getCpf()).isNull();
+        assertThat(userRepository.findById(UUID.fromString(otherClient.id())).orElseThrow().getCpf())
+                .isEqualTo("11144477735");
 
         BaseUser deleted = userRepository.findById(UUID.fromString(client.id())).orElseThrow();
         assertThat(deleted.isDeleted()).isTrue();

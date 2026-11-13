@@ -85,7 +85,7 @@ class DeletionSurvivesRestoreIntegrationTest {
         OffsetDateTime deletedAt = entry.getDeletedAt();
 
         // O backup antigo volta: a conta viva, com os dados pessoais, um aparelho, e sem a linha do ledger.
-        jdbc.update("UPDATE base_user SET deleted_at = NULL, is_active = TRUE, first_name = 'Ana', email = ? WHERE id = ?",
+        jdbc.update("UPDATE base_user SET deleted_at = NULL, is_active = TRUE, first_name = 'Ana', cpf = 'cifrado', email = ? WHERE id = ?",
                 user.email(), userId);
         deviceTokenRepository.save(new DeviceToken(userId, "ExponentPushToken[" + UUID.randomUUID() + "]", "android"));
         ledgerRepository.deleteById(hash);
@@ -93,8 +93,9 @@ class DeletionSurvivesRestoreIntegrationTest {
         reapply(hash, deletedAt);
 
         Map<String, Object> row = jdbc.queryForMap(
-                "SELECT first_name, email, is_active, deleted_at FROM base_user WHERE id = ?", userId);
+                "SELECT first_name, email, is_active, deleted_at, cpf FROM base_user WHERE id = ?", userId);
         assertThat(row.get("first_name")).isEqualTo("Usuario");
+        assertThat(row.get("cpf")).isNull();
         assertThat(row.get("email")).isEqualTo("deleted-" + userId + "@deleted.invalid");
         assertThat(row.get("is_active")).isEqualTo(false);
         assertThat(row.get("deleted_at")).isNotNull();
@@ -112,9 +113,12 @@ class DeletionSurvivesRestoreIntegrationTest {
         var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         UUID userId = UUID.fromString(user.id());
 
+        jdbc.update("UPDATE base_user SET cpf = 'cifrado' WHERE id = ?", userId);
+
         reapply(AccountDeletionLedgerEntry.hash(UUID.randomUUID()), OffsetDateTime.now());
 
-        Map<String, Object> row = jdbc.queryForMap("SELECT email, deleted_at FROM base_user WHERE id = ?", userId);
+        Map<String, Object> row = jdbc.queryForMap("SELECT email, deleted_at, cpf FROM base_user WHERE id = ?", userId);
+        assertThat(row.get("cpf")).isEqualTo("cifrado");
         assertThat((String) row.get("email")).doesNotStartWith("deleted-");
         assertThat(row.get("deleted_at")).isNull();
     }
