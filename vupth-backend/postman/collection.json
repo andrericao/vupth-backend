@@ -28409,6 +28409,7 @@
          "const b = pm.response.json();",
          "pm.test(\"codigo de 6 e link\", () => { pm.expect(b.code).to.match(/^[2-9A-HJKMNP-Z]{6}$/); pm.expect(b.link).to.include(b.code); pm.expect(b.referred_clients).to.be.a('number'); });",
          "pm.test(\"creditados e a receber\", () => { pm.expect(b.credited_clients).to.be.a('number'); pm.expect(b.to_receive).to.be.a('number'); });",
+         "pm.test(\"dinheiro por campanha (dinheiro-por-campanha)\", () => { pm.expect(b.campaigns).to.be.an('array'); b.campaigns.forEach(c => { pm.expect(c.running).to.be.a('boolean'); pm.expect(c.to_receive).to.be.a('number'); pm.expect(c.pending_release).to.be.a('number'); pm.expect(c.received).to.be.a('number'); }); });",
          "pm.collectionVariables.set(\"referral_code\", b.code);"
         ]
        }
