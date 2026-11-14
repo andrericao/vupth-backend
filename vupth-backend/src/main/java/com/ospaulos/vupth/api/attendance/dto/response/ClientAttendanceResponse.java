@@ -46,13 +46,22 @@ public record ClientAttendanceResponse(
         // cupom-ativado-em-configuracoes: o desconto do cupom; o totalValue ja vem com ele (o que o cliente paga pelo corte)
         @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount,
         // relatorio-explica-valores (DEC-166): servico, multa e total (o cliente paga o valor cheio; sem as taxas); so no historico
-        com.ospaulos.vupth.api.report.dto.response.ValueComposition composition
+        com.ospaulos.vupth.api.report.dto.response.ValueComposition composition,
+        // campanha-no-corte (DEC-202): o nome da campanha do desconto; nulo sem campanha
+        @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName
 ) {
+    public ClientAttendanceResponse withCampaign(String name) {
+        return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
+                establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
+                startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, notRealizedReason,
+                lateArrival, discount, composition, name);
+    }
+
     public ClientAttendanceResponse withComposition(com.ospaulos.vupth.api.report.dto.response.ValueComposition value) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, notRealizedReason,
-                lateArrival, discount, value);
+                lateArrival, discount, value, campaignName);
     }
 
 
@@ -63,20 +72,20 @@ public record ClientAttendanceResponse(
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, charged, total, rated, paymentStatus, notRealizedReason,
-                lateArrival, discount, composition);
+                lateArrival, discount, composition, campaignName);
     }
 
     public ClientAttendanceResponse withRated(boolean isRated) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, penalties, penaltyTotal, isRated, paymentStatus,
-                notRealizedReason, lateArrival, discount, composition);
+                notRealizedReason, lateArrival, discount, composition, campaignName);
     }
 
     public ClientAttendanceResponse withReason(String reason, boolean late) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
-                startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, reason, late, discount, composition);
+                startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, reason, late, discount, composition, campaignName);
     }
 
     public static ClientAttendanceResponse fromEntity(Attendance attendance) {
@@ -110,6 +119,7 @@ public record ClientAttendanceResponse(
                 null,
                 null,
                 attendance.getDiscount(),
+                null,
                 null
         );
     }

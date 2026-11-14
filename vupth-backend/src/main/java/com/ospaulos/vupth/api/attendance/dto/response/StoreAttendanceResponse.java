@@ -49,14 +49,24 @@ public record StoreAttendanceResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount,
         @com.fasterxml.jackson.annotation.JsonProperty("amount_due") BigDecimal amountDue,
         // tres-faltas-pagar-adiantado: agendamento de cliente com tres ocorrencias; o profissional confirma o recebimento
-        @com.fasterxml.jackson.annotation.JsonProperty("prepay_required") boolean prepayRequired
+        @com.fasterxml.jackson.annotation.JsonProperty("prepay_required") boolean prepayRequired,
+        // campanha-no-corte (DEC-202): o nome da campanha do corte (nulo sem campanha) e se ela paga o profissional
+        @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName,
+        @com.fasterxml.jackson.annotation.JsonProperty("campaign_pays_professional") boolean campaignPaysProfessional
 ) {
+
+    public StoreAttendanceResponse withCampaign(String name, boolean paysProfessional) {
+        return new StoreAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
+                establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
+                startTime, endTime, durationInMinutes, proReceives, intermediaryFee, platformFee, paymentStatus,
+                notRealizedReason, lateArrival, discount, amountDue, prepayRequired, name, paysProfessional);
+    }
 
     public StoreAttendanceResponse withReason(String reason, boolean late) {
         return new StoreAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, proReceives, intermediaryFee, platformFee, paymentStatus,
-                reason, late, discount, amountDue, prepayRequired);
+                reason, late, discount, amountDue, prepayRequired, campaignName, campaignPaysProfessional);
     }
 
     public static StoreAttendanceResponse fromEntity(Attendance attendance) {
@@ -91,7 +101,9 @@ public record StoreAttendanceResponse(
                 null,
                 attendance.getDiscount(),
                 attendance.getAmountDue(),
-                attendance.isPrepayRequired()
+                attendance.isPrepayRequired(),
+                null,
+                false
         );
     }
 

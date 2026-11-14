@@ -63,6 +63,10 @@ public record ProfessionalReportResponse(
             ValueComposition composition,
             // pagamento-declarado-contestavel (F4): "declarado" ate o cliente confirmar; contestado = o cliente disse que nao pagou
             @com.fasterxml.jackson.annotation.JsonProperty("payment_declared") boolean paymentDeclared,
-            @com.fasterxml.jackson.annotation.JsonProperty("payment_contested") boolean paymentContested) {
+            @com.fasterxml.jackson.annotation.JsonProperty("payment_contested") boolean paymentContested,
+            // campanha-no-corte (DEC-202): o nome da campanha do corte (nulo sem campanha; o desconto esta em breakdown.discount)
+            // e se a campanha paga o profissional
+            @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName,
+            @com.fasterxml.jackson.annotation.JsonProperty("campaign_pays_professional") boolean campaignPaysProfessional) {
     }
 }
