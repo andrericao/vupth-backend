@@ -21,7 +21,7 @@ class SearchPeriodTest {
     void noDates() {
         assertThatCode(() -> SearchPeriod.check(null, null, TODAY)).doesNotThrowAnyException();
         assertThatCode(() -> SearchPeriod.check(null, TODAY, TODAY)).doesNotThrowAnyException();
-        assertThatCode(() -> SearchPeriod.check(null, null)).doesNotThrowAnyException();
+        assertThatCode(() -> SearchPeriod.check((LocalDate) null, (LocalDate) null)).doesNotThrowAnyException();
     }
 
     @Test
