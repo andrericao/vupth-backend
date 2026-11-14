@@ -41,6 +41,18 @@ class AdminAccessFilterTest {
     }
 
     @Test
+    @DisplayName("lgpd-finalidade-dos-dados: CPF, chave Pix, telefone, codigos de recuperacao, camelCase e codigo numerico tambem saem")
+    void redactsPersonalData() {
+        String body = "{\"cpf_cnpj\":\"12345678909\",\"pixKey\":\"ana@x.com\",\"pix_holder_name\":\"Ana\",\"phone\":\"11999990000\","
+                + "\"newPassword\":\"s3nha\",\"refreshToken\":\"r\",\"code\":482913,\"recovery_codes\":[\"a\",\"b\"],"
+                + "\"value\":5,\"name\":\"Promo\"}";
+
+        assertThat(AdminAccessFilter.redact(body)).isEqualTo("{\"cpf_cnpj\":\"***\",\"pixKey\":\"***\",\"pix_holder_name\":\"***\","
+                + "\"phone\":\"***\",\"newPassword\":\"***\",\"refreshToken\":\"***\",\"code\":\"***\",\"recovery_codes\":\"***\","
+                + "\"value\":5,\"name\":\"Promo\"}");
+    }
+
+    @Test
     @DisplayName("o corpo da escrita vai para a auditoria (cortado em 2000); leitura sem corpo fica nula")
     void bodyOfWrites() throws Exception {
         MockHttpServletRequest raw = new MockHttpServletRequest("POST", "/admin/campaigns");
