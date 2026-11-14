@@ -290,6 +290,7 @@ public class ProfessionalQuickCreateController {
         log.info("GET /professional/me/reports — user={} dateFrom={} dateTo={}",
                 principal.getUserId(), dateFrom, dateTo);
 
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(dateFrom, dateTo);
         ProfessionalReportResponse response =
                 reportService.getProfessionalReport(principal.getUserId(), dateFrom, dateTo);
         return ResponseEntity.ok(response);

@@ -140,12 +140,22 @@ class ReferralServiceTest {
         return c;
     }
 
+    private static com.ospaulos.vupth.domain.referral.repository.ReferralCreditRepository.CampaignMoney money(
+            UUID campaignId, String pending, String toReceive, String received) {
+        return new com.ospaulos.vupth.domain.referral.repository.ReferralCreditRepository.CampaignMoney() {
+            public UUID getCampaignId() { return campaignId; }
+            public BigDecimal getPendingRelease() { return new BigDecimal(pending); }
+            public BigDecimal getToReceive() { return new BigDecimal(toReceive); }
+            public BigDecimal getReceived() { return new BigDecimal(received); }
+        };
+    }
+
     private CampaignRedemption joined(Campaign c, UUID userId) {
         return new CampaignRedemption(c, userId, OffsetDateTime.now(), RedemptionVia.PARTICIPAR);
     }
 
     @Test
-    @DisplayName("me traz so as campanhas de link em que entrou, no ar e do seu papel, cada uma com o seu link e os seus numeros")
+    @DisplayName("me traz as campanhas de link em que entrou, do seu papel: no ar primeiro e as encerradas depois, cada uma com o seu link, os seus numeros e o seu dinheiro")
     void meListsCampaigns() {
         user(referrerId, RoleType.PROFESSIONAL);
         when(codeRepository.findById(referrerId))
@@ -158,10 +168,21 @@ class ReferralServiceTest {
         when(referralRepository.countByReferrerIdAndCampaignId(referrerId, open.getId())).thenReturn(4L);
         when(creditRepository.countClientsByBeneficiaryAndCampaign(eq(referrerId), eq(open.getId()), anyCollection())).thenReturn(1L);
         when(creditRepository.sumPendingReleaseByBeneficiary(referrerId)).thenReturn(new BigDecimal("7.50"));
+        when(creditRepository.sumMoneyByCampaign(referrerId)).thenReturn(List.of(
+                money(open.getId(), "7.50", "2.00", "0"), money(ended.getId(), "0", "1.00", "9.00")));
 
         ReferralMeResponse r = service.me(referrerId);
 
-        assertThat(r.campaigns()).hasSize(1);
+        assertThat(r.campaigns()).hasSize(2);
+        assertThat(r.campaigns().get(0).running()).isTrue();
+        assertThat(r.campaigns().get(0).pendingRelease()).isEqualByComparingTo("7.50");
+        assertThat(r.campaigns().get(0).toReceive()).isEqualByComparingTo("2.00");
+        assertThat(r.campaigns().get(0).received()).isEqualByComparingTo("0");
+        assertThat(r.campaigns().get(1).campaignId()).isEqualTo(ended.getId());
+        assertThat(r.campaigns().get(1).running()).isFalse();
+        assertThat(r.campaigns().get(1).toReceive()).isEqualByComparingTo("1.00");
+        assertThat(r.campaigns().get(1).received()).isEqualByComparingTo("9.00");
+        assertThat(r.campaigns().get(1).pendingRelease()).isEqualByComparingTo("0");
         assertThat(r.campaigns().get(0).campaignId()).isEqualTo(open.getId());
         assertThat(r.campaigns().get(0).link()).isEqualTo("https://vupth.pages.dev/i/K7M2QX?c=" + open.getId());
         assertThat(r.campaigns().get(0).referredClients()).isEqualTo(4);

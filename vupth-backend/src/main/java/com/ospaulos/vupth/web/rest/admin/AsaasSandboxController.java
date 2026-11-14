@@ -69,6 +69,7 @@ public class AsaasSandboxController {
     public ResponseEntity<Report> report(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(reports.report(from, to));
     }
 }

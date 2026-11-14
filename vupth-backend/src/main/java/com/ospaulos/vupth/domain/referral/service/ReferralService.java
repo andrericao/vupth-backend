@@ -28,6 +28,10 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Map;
+import java.util.Comparator;
+import java.util.stream.Collectors;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -70,17 +74,30 @@ public class ReferralService {
 
     /**
      * O link de quem indica; o codigo nasce no primeiro pedido e vale para todo papel (cliente, profissional e dono, DEC-113). Traz
-     * tambem as campanhas de link em que a pessoa entrou, cada uma com o seu link ({@code ?c=}), para escolher qual compartilhar.
+     * tambem as campanhas de link em que a pessoa entrou, cada uma com o seu link ({@code ?c=}), para escolher qual compartilhar,
+     * e o dinheiro de cada uma (a receber, a liberar e recebido); as encerradas ficam na lista com {@code running=false}.
      */
     public ReferralMeResponse me(UUID userId) {
         BaseUser user = userRepository.findById(userId).orElseThrow(ReferralException::notForYou);
         ReferralCode code = codeRepository.findById(userId).orElseGet(() -> create(userId));
         String link = linkBase + code.getCode();
-        List<ReferralMeResponse.CampaignLink> campaigns = participations(user).stream()
-                .map(c -> new ReferralMeResponse.CampaignLink(c.getId(), c.getName(), link + "?c=" + c.getId(), c.getEndsAt(),
-                        referralRepository.countByReferrerIdAndCampaignId(userId, c.getId()),
-                        creditRepository.countClientsByBeneficiaryAndCampaign(userId, c.getId(),
-                                List.of(ReferralShare.REFERRER, ReferralShare.OWNER))))
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Map<UUID, ReferralCreditRepository.CampaignMoney> money = creditRepository.sumMoneyByCampaign(userId).stream()
+                .collect(Collectors.toMap(ReferralCreditRepository.CampaignMoney::getCampaignId, m -> m, (a, b) -> a));
+        // No ar primeiro; as encerradas em que a pessoa entrou continuam, para ela ver o que cada uma rendeu.
+        List<ReferralMeResponse.CampaignLink> campaigns = joinedCampaigns(user).stream()
+                .sorted(Comparator.comparing((Campaign c) -> !c.isRunning(now)))
+                .map(c -> {
+                    ReferralCreditRepository.CampaignMoney m = money.get(c.getId());
+                    return new ReferralMeResponse.CampaignLink(c.getId(), c.getName(), link + "?c=" + c.getId(), c.getEndsAt(),
+                            referralRepository.countByReferrerIdAndCampaignId(userId, c.getId()),
+                            creditRepository.countClientsByBeneficiaryAndCampaign(userId, c.getId(),
+                                    List.of(ReferralShare.REFERRER, ReferralShare.OWNER)),
+                            c.isRunning(now),
+                            m == null ? BigDecimal.ZERO : m.getToReceive(),
+                            m == null ? BigDecimal.ZERO : m.getPendingRelease(),
+                            m == null ? BigDecimal.ZERO : m.getReceived());
+                })
                 .toList();
         return new ReferralMeResponse(code.getCode(), link, referralRepository.countByReferrerId(userId),
                 creditRepository.countClientsByBeneficiaryAndShareIn(userId, List.of(ReferralShare.REFERRER, ReferralShare.OWNER)),
@@ -166,10 +183,17 @@ public class ReferralService {
     /** As campanhas de link no ar em que a pessoa entrou e que cobrem o papel dela; a adesao mais antiga primeiro. */
     private List<Campaign> participations(BaseUser user) {
         OffsetDateTime now = OffsetDateTime.now(clock);
+        return joinedCampaigns(user).stream().filter(c -> c.isRunning(now)).toList();
+    }
+
+    /** As campanhas de link em que a pessoa entrou, do seu papel; no ar ou ja comecadas e encerradas. */
+    private List<Campaign> joinedCampaigns(BaseUser user) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
         return redemptionRepository.findReferralParticipations(user.getId()).stream()
                 .map(CampaignRedemption::getCampaign)
-                .filter(c -> c.isRunning(now))
+                .filter(c -> !now.isBefore(c.getStartsAt()))
                 .filter(c -> c.getAudience() == null || user.hasRole(c.getAudience().role()))
+                .distinct()
                 .toList();
     }
 

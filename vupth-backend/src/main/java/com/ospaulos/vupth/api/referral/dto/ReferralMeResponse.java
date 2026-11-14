@@ -21,13 +21,21 @@ public record ReferralMeResponse(
         @JsonProperty("pending_release") BigDecimal pendingRelease,
         @JsonProperty("campaigns") List<CampaignLink> campaigns
 ) {
-    /** O link de uma campanha em que a pessoa entrou, com o que ela ja rendeu. */
+    /**
+     * O link de uma campanha em que a pessoa entrou, com o que ela ja rendeu (dinheiro-por-campanha): {@code to_receive} liberado e
+     * ainda nao pago, {@code pending_release} esperando o Andre liberar, {@code received} ja pago. As encerradas continuam na lista
+     * com {@code running=false} (o link delas nao rende mais).
+     */
     public record CampaignLink(
             @JsonProperty("campaign_id") UUID campaignId,
             @JsonProperty("name") String name,
             @JsonProperty("link") String link,
             @JsonProperty("ends_at") java.time.OffsetDateTime endsAt,
             @JsonProperty("referred_clients") long referredClients,
-            @JsonProperty("credited_clients") long creditedClients) {
+            @JsonProperty("credited_clients") long creditedClients,
+            @JsonProperty("running") boolean running,
+            @JsonProperty("to_receive") BigDecimal toReceive,
+            @JsonProperty("pending_release") BigDecimal pendingRelease,
+            @JsonProperty("received") BigDecimal received) {
     }
 }

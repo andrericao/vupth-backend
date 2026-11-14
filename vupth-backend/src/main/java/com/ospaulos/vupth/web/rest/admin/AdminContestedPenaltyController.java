@@ -35,7 +35,7 @@ public class AdminContestedPenaltyController {
     @GetMapping("/admin/multas-contestadas")
     public ResponseEntity<AdminPage<AdminContestedPenaltyRow>> list(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(listService.list(page, size));
     }
 

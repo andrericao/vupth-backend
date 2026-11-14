@@ -31,6 +31,7 @@ public class AdminMetricsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
             @RequestParam(defaultValue = "same_weekday_last_week") String compare) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(service.overview(from, to, compare));
     }
 
@@ -40,6 +41,7 @@ public class AdminMetricsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
             @RequestParam(defaultValue = "cuts") String metric,
             @RequestParam(defaultValue = "day") String granularity) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(service.series(from, to, metric, granularity));
     }
 
@@ -47,6 +49,7 @@ public class AdminMetricsController {
     public ResponseEntity<Finance> finance(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(service.finance(from, to));
     }
 

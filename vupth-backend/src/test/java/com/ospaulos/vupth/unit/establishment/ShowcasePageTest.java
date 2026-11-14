@@ -22,6 +22,14 @@ class ShowcasePageTest {
     }
 
     @Test
+    @DisplayName("historico (teto-de-busca-12-meses): o tamanho padrao e 25; sem page nem size segue null")
+    void historyDefault() {
+        assertThat(ShowcasePage.from(1, null, ShowcasePage.HISTORY_SIZE)).isEqualTo(new ShowcasePage(1, 25));
+        assertThat(ShowcasePage.from(null, 7, ShowcasePage.HISTORY_SIZE)).isEqualTo(new ShowcasePage(0, 7));
+        assertThat(ShowcasePage.from(null, null, ShowcasePage.HISTORY_SIZE)).isNull();
+    }
+
+    @Test
     @DisplayName("so um dos dois: o outro assume o default (pagina 0, 20 itens)")
     void defaults() {
         assertThat(ShowcasePage.from(2, null)).isEqualTo(new ShowcasePage(2, 20));

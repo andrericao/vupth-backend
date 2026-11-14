@@ -40,6 +40,25 @@ public interface ReferralCreditRepository extends JpaRepository<ReferralCredit, 
     long countClientsByBeneficiaryAndCampaign(@Param("userId") UUID userId, @Param("campaignId") UUID campaignId,
                                               @Param("shares") Collection<ReferralShare> shares);
 
+    /** Dinheiro da pessoa por campanha (dinheiro-por-campanha): a liberar, a receber e ja recebido; sem os premios de teste. */
+    interface CampaignMoney {
+        UUID getCampaignId();
+        BigDecimal getPendingRelease();
+        BigDecimal getToReceive();
+        BigDecimal getReceived();
+    }
+
+    @Query("""
+        SELECT c.campaignId AS campaignId,
+               COALESCE(SUM(CASE WHEN c.releasedAt IS NULL THEN c.amount ELSE 0 END), 0) AS pendingRelease,
+               COALESCE(SUM(CASE WHEN c.releasedAt IS NOT NULL AND c.paidAt IS NULL THEN c.amount ELSE 0 END), 0) AS toReceive,
+               COALESCE(SUM(CASE WHEN c.releasedAt IS NOT NULL AND c.paidAt IS NOT NULL THEN c.amount ELSE 0 END), 0) AS received
+        FROM ReferralCredit c
+        WHERE c.beneficiaryId = :userId AND c.test = false
+        GROUP BY c.campaignId
+        """)
+    List<CampaignMoney> sumMoneyByCampaign(@Param("userId") UUID userId);
+
     /** O que a pessoa tem a receber: premios ja liberados pelo Andre e ainda nao pagos. */
     @Query("""
         SELECT COALESCE(SUM(c.amount), 0) FROM ReferralCredit c

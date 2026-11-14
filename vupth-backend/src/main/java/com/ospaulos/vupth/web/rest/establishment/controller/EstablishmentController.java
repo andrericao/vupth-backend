@@ -457,6 +457,7 @@ public class EstablishmentController {
         log.info("[Establishment] getReports — id={} owner={} dateFrom={} dateTo={}",
                 id, user.getUserId(), dateFrom, dateTo);
 
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(dateFrom, dateTo);
         EstablishmentReportResponse response =
                 reportService.getEstablishmentReport(user.getUserId(), id, dateFrom, dateTo);
         return ResponseEntity.ok(response);

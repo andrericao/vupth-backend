@@ -25,7 +25,7 @@ public class AdminSupportMessageController {
     @GetMapping("/messages")
     public ResponseEntity<AdminPage<AdminSupportMessageRow>> messages(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(supportContactService.messages(page, size));
     }
 }

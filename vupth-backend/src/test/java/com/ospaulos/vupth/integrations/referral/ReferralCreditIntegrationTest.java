@@ -139,7 +139,13 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$.referred_clients").value(1))
                 .andExpect(jsonPath("$.credited_clients").value(1))
                 .andExpect(jsonPath("$.pending_release").value(5.0))
-                .andExpect(jsonPath("$.to_receive").value(0));
+                .andExpect(jsonPath("$.to_receive").value(0))
+                // dinheiro-por-campanha: o mesmo premio aparece na campanha que o gerou
+                .andExpect(jsonPath("$.campaigns[0].campaign_id").value(campaignId))
+                .andExpect(jsonPath("$.campaigns[0].running").value(true))
+                .andExpect(jsonPath("$.campaigns[0].pending_release").value(5.0))
+                .andExpect(jsonPath("$.campaigns[0].to_receive").value(0))
+                .andExpect(jsonPath("$.campaigns[0].received").value(0));
 
         cut(pro.id(), establishmentId, client.id(), client.token(), pro.token(), items);
         mvc.perform(get("/referrals/me").header("Authorization", pro.token()))

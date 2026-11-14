@@ -50,7 +50,8 @@ public class AttendanceController {
     /**
      * GET /attendances — sem {@code page}/{@code size}, a lista inteira de sempre; com um dos dois
      * (historico-rapido, 04/10), o envelope {items, page, size, totalItems, totalPages, hasNext},
-     * cortado no banco. size de 1 a 100 (padrao 20); fora disso, 422.
+     * cortado no banco. size de 1 a 100 (padrao 25, teto-de-busca-12-meses); fora disso, 422.
+     * Periodo pedido acima de 12 meses: 422 PERIOD_TOO_LONG.
      */
     @GetMapping
     public ResponseEntity<?> listAttendances(
@@ -64,7 +65,9 @@ public class AttendanceController {
             @RequestParam(required = false) Integer size,
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
-        var pagination = com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.from(page, size);
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(dateFrom, dateTo);
+        var pagination = com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.from(page, size,
+                com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.HISTORY_SIZE);
 
         // Partner BUG8 (sintoma b): o cliente lista os PROPRIOS atendimentos por aqui (?clientId=), com a resposta do
         // CLIENTE (DEC-94: um DTO por perfil). clientId so pode ser o do proprio JWT — nao se lista fila de outro.
@@ -93,15 +96,30 @@ public class AttendanceController {
         return ResponseEntity.ok(response);
     }
 
+    /**
+     * GET /attendances/client/me — o historico do proprio cliente. Sem {@code page}/{@code size}, a lista inteira de
+     * sempre; com um dos dois (teto-de-busca-12-meses), o envelope paginado, size de 1 a 100 (padrao 25).
+     * Periodo pedido acima de 12 meses: 422 PERIOD_TOO_LONG.
+     */
     @GetMapping("/client/me")
-    public ResponseEntity<List<ClientAttendanceResponse>> listClientAttendances(
+    public ResponseEntity<?> listClientAttendances(
             @RequestParam(required = false) AttendanceStatus status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
         log.info("ATTENDANCE CONTROLLER LIST CLIENT — clientId={} status={} dateFrom={} dateTo={}",
                 principal.getUserId(), status, dateFrom, dateTo);
+
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(dateFrom, dateTo);
+        var pagination = com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.from(page, size,
+                com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.HISTORY_SIZE);
+        if (pagination != null) {
+            return ResponseEntity.ok(attendanceService.listClientAttendancesPage(
+                    principal.getUserId(), status, dateFrom, dateTo, pagination));
+        }
 
         List<ClientAttendanceResponse> response = attendanceService.listClientAttendances(
                 principal.getUserId(), status, dateFrom, dateTo);

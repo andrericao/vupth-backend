@@ -97,6 +97,17 @@ class AdminReadIntegrationTest {
         mvc.perform(get("/admin/audit").param("from", "2000-01-01T00:00:00Z").param("to", "2001-01-01T00:00:00Z")
                         .header("Authorization", owner.token()))
                 .andExpect(jsonPath("$.total").value(0));
+        // teto-de-busca-12-meses (BAK-10): acima de 12 meses o Painel recebe 422; a pagina padrao e 25
+        mvc.perform(get("/admin/audit").param("from", "2000-01-01T00:00:00Z").param("to", "2001-06-01T00:00:00Z")
+                        .header("Authorization", owner.token()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+        mvc.perform(get("/admin/audit").param("from", "2020-01-01T00:00:00Z").header("Authorization", owner.token()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+        mvc.perform(get("/admin/audit").header("Authorization", owner.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(25));
 
         var limited = admin();
         AdminPermissionGrant grant = new AdminPermissionGrant();

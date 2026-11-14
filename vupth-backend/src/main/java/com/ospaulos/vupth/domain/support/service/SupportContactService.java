@@ -6,7 +6,6 @@ import com.ospaulos.vupth.domain.support.model.SupportMessage;
 import com.ospaulos.vupth.domain.support.repository.SupportMessageRepository;
 import com.ospaulos.vupth.infrastructure.logging.LogMask;
 import com.ospaulos.vupth.api.support.dto.request.SupportContactRequest;
-import com.ospaulos.vupth.infrastructure.mail.EmailDeliveryException;
 import com.ospaulos.vupth.infrastructure.mail.EmailSender;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,8 +21,8 @@ import java.util.UUID;
 /**
  * Encaminha a mensagem do formulario do suporte ao e-mail do Andre (formulario-do-suporte, DEC-59), pelo
  * mesmo {@link EmailSender} do resto do app (Brevo na producao). O endereco vem de
- * {@code SUPPORT_INBOX_EMAIL} e nunca aparece no site. Sem endereco configurado, ou com o envio falhando,
- * o pedido falha (500) em vez de sumir calado. Depois, o painel vira a caixa de entrada.
+ * {@code SUPPORT_INBOX_EMAIL} e nunca aparece no site. A mensagem e guardada antes, para a caixa do painel:
+ * sem endereco configurado, ou com o envio falhando, ela fica na caixa e o erro vai para o log.
  */
 @Slf4j
 @Service
@@ -47,10 +46,16 @@ public class SupportContactService {
         this.inbox = inbox == null ? "" : inbox.trim();
     }
 
+    /**
+     * Guarda primeiro, envia depois: a caixa do painel nao depende do e-mail. Envio que falha (ou
+     * {@code SUPPORT_INBOX_EMAIL} vazia) vira erro no log e a mensagem continua na caixa; quem escreveu recebe sucesso.
+     */
     public void forward(SupportContactRequest request) {
+        store(request);
         if (inbox.isEmpty()) {
-            log.error("[Suporte] SUPPORT_INBOX_EMAIL vazia — mensagem de {} nao encaminhada", LogMask.email(request.email()));
-            throw new EmailDeliveryException("SUPPORT_INBOX_EMAIL não configurada", null);
+            log.error("[Suporte] SUPPORT_INBOX_EMAIL vazia — mensagem de {} guardada na caixa do painel, sem e-mail",
+                    LogMask.email(request.email()));
+            return;
         }
         String perfil = PROFILE_LABEL.getOrDefault(request.perfil(), request.perfil());
         String categoria = CATEGORY_LABEL.getOrDefault(request.categoria(), request.categoria());
@@ -62,13 +67,18 @@ public class SupportContactService {
                 + "Categoria: " + categoria + "\n"
                 + "Assunto: " + oneLine(request.assunto()) + "\n\n"
                 + request.mensagem();
-        emailSender.send(inbox, subject, body);
-        store(request);
+        try {
+            emailSender.send(inbox, subject, body);
+        } catch (RuntimeException e) {
+            log.error("[Suporte] e-mail nao enviado — mensagem de {} guardada na caixa do painel: {}",
+                    LogMask.email(request.email()), e.getMessage());
+            return;
+        }
         log.info("[Suporte] mensagem encaminhada — perfil={} categoria={} assunto='{}'",
                 request.perfil(), request.categoria(), oneLine(request.assunto()));
     }
 
-    /** Guarda a mensagem para a caixa do painel (admin-caixa-de-suporte); so depois de o e-mail sair. */
+    /** Guarda a mensagem para a caixa do painel (admin-caixa-de-suporte); antes do e-mail. */
     private void store(SupportContactRequest request) {
         SupportMessage message = new SupportMessage();
         message.setId(UUID.randomUUID());
