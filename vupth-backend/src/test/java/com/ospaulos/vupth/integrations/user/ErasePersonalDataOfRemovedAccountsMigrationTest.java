@@ -51,7 +51,7 @@ class ErasePersonalDataOfRemovedAccountsMigrationTest {
     }
 
     private static final String DIRTY = "UPDATE base_user SET cpf = 'cifrado', pix_key_type = 'EMAIL', pix_key = 'cifrada', "
-            + "pix_holder_name = 'cifrado', nickname = 'Ana', gender = 'F', profile_image_url = 'https://x/ana.png' WHERE id = ?";
+            + "pix_holder_name = 'cifrado', nickname = 'Ana', gender = 'FEMALE', profile_image_url = 'https://x/ana.png' WHERE id = ?";
 
     @Test
     @DisplayName("conta removida perde CPF, Pix e dados pessoais; a conta viva fica igual; repetir nao quebra")
@@ -77,8 +77,8 @@ class ErasePersonalDataOfRemovedAccountsMigrationTest {
 
             assertThat(jdbc.update(sql)).as("idempotente: na segunda vez a conta removida ja esta limpa").isZero();
         } finally {
-            // nao deixa dado "cifrado" falso no banco compartilhado (as classes seguintes leem sem a chave)
-            jdbc.update("UPDATE base_user SET cpf = NULL, pix_key_type = NULL, pix_key = NULL, pix_holder_name = NULL WHERE id IN (?, ?)",
+            // nao deixa dado "cifrado" falso nem genero no banco compartilhado: as classes seguintes carregam a entidade (CI: Gender.F no tearDown)
+            jdbc.update("UPDATE base_user SET cpf = NULL, pix_key_type = NULL, pix_key = NULL, pix_holder_name = NULL, gender = NULL WHERE id IN (?, ?)",
                     removed, alive);
         }
     }
