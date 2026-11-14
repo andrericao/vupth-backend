@@ -106,6 +106,18 @@ class ReferralCreditIntegrationTest {
                 .andExpect(status().isCreated());
         String code = new JSONObject(mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).getString("code");
+        // campanhas-passadas-paginadas: com page/size vem o "past" (so as encerradas contam); fora da faixa, 422
+        mvc.perform(get("/referrals/me").param("page", "0").param("size", "5").header("Authorization", pro.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.past.page").value(0))
+                .andExpect(jsonPath("$.past.size").value(5))
+                .andExpect(jsonPath("$.past.total").value(0))
+                .andExpect(jsonPath("$.past.has_next").value(false))
+                .andExpect(jsonPath("$.campaigns[0].campaign_id").value(campaignId.toString()));
+        mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.past").doesNotExist());
+        mvc.perform(get("/referrals/me").param("size", "101").header("Authorization", pro.token()))
+                .andExpect(status().isUnprocessableEntity());
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         mvc.perform(post("/referrals/claim").header("Authorization", client.token())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + code + "\"}")).andExpect(status().isOk());

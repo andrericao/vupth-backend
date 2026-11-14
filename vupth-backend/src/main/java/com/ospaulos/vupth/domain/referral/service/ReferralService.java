@@ -78,6 +78,15 @@ public class ReferralService {
      * e o dinheiro de cada uma (a receber, a liberar e recebido); as encerradas ficam na lista com {@code running=false}.
      */
     public ReferralMeResponse me(UUID userId) {
+        return me(userId, null);
+    }
+
+    /**
+     * campanhas-passadas-paginadas (14/11): com {@code page} (de {@link com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage}),
+     * as campanhas no ar vem todas e as encerradas uma pagina por vez, as que terminaram por ultimo primeiro; {@code past} diz a pagina.
+     * Nulo = a lista inteira, como antes.
+     */
+    public ReferralMeResponse me(UUID userId, com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage page) {
         BaseUser user = userRepository.findById(userId).orElseThrow(ReferralException::notForYou);
         ReferralCode code = codeRepository.findById(userId).orElseGet(() -> create(userId));
         String link = linkBase + code.getCode();
@@ -85,7 +94,18 @@ public class ReferralService {
         Map<UUID, ReferralCreditRepository.CampaignMoney> money = creditRepository.sumMoneyByCampaign(userId).stream()
                 .collect(Collectors.toMap(ReferralCreditRepository.CampaignMoney::getCampaignId, m -> m, (a, b) -> a));
         // No ar primeiro; as encerradas em que a pessoa entrou continuam, para ela ver o que cada uma rendeu.
-        List<ReferralMeResponse.CampaignLink> campaigns = joinedCampaigns(user).stream()
+        List<Campaign> joined = joinedCampaigns(user);
+        List<Campaign> chosen = joined;
+        ReferralMeResponse.PastPage past = null;
+        if (page != null) {
+            List<Campaign> ended = joined.stream().filter(c -> !c.isRunning(now))
+                    .sorted(Comparator.comparing(Campaign::getEndsAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            int totalPages = page.totalPages(ended.size());
+            past = new ReferralMeResponse.PastPage(page.page(), page.size(), ended.size(), totalPages, page.page() + 1 < totalPages);
+            chosen = java.util.stream.Stream.concat(joined.stream().filter(c -> c.isRunning(now)), page.slice(ended).stream()).toList();
+        }
+        List<ReferralMeResponse.CampaignLink> campaigns = chosen.stream()
                 .sorted(Comparator.comparing((Campaign c) -> !c.isRunning(now)))
                 .map(c -> {
                     ReferralCreditRepository.CampaignMoney m = money.get(c.getId());
@@ -101,7 +121,7 @@ public class ReferralService {
                 .toList();
         return new ReferralMeResponse(code.getCode(), link, referralRepository.countByReferrerId(userId),
                 creditRepository.countClientsByBeneficiaryAndShareIn(userId, List.of(ReferralShare.REFERRER, ReferralShare.OWNER)),
-                creditRepository.sumUnpaidByBeneficiary(userId), creditRepository.sumPendingReleaseByBeneficiary(userId), campaigns);
+                creditRepository.sumUnpaidByBeneficiary(userId), creditRepository.sumPendingReleaseByBeneficiary(userId), campaigns, past);
     }
 
     public ReferralClaimResponse claim(UUID clientId, String rawCode) {
