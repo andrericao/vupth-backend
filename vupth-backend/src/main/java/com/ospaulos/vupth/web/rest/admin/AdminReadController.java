@@ -34,7 +34,7 @@ public class AdminReadController {
     @GetMapping("/pagamentos-contestados")
     public ResponseEntity<AdminPage<com.ospaulos.vupth.api.admin.dto.AdminContestedPaymentRow>> contestedPayments(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(contestedPaymentService.list(page, size));
     }
 
@@ -42,7 +42,7 @@ public class AdminReadController {
     public ResponseEntity<AdminPage<AdminUserRow>> users(
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(service.users(q, page, size));
     }
 
@@ -50,7 +50,7 @@ public class AdminReadController {
     public ResponseEntity<AdminPage<AdminEstablishmentRow>> establishments(
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(service.establishments(q, page, size));
     }
 
@@ -61,7 +61,7 @@ public class AdminReadController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Boolean test,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(fineService.list(type, q, test, page, size));
     }
 
@@ -70,7 +70,8 @@ public class AdminReadController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "25") int size) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(service.audit(from, to, page, size));
     }
 }

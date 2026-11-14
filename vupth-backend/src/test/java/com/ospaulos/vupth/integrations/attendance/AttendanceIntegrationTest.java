@@ -1326,6 +1326,71 @@ class AttendanceIntegrationTest {
         }
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // SCENARIO J — teto-de-busca-12-meses (BAK-10): periodo maximo e pagina de 25
+    // ─────────────────────────────────────────────────────────────
+
+    @Test
+    @Order(97)
+    @DisplayName("GET /attendances/client/me?page=0 — 200 envelope paginado, 25 por padrao")
+    void listClientAttendances_paged() throws Exception {
+        mvc.perform(get("/attendances/client/me").param("page", "0")
+                        .header("Authorization", clientToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.items[0].clientId").value(clientId))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(25));
+
+        mvc.perform(get("/attendances/client/me").param("size", "1")
+                        .header("Authorization", clientToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.size").value(1));
+
+        mvc.perform(get("/attendances").param("page", "0").param("establishmentId", establishmentId)
+                        .header("Authorization", ownerProfToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(25));
+    }
+
+    @Test
+    @Order(98)
+    @DisplayName("periodo acima de 12 meses — 422 PERIOD_TOO_LONG no historico e nos relatorios; 12 meses passam")
+    void periodTooLong_422() throws Exception {
+        String today = java.time.LocalDate.now().toString();
+        String tooOld = java.time.LocalDate.now().minusMonths(13).toString();
+        String limit = java.time.LocalDate.now().minusMonths(11).toString();
+
+        mvc.perform(get("/attendances/client/me").param("dateFrom", tooOld).param("dateTo", today)
+                        .header("Authorization", clientToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+        mvc.perform(get("/attendances").param("establishmentId", establishmentId).param("dateFrom", tooOld)
+                        .header("Authorization", ownerProfToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+        mvc.perform(get("/establishment/" + establishmentId + "/reports").param("dateFrom", tooOld).param("dateTo", today)
+                        .header("Authorization", ownerProfToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+        mvc.perform(get("/owner/me/reports").param("dateFrom", tooOld).param("dateTo", today)
+                        .header("Authorization", ownerProfToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+        mvc.perform(get("/professional/me/reports").param("dateFrom", tooOld).param("dateTo", today)
+                        .header("Authorization", ownerProfToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+
+        mvc.perform(get("/attendances/client/me").param("dateFrom", limit).param("dateTo", today)
+                        .header("Authorization", clientToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/establishment/" + establishmentId + "/reports").param("dateFrom", limit).param("dateTo", today)
+                        .header("Authorization", ownerProfToken))
+                .andExpect(status().isOk());
+    }
+
     @AfterAll
     void tearDown() {
         log.info("[Attendance] tearDown — limpando dados");

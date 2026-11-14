@@ -191,6 +191,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "ESTABLISHMENT_INVALID_FILTER");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.shared.PeriodTooLongException.class)
+    public ResponseEntity<ErrorResponse> handlePeriodTooLong(
+            com.ospaulos.vupth.domain.shared.PeriodTooLongException ex, HttpServletRequest req) {
+        log.warn("[422] PeriodTooLong | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "PERIOD_TOO_LONG");
+    }
+
     @ExceptionHandler(InvalidUfException.class)
     public ResponseEntity<ErrorResponse> handleInvalidUf(
             InvalidUfException ex, HttpServletRequest req) {

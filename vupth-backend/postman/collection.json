@@ -13659,6 +13659,109 @@
      }
     },
     {
+     "name": "[ERRO] list client attendances com periodo acima de 12 meses → 422 PERIOD_TOO_LONG (teto-de-busca-12-meses)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"code PERIOD_TOO_LONG\", () => pm.expect(pm.response.json().code).to.eql(\"PERIOD_TOO_LONG\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/client/me?dateFrom=2024-01-01&dateTo=2025-06-30",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "client",
+        "me"
+       ],
+       "query": [
+        {
+         "key": "dateFrom",
+         "value": "2024-01-01"
+        },
+        {
+         "key": "dateTo",
+         "value": "2025-06-30"
+        }
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "list client attendances paginado → 200 envelope, 25 por padrao (teto-de-busca-12-meses)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"envelope com pagina de 25\", () => { pm.expect(b.items).to.be.an('array'); pm.expect(b.page).to.eql(0); pm.expect(b.size).to.eql(25); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/client/me?page=0",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "client",
+        "me"
+       ],
+       "query": [
+        {
+         "key": "page",
+         "value": "0"
+        }
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
      "name": "[ERRO] list client attendances sem token (401)",
      "event": [
       {

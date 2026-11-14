@@ -50,6 +50,7 @@ public class AdminCampaignController {
             @RequestParam(name = "campaign_id", required = false) UUID campaignId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(balanceService.balance(campaignId, from, to));
     }
 

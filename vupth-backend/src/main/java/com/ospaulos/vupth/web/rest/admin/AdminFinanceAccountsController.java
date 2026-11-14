@@ -40,6 +40,7 @@ public class AdminFinanceAccountsController {
             @RequestParam(required = false, defaultValue = "all") String account,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(service.totals(account, from, to));
     }
 }

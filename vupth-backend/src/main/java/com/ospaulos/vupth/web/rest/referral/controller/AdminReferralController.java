@@ -78,6 +78,7 @@ public class AdminReferralController {
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime to,
             @RequestParam(required = false) com.ospaulos.vupth.domain.referral.service.AdminReferralCreditListService.Status status,
             @RequestParam(name = "include_test", defaultValue = "false") boolean includeTest) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(creditListService.list(campaignId, personId, from, to, status, includeTest));
     }
 
@@ -87,6 +88,7 @@ public class AdminReferralController {
             @RequestParam(name = "campaign_id", required = false) UUID campaignId,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime from,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(paymentService.summary(campaignId, from, to));
     }
 
@@ -97,6 +99,7 @@ public class AdminReferralController {
             @RequestParam(name = "campaign_id", required = false) UUID campaignId,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime from,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(paymentService.history(professionalId, campaignId, from, to));
     }
 

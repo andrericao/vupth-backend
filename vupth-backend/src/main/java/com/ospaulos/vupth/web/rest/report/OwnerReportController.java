@@ -35,6 +35,7 @@ public class OwnerReportController {
             @RequestParam(defaultValue = "day") String groupBy,
             @RequestParam(name = "establishmentId", required = false) List<UUID> establishmentIds,
             @AuthenticationPrincipal UserDetailsImpl user) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(dateFrom, dateTo);
         return ResponseEntity.ok(reportService.getOwnerReport(user.getUserId(), dateFrom, dateTo, groupBy, establishmentIds));
     }
 }

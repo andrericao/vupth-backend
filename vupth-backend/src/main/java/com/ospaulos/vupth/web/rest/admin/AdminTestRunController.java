@@ -59,7 +59,7 @@ public class AdminTestRunController {
     @GetMapping("/test-runs")
     public ResponseEntity<AdminPage<Row>> list(@RequestParam(required = false) String q,
                                                @RequestParam(defaultValue = "0") int page,
-                                               @RequestParam(defaultValue = "20") int size) {
+                                               @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(service.list(q, page, size));
     }
 

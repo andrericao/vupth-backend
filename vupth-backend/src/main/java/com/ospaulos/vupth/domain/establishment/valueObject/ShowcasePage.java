@@ -15,6 +15,8 @@ import java.util.List;
 public record ShowcasePage(int page, int size) {
 
     public static final int DEFAULT_SIZE = 20;
+    /** Pagina padrao do historico de atendimentos (teto-de-busca-12-meses, BAK-10). */
+    public static final int HISTORY_SIZE = 25;
     public static final int MAX_SIZE = 100;
 
     /**
@@ -22,11 +24,16 @@ public record ShowcasePage(int page, int size) {
      * @throws InvalidShowcaseFilterException {@code page < 0} ou {@code size} fora de 1..100 (422)
      */
     public static ShowcasePage from(Integer page, Integer size) {
+        return from(page, size, DEFAULT_SIZE);
+    }
+
+    /** O mesmo, com o tamanho padrao de quem chama (historico: {@link #HISTORY_SIZE}, teto-de-busca-12-meses). */
+    public static ShowcasePage from(Integer page, Integer size, int defaultSize) {
         if (page == null && size == null) {
             return null;
         }
         int p = page != null ? page : 0;
-        int s = size != null ? size : DEFAULT_SIZE;
+        int s = size != null ? size : defaultSize;
         if (p < 0) {
             throw new InvalidShowcaseFilterException("page must be >= 0, got " + p);
         }
