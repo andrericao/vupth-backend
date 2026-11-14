@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -71,32 +71,43 @@ class SupportContactServiceTest {
     }
 
     @Test
-    @DisplayName("sem SUPPORT_INBOX_EMAIL: falha em vez de sumir com a mensagem")
+    @DisplayName("sem SUPPORT_INBOX_EMAIL: a mensagem fica na caixa do painel e nenhum e-mail sai")
     void noInbox() {
-        assertThatThrownBy(() -> new SupportContactService(emailSender, repository, "").forward(request("Fila")))
-                .isInstanceOf(EmailDeliveryException.class);
-        assertThatThrownBy(() -> new SupportContactService(emailSender, repository, null).forward(request("Fila")))
-                .isInstanceOf(EmailDeliveryException.class);
+        new SupportContactService(emailSender, repository, "").forward(request("Fila"));
+        new SupportContactService(emailSender, repository, null).forward(request("Fila"));
+
+        verify(repository, times(2)).save(any(SupportMessage.class));
         verifyNoInteractions(emailSender);
     }
 
     @Test
-    @DisplayName("admin-caixa-de-suporte: guarda a mensagem depois do e-mail e nao guarda quando o envio falha")
-    void storesAfterSending() {
+    @DisplayName("admin-caixa-de-suporte: guarda a mensagem antes de enviar o e-mail")
+    void storesBeforeSending() {
         new SupportContactService(emailSender, repository, "suporte@vupth.test").forward(request("Fila\r\nBcc: x@y.z"));
 
         ArgumentCaptor<SupportMessage> saved = ArgumentCaptor.forClass(SupportMessage.class);
-        verify(repository).save(saved.capture());
+        org.mockito.InOrder order = inOrder(repository, emailSender);
+        order.verify(repository).save(saved.capture());
+        order.verify(emailSender).send(any(), any(), any());
         assertThat(saved.getValue().getEmail()).isEqualTo("ana@exemplo.com");
         assertThat(saved.getValue().getCategory()).isEqualTo("RECLAMACAO");
         assertThat(saved.getValue().getSubject()).doesNotContain("\n");
         assertThat(saved.getValue().getId()).isNotNull();
         assertThat(saved.getValue().getCreatedAt()).isNotNull();
+    }
 
+    @Test
+    @DisplayName("e-mail falha: a mensagem fica na caixa do painel e o pedido nao falha")
+    void emailFailsMessageStays() {
         doThrow(new EmailDeliveryException("falhou", null)).when(emailSender).send(any(), any(), any());
-        assertThatThrownBy(() -> new SupportContactService(emailSender, repository, "suporte@vupth.test")
-                .forward(request("Outra"))).isInstanceOf(EmailDeliveryException.class);
-        verifyNoMoreInteractions(repository);
+
+        assertThatCode(() -> new SupportContactService(emailSender, repository, "suporte@vupth.test")
+                .forward(request("Outra"))).doesNotThrowAnyException();
+
+        ArgumentCaptor<SupportMessage> saved = ArgumentCaptor.forClass(SupportMessage.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue().getSubject()).isEqualTo("Outra");
+        verify(emailSender).send(eq("suporte@vupth.test"), anyString(), anyString());
     }
 
     @Test
