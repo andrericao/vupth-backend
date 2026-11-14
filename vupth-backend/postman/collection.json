@@ -28065,6 +28065,41 @@
      "response": []
     },
     {
+     "name": "[OK] POST /support/contact com a categoria PRIVACIDADE → 204 (prazos-lgpd-suporte)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// prazos-lgpd-suporte (14/11): PRIVACIDADE (pedido do titular, LGPD art. 18) passa na validacao; antes dava 422.",
+         "// Vai com o campo-isca para nao gastar e-mail nem cota: o 204 so vem se a validacao aceitou a categoria.",
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));",
+         "pm.test(\"corpo vazio (nunca devolve o destino)\", () => pm.expect(pm.response.text()).to.eql(\"\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"nome\": \"Newman\", \"email\": \"newman@vupth.test\", \"perfil\": \"cliente\", \"categoria\": \"PRIVACIDADE\", \"assunto\": \"Teste\", \"mensagem\": \"Oi\", \"website\": \"http://spam.example\"}"
+      },
+      "url": "{{base_url}}/support/contact",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] POST /support/articles/{slug}/vote com slug fora do formato → 422 (voto-do-artigo)",
      "event": [
       {

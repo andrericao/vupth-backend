@@ -3,13 +3,17 @@ package com.ospaulos.vupth.unit.support;
 import com.ospaulos.vupth.domain.support.exception.InvalidArticleSlugException;
 import com.ospaulos.vupth.domain.support.model.ArticleVote;
 import com.ospaulos.vupth.domain.support.model.ArticleVoteType;
+import com.ospaulos.vupth.api.support.dto.response.ArticleVoteSummaryResponse;
+import com.ospaulos.vupth.domain.support.model.ArticleVoteTotal;
 import com.ospaulos.vupth.domain.support.repository.ArticleVoteRepository;
+import com.ospaulos.vupth.domain.support.repository.ArticleVoteTotalRepository;
 import com.ospaulos.vupth.domain.support.service.ArticleVoteService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,7 +30,8 @@ import static org.mockito.Mockito.when;
 class ArticleVoteServiceTest {
 
     private final ArticleVoteRepository repository = mock(ArticleVoteRepository.class);
-    private final ArticleVoteService service = new ArticleVoteService(repository, "sal");
+    private final ArticleVoteTotalRepository totals = mock(ArticleVoteTotalRepository.class);
+    private final ArticleVoteService service = new ArticleVoteService(repository, totals, "sal");
 
     @Test
     @DisplayName("primeiro voto do dia: grava com o hash do IP, nunca o IP")
@@ -75,5 +80,35 @@ class ArticleVoteServiceTest {
     void summary() {
         when(repository.summary()).thenReturn(List.of());
         assertThat(service.summary()).isEmpty();
+    }
+
+    private static ArticleVoteTotal total(String slug, long up, long down, OffsetDateTime last) {
+        ArticleVoteTotal t = new ArticleVoteTotal();
+        t.setSlug(slug);
+        t.setUpCount(up);
+        t.setDownCount(down);
+        t.setLastVoteAt(last);
+        return t;
+    }
+
+    @Test
+    @DisplayName("prazos-lgpd-suporte: soma o total guardado (votos de 90+ dias) aos recentes; dedao primeiro, depois o slug")
+    void summaryWithStoredTotals() {
+        OffsetDateTime old = OffsetDateTime.parse("2026-01-01T10:00:00Z");
+        OffsetDateTime recent = OffsetDateTime.parse("2026-11-01T10:00:00Z");
+        when(repository.summary()).thenReturn(List.of(
+                new ArticleVoteSummaryResponse("multas", 1, 1, recent),
+                new ArticleVoteSummaryResponse("pix", 0, 0, null)));
+        when(totals.findAll()).thenReturn(List.of(
+                total("multas", 2, 3, old),
+                total("antigo", 5, 0, old),
+                total("pix", 0, 4, null)));
+
+        List<ArticleVoteSummaryResponse> list = service.summary();
+
+        assertThat(list).extracting(ArticleVoteSummaryResponse::slug).containsExactly("multas", "pix", "antigo");
+        assertThat(list.get(0)).isEqualTo(new ArticleVoteSummaryResponse("multas", 3, 4, recent));
+        assertThat(list.get(1)).isEqualTo(new ArticleVoteSummaryResponse("pix", 0, 4, null));
+        assertThat(list.get(2)).isEqualTo(new ArticleVoteSummaryResponse("antigo", 5, 0, old));
     }
 }

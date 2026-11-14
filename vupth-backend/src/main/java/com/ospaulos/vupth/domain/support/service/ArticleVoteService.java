@@ -4,7 +4,9 @@ import com.ospaulos.vupth.api.support.dto.response.ArticleVoteSummaryResponse;
 import com.ospaulos.vupth.domain.support.exception.InvalidArticleSlugException;
 import com.ospaulos.vupth.domain.support.model.ArticleVote;
 import com.ospaulos.vupth.domain.support.model.ArticleVoteType;
+import com.ospaulos.vupth.domain.support.model.ArticleVoteTotal;
 import com.ospaulos.vupth.domain.support.repository.ArticleVoteRepository;
+import com.ospaulos.vupth.domain.support.repository.ArticleVoteTotalRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +18,10 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -31,17 +36,19 @@ public class ArticleVoteService {
     static final Pattern SLUG = Pattern.compile("[a-z0-9-]{1,80}");
 
     private final ArticleVoteRepository repository;
+    private final ArticleVoteTotalRepository totals;
     private final String salt;
     private final Clock clock;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public ArticleVoteService(ArticleVoteRepository repository,
+    public ArticleVoteService(ArticleVoteRepository repository, ArticleVoteTotalRepository totals,
                               @Value("${vupth.support.vote.ip-salt:vupth-article-vote}") String salt) {
-        this(repository, salt, Clock.systemUTC());
+        this(repository, totals, salt, Clock.systemUTC());
     }
 
-    ArticleVoteService(ArticleVoteRepository repository, String salt, Clock clock) {
+    ArticleVoteService(ArticleVoteRepository repository, ArticleVoteTotalRepository totals, String salt, Clock clock) {
         this.repository = repository;
+        this.totals = totals;
         this.salt = salt;
         this.clock = clock;
     }
@@ -68,7 +75,28 @@ public class ArticleVoteService {
 
     @Transactional(readOnly = true)
     public List<ArticleVoteSummaryResponse> summary() {
-        return repository.summary();
+        // prazos-lgpd-suporte: o voto com mais de 90 dias sai da article_vote e a soma dele fica na article_vote_total
+        Map<String, ArticleVoteSummaryResponse> bySlug = new HashMap<>();
+        for (ArticleVoteSummaryResponse recent : repository.summary()) {
+            bySlug.put(recent.slug(), recent);
+        }
+        for (ArticleVoteTotal old : totals.findAll()) {
+            bySlug.merge(old.getSlug(),
+                    new ArticleVoteSummaryResponse(old.getSlug(), old.getUpCount(), old.getDownCount(), old.getLastVoteAt()),
+                    (a, b) -> new ArticleVoteSummaryResponse(a.slug(), a.up() + b.up(), a.down() + b.down(), latest(a.lastVoteAt(), b.lastVoteAt())));
+        }
+        // os mais votados com dedao primeiro, depois o slug (a mesma ordem de antes)
+        return bySlug.values().stream()
+                .sorted(Comparator.comparingLong(ArticleVoteSummaryResponse::down).reversed()
+                        .thenComparing(ArticleVoteSummaryResponse::slug))
+                .toList();
+    }
+
+    private static OffsetDateTime latest(OffsetDateTime a, OffsetDateTime b) {
+        if (a == null) {
+            return b;
+        }
+        return b == null || a.isAfter(b) ? a : b;
     }
 
     private String hash(String ip) {

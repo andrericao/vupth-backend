@@ -29,9 +29,11 @@ import java.util.UUID;
 public class SupportContactService {
 
     /** Como a categoria e o perfil aparecem no titulo do e-mail (os filtros do Andre casam com estes nomes). */
+    // prazos-lgpd-suporte (14/11): PRIVACIDADE = pedido do titular (LGPD, art. 18)
     private static final Map<String, String> CATEGORY_LABEL = Map.of(
             "DUVIDA", "Dúvida", "SUGESTAO", "Sugestão", "RECLAMACAO", "Reclamação", "PROBLEMA", "Problema",
-            "PAGAMENTO", "Pagamento", "ELOGIO", "Elogio", "FEEDBACK", "Feedback", "OUTRO", "Outro");
+            "PAGAMENTO", "Pagamento", "ELOGIO", "Elogio", "FEEDBACK", "Feedback", "PRIVACIDADE", "Privacidade e meus dados",
+            "OUTRO", "Outro");
     private static final Map<String, String> PROFILE_LABEL = Map.of(
             "cliente", "Cliente", "profissional", "Profissional", "dono", "Dono", "parceiro", "Profissional ou dono");
 

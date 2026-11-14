@@ -1,0 +1,19 @@
+databaseChangeLog:
+  # prazos-lgpd-suporte (Andre, 14/11, LGPD): o voto do artigo (article_vote) e apagado 90 dias depois do voted_on; antes de
+  # apagar, a contagem dele entra aqui, por artigo. Assim o Painel segue com o total de joinha e dedao sem guardar o hash do IP.
+  - changeSet:
+      id: 085-create-article-vote-total
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: article_vote_total
+      changes:
+        - createTable:
+            tableName: article_vote_total
+            columns:
+              - column: {name: slug, type: VARCHAR(80), constraints: {primaryKey: true, primaryKeyName: pk_article_vote_total, nullable: false}}
+              - column: {name: up_count, type: BIGINT, defaultValueNumeric: 0, constraints: {nullable: false}}
+              - column: {name: down_count, type: BIGINT, defaultValueNumeric: 0, constraints: {nullable: false}}
+              - column: {name: last_vote_at, type: TIMESTAMP WITH TIME ZONE}
