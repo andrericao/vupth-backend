@@ -134,6 +134,16 @@ class FitInFeatureKeyIntegrationTest {
         this.requestId = created.getString("id");
         assertThat(created.getString("establishment_name")).isNotBlank();
         assertThat(created.has("professional_name") || created.has("establishment_name")).isTrue();
+        // BAK-14 (encaixe-campos-do-mockup): o card do Partner, "Rafa · Corte (30 min)"
+        assertThat(created.getString("client_name")).isNotBlank();
+        assertThat(created.getString("service_name")).isEqualTo("Corte");
+        assertThat(created.getInt("duration_minutes")).isEqualTo(30);
+        MvcResult support = mvc.perform(get("/attendances/fit-in-requests/{id}/support", requestId).header("Authorization", proToken))
+                .andReturn();
+        assertThat(support.getResponse().getStatus()).isEqualTo(200);
+        JSONObject sup = new JSONObject(support.getResponse().getContentAsString());
+        assertThat(sup.has("finishBefore")).as("o fim sem o encaixe").isTrue();
+        assertThat(sup.has("mostAffected")).as("fila vazia: ninguem atras, mas a chave vem (nula)").isTrue();
 
         MvcResult accepted = mvc.perform(put("/attendances/fit-in-requests/{id}/accept", requestId).header("Authorization", proToken))
                 .andReturn();

@@ -58,11 +58,16 @@ public class FitInRequestController {
                            @JsonProperty("created_at") OffsetDateTime createdAt,
                            @JsonProperty("decided_at") OffsetDateTime decidedAt,
                            @JsonProperty("establishment_name") String establishmentName,
-                           @JsonProperty("professional_name") String professionalName) {
+                           @JsonProperty("professional_name") String professionalName,
+                           // encaixe-campos-do-mockup (BAK-14): o card do Partner mostra "Rafa · Corte (30 min)"
+                           @JsonProperty("client_name") String clientName,
+                           @JsonProperty("service_name") String serviceName,
+                           @JsonProperty("duration_minutes") int durationMinutes) {
         static ViewBody of(FitInRequestService.View v) {
             return new ViewBody(v.id(), v.status().name(), v.aheadCount(), v.desiredTime(), v.currentExtra(), v.lastOfferBy(),
                     v.finalExtra(), v.professionalShare(), v.appShare(), v.clientId(), v.professionalId(), v.attendanceId(),
-                    v.createdAt(), v.decidedAt(), v.establishmentName(), v.professionalName());
+                    v.createdAt(), v.decidedAt(), v.establishmentName(), v.professionalName(), v.clientName(), v.serviceName(),
+                    v.durationMinutes());
         }
     }
 
