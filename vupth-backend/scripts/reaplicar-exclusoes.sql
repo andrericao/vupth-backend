@@ -41,8 +41,8 @@ UPDATE professional SET establishment_id = NULL, specialty = NULL, is_available 
 WHERE id IN (SELECT id FROM reapply_users);
 
 UPDATE base_user u SET
-    first_name = 'Usuario', last_name = 'removido', nickname = NULL,
-    email = 'deleted-' || u.id || '@deleted.invalid', phone = NULL, birth_date = NULL, gender = NULL,
+    first_name = substr(md5(random()::text || clock_timestamp()::text), 1, 12), last_name = substr(md5(random()::text || clock_timestamp()::text), 1, 12), nickname = NULL,
+    email = md5(random()::text || clock_timestamp()::text) || '@deleted.invalid', phone = NULL, birth_date = NULL, gender = NULL,
     profile_image_url = NULL, cpf = NULL, pix_key_type = NULL, pix_key = NULL, pix_holder_name = NULL,
     password = md5(random()::text) || md5(random()::text),
     is_active = FALSE, deleted_at = r.deleted_at

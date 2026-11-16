@@ -104,8 +104,8 @@ BEGIN
   DELETE FROM user_addresses WHERE user_id IN (SELECT id FROM conta_sai);
   DELETE FROM addresses WHERE id IN (SELECT address_id FROM sai_addresses);
   UPDATE base_user u SET
-      first_name = 'Usuario', last_name = 'removido', nickname = NULL,
-      email = 'deleted-' || u.id || '@deleted.invalid', phone = NULL, birth_date = NULL, gender = NULL,
+      first_name = substr(md5(random()::text || clock_timestamp()::text), 1, 12), last_name = substr(md5(random()::text || clock_timestamp()::text), 1, 12), nickname = NULL,
+      email = md5(random()::text || clock_timestamp()::text) || '@deleted.invalid', phone = NULL, birth_date = NULL, gender = NULL,
       profile_image_url = NULL, password = md5(random()::text) || md5(random()::text),
       pix_key_type = NULL, pix_key = NULL, pix_holder_name = NULL, cpf = NULL,
       is_active = FALSE, deleted_at = now()

@@ -35,7 +35,7 @@ import java.util.UUID;
  * direito ao proprio historico. Se apagar a conta do cliente levasse o atendimento junto, o
  * profissional perderia faturamento que ele tambem produziu. Por isso o que se apaga aqui e o
  * <b>dado pessoal do titular</b>; a linha sobrevive anonimizada, e o outro lado continua vendo o
- * atendimento — agora atribuido a "Usuario removido". E o padrao do mercado para registro
+ * atendimento — agora atribuido a um texto aleatorio (DEC-219). E o padrao do mercado para registro
  * transacional (LGPD art. 16 / GDPR art. 17.3: dado anonimizado deixa de ser dado pessoal).
  *
  * <h3>Ordem das etapas (importa)</h3>

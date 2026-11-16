@@ -624,7 +624,7 @@ envolvidos** — cliente, profissional e estabelecimento — e **cada um continu
 historico**. Se apagar a conta do cliente levasse o atendimento junto, o profissional perderia
 faturamento que ele tambem produziu. Entao o que se apaga e o **dado pessoal do titular**; a linha
 sobrevive **anonimizada** e o outro lado continua vendo o atendimento, agora atribuido a
-**"Usuario removido"**. E o padrao para registro transacional, e o que a **LGPD art. 16** e o
+**um texto aleatorio parecido com um ID (DEC-219)**. E o padrao para registro transacional, e o que a **LGPD art. 16** e o
 **GDPR art. 17.3** chamam de anonimizacao: sem o dado identificante, o registro deixa de ser dado
 pessoal e pode ficar.
 
@@ -635,7 +635,7 @@ cliente. O que faltava era nao destruir o resto no caminho.)*
 | | O que acontece |
 |---|---|
 | **Apagado de verdade** (so do titular) | enderecos (`user_address`), device tokens (para o aparelho parar de receber push), refresh tokens, codigos de reset de senha, papeis (`user_roles`) |
-| **Anonimizado** (`base_user`) | nome → "Usuario removido" · e-mail → `deleted-<id>@deleted.invalid` · apelido/telefone/nascimento/genero/foto → `null` · senha → hash aleatorio · `is_active` → `false` · `deleted_at` → agora |
+| **Anonimizado** (`base_user`) | nome e sobrenome → texto aleatorio de 12 hexadecimais (DEC-219) · e-mail → texto aleatorio `@deleted.invalid` · apelido/telefone/nascimento/genero/foto → `null` · senha → hash aleatorio · `is_active` → `false` · `deleted_at` → agora |
 | **Preservado** | os atendimentos, as avaliacoes, os servicos e as linhas `client`/`professional`/`owner` — sao a chave estrangeira do historico **dos outros** |
 
 **O e-mail original volta a ficar LIVRE** para um cadastro novo (o titular pode voltar): o dominio

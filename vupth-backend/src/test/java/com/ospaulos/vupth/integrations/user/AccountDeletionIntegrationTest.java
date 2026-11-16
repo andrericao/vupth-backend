@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>A invariante central que estes testes protegem: <b>apaga-se o titular, nao as relacoes
  * dele</b>. Um atendimento tem tres envolvidos (cliente, profissional, estabelecimento) e cada
  * um continua com direito ao proprio historico — entao o atendimento SOBREVIVE a exclusao do
- * cliente, agora atribuido a "Usuario removido".</p>
+ * cliente, agora atribuido a um texto aleatorio (DEC-219).</p>
  *
  * Cobre:
  * <ul>
@@ -300,8 +300,8 @@ class AccountDeletionIntegrationTest {
         assertThat(deleted.isDeleted()).isTrue();
         assertThat(deleted.getDeletedAt()).isNotNull();
         assertThat(deleted.getIsActive()).isFalse();
-        assertThat(deleted.getFirstName()).isEqualTo(BaseUser.ANONYMIZED_FIRST_NAME);
-        assertThat(deleted.getLastName()).isEqualTo(BaseUser.ANONYMIZED_LAST_NAME);
+        assertThat(deleted.getFirstName()).matches("[0-9a-f]{12}");
+        assertThat(deleted.getLastName()).matches("[0-9a-f]{12}").isNotEqualTo(deleted.getFirstName());
         assertThat(deleted.getEmail()).isNotEqualTo(client.email()).endsWith("@deleted.invalid");
         assertThat(deleted.getPhone()).isNull();
         assertThat(deleted.getBirthDate()).isNull();

@@ -95,20 +95,21 @@ class DeletionSurvivesRestoreIntegrationTest {
 
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT first_name, email, is_active, deleted_at, cpf, pix_key_type, pix_key, pix_holder_name FROM base_user WHERE id = ?", userId);
-        assertThat(row.get("first_name")).isEqualTo("Usuario");
+        assertThat((String) row.get("first_name")).matches("[0-9a-f]{12}");
         assertThat(row.get("cpf")).isNull();
         assertThat(row.get("pix_key_type")).isNull();
         assertThat(row.get("pix_key")).isNull();
         assertThat(row.get("pix_holder_name")).isNull();
-        assertThat(row.get("email")).isEqualTo("deleted-" + userId + "@deleted.invalid");
+        assertThat((String) row.get("email")).matches("[0-9a-f]{32}@deleted\\.invalid").doesNotContain(userId.toString());
         assertThat(row.get("is_active")).isEqualTo(false);
         assertThat(row.get("deleted_at")).isNotNull();
         assertThat(deviceTokenRepository.findByUserId(userId)).isEmpty();
         assertThat(ledgerRepository.existsById(hash)).isTrue();
 
+        String emailAfterFirst = (String) row.get("email");
         reapply(hash, deletedAt);
         assertThat(jdbc.queryForObject("SELECT email FROM base_user WHERE id = ?", String.class, userId))
-                .isEqualTo("deleted-" + userId + "@deleted.invalid");
+                .isEqualTo(emailAfterFirst); // idempotente: quem ja saiu nao e tocado de novo
     }
 
     @Test
@@ -124,7 +125,7 @@ class DeletionSurvivesRestoreIntegrationTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT email, deleted_at, cpf, pix_key FROM base_user WHERE id = ?", userId);
         assertThat(row.get("cpf")).isEqualTo("cifrado");
         assertThat(row.get("pix_key")).isEqualTo("cifrada");
-        assertThat((String) row.get("email")).doesNotStartWith("deleted-");
+        assertThat((String) row.get("email")).doesNotEndWith("@deleted.invalid");
         assertThat(row.get("deleted_at")).isNull();
     }
 }

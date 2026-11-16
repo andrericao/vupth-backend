@@ -469,9 +469,13 @@ public class BaseUser implements Serializable {
     public void activate() { this.isActive = true; }
     public void deactivate() { this.isActive = false; }
 
-    /** Nome exibido no lugar do titular apagado — o outro lado do atendimento ve isto. */
-    public static final String ANONYMIZED_FIRST_NAME = "Usuario";
-    public static final String ANONYMIZED_LAST_NAME = "removido";
+    /**
+     * DEC-219: no lugar do titular apagado o outro lado do atendimento ve um texto aleatorio, parecido com um ID
+     * (12 hexadecimais), sem tabela de correspondencia: nada liga o texto a quem saiu.
+     */
+    private static String randomToken() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
 
     /** Dominio reservado pela RFC 2606: nunca existe, entao nao colide com e-mail de ninguem. */
     private static final String ANONYMIZED_EMAIL_DOMAIN = "@deleted.invalid";
@@ -487,16 +491,16 @@ public class BaseUser implements Serializable {
      * codigos de reset e os papeis. O que FICA: as linhas {@code client}/{@code professional}/
      * {@code owner}, que sao a chave estrangeira do historico dos outros.</p>
      *
-     * <p>O e-mail vira {@code deleted-<id>@deleted.invalid}: libera o endereco real para um
+     * <p>O e-mail vira um texto aleatorio em {@code @deleted.invalid} (DEC-219): libera o endereco real para um
      * cadastro novo (o titular pode voltar) sem violar a unicidade da coluna.</p>
      *
      * @param scrambledPassword hash de uma senha aleatoria — a antiga nao pode sobreviver
      */
     public void anonymize(String scrambledPassword) {
-        this.firstName = ANONYMIZED_FIRST_NAME;
-        this.lastName = ANONYMIZED_LAST_NAME;
+        this.firstName = randomToken();
+        this.lastName = randomToken();
         this.nickname = null;
-        this.email = "deleted-" + this.id + ANONYMIZED_EMAIL_DOMAIN;
+        this.email = randomToken() + randomToken() + ANONYMIZED_EMAIL_DOMAIN;
         this.phone = null;
         this.birthDate = null;
         this.gender = null;
