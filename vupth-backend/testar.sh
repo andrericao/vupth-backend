@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Teste do Andre antes do push (DEC-22 · log-do-teste): mvn test e, verde, o newman local.
+# Teste do Andre antes do push (DEC-22 · log-do-teste): mvn verify (test + cobertura) e, verde, o newman local.
+# Na dev o CI nao roda mais o mvn (BAK-13): este script e a unica prova antes do push.
 #
 #   bash testar.sh                      # suite inteira + newman
 #   bash testar.sh -Dtest='*Establishment*'   # so as classes que casam + newman
@@ -138,10 +139,13 @@ tmp=$(mktemp)
 # codigo velho — e o Maven responde "Nothing to compile" e testa o codigo errado. Sempre do zero.
 queda=$(mktemp)
 ( while sleep 10; do
-    banco_vivo || { sleep 3; banco_vivo || { echo caiu > "$queda"; pkill -TERM -f "[m]vn.*clean test|[m]aven.*clean test" ; break; }; }
+    banco_vivo || { sleep 3; banco_vivo || { echo caiu > "$queda"; pkill -TERM -f "[m]vn.*clean (test|verify)|[m]aven.*clean (test|verify)" ; break; }; }
   done ) &
 vigia=$!
-mvn clean test "${MVN_ARGS[@]}" 2>&1 | tee "$tmp"
+# ci-mais-rapido (BAK-13): a suite inteira roda o verify (mvn test + o jacoco:check, DEC-7), o mesmo que o CI rodava
+# na dev e deixou de rodar. Com filtro (-Dtest=...) fica o test: a cobertura de uma parte reprovaria o check a toa.
+if (( ${#MVN_ARGS[@]} )); then MVN_GOAL=test; else MVN_GOAL=verify; fi
+mvn clean "$MVN_GOAL" "${MVN_ARGS[@]}" 2>&1 | tee "$tmp"
 mvn_ok=${PIPESTATUS[0]}
 kill "$vigia" 2>/dev/null
 if [[ -s "$queda" ]]; then rm -f "$queda"; caiu mvn mvn; fi

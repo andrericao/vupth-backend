@@ -25,8 +25,12 @@ public class ReferralController {
     private final com.ospaulos.vupth.domain.referral.service.ReferralCreditListService referralCreditListService;
 
     @GetMapping("/me")
-    public ResponseEntity<ReferralMeResponse> me(@AuthenticationPrincipal UserDetailsImpl principal) {
-        return ResponseEntity.ok(referralService.me(principal.getUserId()));
+    public ResponseEntity<ReferralMeResponse> me(@RequestParam(required = false) Integer page,
+                                                 @RequestParam(required = false) Integer size,
+                                                 @AuthenticationPrincipal UserDetailsImpl principal) {
+        // campanhas-passadas-paginadas: page/size so cortam as encerradas (padrao 20, maximo 100; fora disso 422)
+        return ResponseEntity.ok(referralService.me(principal.getUserId(),
+                com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.from(page, size)));
     }
 
     /** premio-em-pendentes: os premios de quem chama, um por linha, com o atendimento que os gerou; sem premio, {@code []}. */

@@ -266,6 +266,23 @@ class CouponIntegrationTest {
         couponCreditService.credit(id);
         couponCreditService.credit(id);
 
+        // campanha-no-corte (DEC-202): lista da loja, historico do cliente e relatorio do profissional trazem o nome da campanha
+        mvc.perform(get("/attendances").header("Authorization", shop.ownerToken())
+                        .param("establishmentId", shop.establishmentId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')].campaign_name").value(c.getName()))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')].discount").value(5.0))
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')].campaign_pays_professional").value(true));
+        mvc.perform(get("/attendances/client/me").header("Authorization", client.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].campaign_name").value(c.getName()))
+                .andExpect(jsonPath("$[0].campaign_pays_professional").doesNotExist());
+        mvc.perform(get("/professional/me/reports").header("Authorization", shop.ownerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cuts[?(@.attendance_id=='" + id + "')].campaign_name").value(c.getName()))
+                .andExpect(jsonPath("$.cuts[?(@.attendance_id=='" + id + "')].campaign_pays_professional").value(true))
+                .andExpect(jsonPath("$.cuts[?(@.attendance_id=='" + id + "')].breakdown.discount").value(5.0));
+
         mvc.perform(get("/professional/me/credits").header("Authorization", shop.ownerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.open_amount").value(5.0))

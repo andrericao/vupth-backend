@@ -1,0 +1,19 @@
+databaseChangeLog:
+  # cpf-contas-removidas (Andre, 14/11, R7): a exclusao so passou a apagar o CPF no a6fce97 (DEC-164); quem apagou a conta antes
+  # ficou com o CPF (e, pelo reaplicar-exclusoes antes do c097bb2, com a chave Pix). Apaga o CPF e os demais dados pessoais que o
+  # anonymize ja apaga hoje, so nas contas removidas (deleted_at preenchido). A conta viva nao muda. Idempotente.
+  - changeSet:
+      id: 084-erase-personal-data-of-removed-accounts
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - columnExists: {tableName: base_user, columnName: cpf}
+      changes:
+        - sql:
+            sql: >-
+              UPDATE base_user SET cpf = NULL, pix_key_type = NULL, pix_key = NULL, pix_holder_name = NULL,
+                     phone = NULL, nickname = NULL, birth_date = NULL, gender = NULL, profile_image_url = NULL
+              WHERE deleted_at IS NOT NULL
+                AND (cpf IS NOT NULL OR pix_key_type IS NOT NULL OR pix_key IS NOT NULL OR pix_holder_name IS NOT NULL
+                     OR phone IS NOT NULL OR nickname IS NOT NULL OR birth_date IS NOT NULL OR gender IS NOT NULL
+                     OR profile_image_url IS NOT NULL)

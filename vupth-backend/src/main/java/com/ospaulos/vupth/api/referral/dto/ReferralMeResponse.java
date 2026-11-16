@@ -19,8 +19,26 @@ public record ReferralMeResponse(
         @JsonProperty("credited_clients") long creditedClients,
         @JsonProperty("to_receive") BigDecimal toReceive,
         @JsonProperty("pending_release") BigDecimal pendingRelease,
-        @JsonProperty("campaigns") List<CampaignLink> campaigns
+        @JsonProperty("campaigns") List<CampaignLink> campaigns,
+        // campanhas-passadas-paginadas (14/11): com ?page=/size=, as encerradas vem uma pagina por vez (as no ar, sempre todas);
+        // sem os parametros, nulo e a lista inteira, como antes
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @JsonProperty("past") PastPage past
 ) {
+    public ReferralMeResponse(String code, String link, long referredClients, long creditedClients, BigDecimal toReceive,
+                              BigDecimal pendingRelease, List<CampaignLink> campaigns) {
+        this(code, link, referredClients, creditedClients, toReceive, pendingRelease, campaigns, null);
+    }
+
+    /** A pagina das campanhas encerradas (as mais recentes primeiro): {@code total} conta so as encerradas. */
+    public record PastPage(
+            @JsonProperty("page") int page,
+            @JsonProperty("size") int size,
+            @JsonProperty("total") long total,
+            @JsonProperty("total_pages") int totalPages,
+            @JsonProperty("has_next") boolean hasNext) {
+    }
+
     /**
      * O link de uma campanha em que a pessoa entrou, com o que ela ja rendeu (dinheiro-por-campanha): {@code to_receive} liberado e
      * ainda nao pago, {@code pending_release} esperando o Andre liberar, {@code received} ja pago. As encerradas continuam na lista

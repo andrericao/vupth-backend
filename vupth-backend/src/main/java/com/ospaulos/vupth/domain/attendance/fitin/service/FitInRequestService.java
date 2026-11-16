@@ -71,11 +71,20 @@ public class FitInRequestService {
     public record View(UUID id, FitInStatus status, int aheadCount, OffsetDateTime desiredTime, BigDecimal currentExtra,
                        String lastOfferBy, BigDecimal finalExtra, BigDecimal professionalShare, BigDecimal appShare,
                        UUID clientId, UUID professionalId, UUID attendanceId, OffsetDateTime createdAt, OffsetDateTime decidedAt,
-                       String establishmentName, String professionalName) {}
+                       String establishmentName, String professionalName, String clientName, String serviceName,
+                       int durationMinutes) {}
 
-    /** O apoio ao profissional: quantos absorvem a fatia sem perceber e se o encaixe passa do fechamento. */
+    /**
+     * O apoio ao profissional: quantos absorvem a fatia sem perceber e se o encaixe passa do fechamento. {@code finishBefore} e o fim
+     * da fila sem o encaixe ({@code estimatedFinish} e com ele); {@code mostAffected}, o primeiro cliente que fica atras do encaixe
+     * (o que espera o tempo inteiro dele a mais), ou nulo se ninguem fica atras (encaixe-campos-do-mockup, BAK-14).
+     */
     public record Support(int aheadNow, int behindNow, int durationMinutes, int sliceMinutesPerClient, boolean absorbedUnnoticed,
-                          OffsetDateTime estimatedFinish, LocalTime closesAt, boolean passesClosing) {}
+                          OffsetDateTime estimatedFinish, LocalTime closesAt, boolean passesClosing, OffsetDateTime finishBefore,
+                          AffectedClient mostAffected) {}
+
+    /** Um cliente da fila e a previsao de inicio dele antes e depois do encaixe. So o primeiro nome (ou o do convidado). */
+    public record AffectedClient(String name, OffsetDateTime before, OffsetDateTime after) {}
 
     public record CreateCommand(UUID professionalId, List<UUID> serviceItemIds, int aheadCount, OffsetDateTime desiredTime,
                                 BigDecimal extra) {}
@@ -225,20 +234,27 @@ public class FitInRequestService {
         List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 pro.getId(), req.getEstablishmentId());
         OffsetDateTime now = OffsetDateTime.now(clock);
-        int duration = serviceItemRepository.findAllById(req.serviceItems()).stream()
-                .mapToInt(i -> i.getEstimatedMinutes() == null ? 30 : i.getEstimatedMinutes()).sum();
+        int duration = durationOf(serviceItemRepository.findAllById(req.serviceItems()));
         int ahead = Math.min(req.getAheadCount(), waiting.size());
         int slice = ahead > 0 ? (int) Math.ceil(duration / (double) ahead) : duration;
-        int queueMinutes = pro.getCurrentAttendance().map(c -> c.getRemainingMinutes(now)).orElse(0)
-                + waiting.stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum();
-        OffsetDateTime finish = now.plusMinutes(queueMinutes + duration);
+        int currentRemaining = pro.getCurrentAttendance().map(c -> c.getRemainingMinutes(now)).orElse(0);
+        int queueMinutes = currentRemaining + waiting.stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum();
+        OffsetDateTime finishBefore = now.plusMinutes(queueMinutes);
+        OffsetDateTime finish = finishBefore.plusMinutes(duration);
+        AffectedClient mostAffected = null;
+        if (ahead < waiting.size()) {
+            Attendance first = waiting.get(ahead);
+            OffsetDateTime before = now.plusMinutes(currentRemaining
+                    + waiting.subList(0, ahead).stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum());
+            mostAffected = new AffectedClient(nameOf(first), before, before.plusMinutes(duration));
+        }
         // sem horario configurado (loja e profissional) nao ha fechamento a respeitar: on() devolve nulo
         var hours = pro.getEffectiveHours();
         var today = hours.isConfigured() ? hours.on(BusinessClock.dateAt(now)) : null;
         LocalTime closes = today == null || today.closed() ? null : today.closes();
         boolean passes = closes != null && finish.atZoneSameInstant(BusinessClock.zone()).toLocalTime().isAfter(closes);
         return new Support(ahead, waiting.size() - ahead, duration, slice, ahead > 0 && slice <= UNNOTICED_SLICE_MINUTES,
-                finish, closes, passes);
+                finish, closes, passes, finishBefore, mostAffected);
     }
 
     // ── internos ──
@@ -297,19 +313,45 @@ public class FitInRequestService {
         pushPublisher.notifyUser(userId, title, body, Map.of("type", type, "fitInRequestId", req.getId().toString()));
     }
 
+    /** A duracao do pedido: a soma dos servicos (30 min no servico sem estimativa, como no resto da fila). */
+    private static int durationOf(List<ServiceItem> items) {
+        return items.stream().mapToInt(i -> i.getEstimatedMinutes() == null ? 30 : i.getEstimatedMinutes()).sum();
+    }
+
+    /** O nome do servico como o app mostra: o nome proprio, se houver, senao o do catalogo. Varios: "Corte, Barba". */
+    private static String serviceNameOf(List<ServiceItem> items) {
+        String names = items.stream()
+                .map(i -> i.getCustomName() != null && !i.getCustomName().isBlank() ? i.getCustomName().trim()
+                        : i.getServiceItemType() == null ? null : i.getServiceItemType().getDisplayName())
+                .filter(n -> n != null && !n.isBlank())
+                .collect(Collectors.joining(", "));
+        return names.isEmpty() ? null : names;
+    }
+
+    /** O primeiro nome do cliente da fila, ou o nome do convidado (sem conta). */
+    private static String nameOf(Attendance a) {
+        return a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName();
+    }
+
     private static BigDecimal money(BigDecimal value) {
         return value.setScale(2, RoundingMode.HALF_UP);
     }
 
-    /** A visao, com o nome da loja e do profissional para o card do app. */
+    /**
+     * A visao, com o nome da loja e do profissional para o card do app e, para o profissional, o primeiro nome do cliente e o servico
+     * com a duracao (BAK-14; DEC-141: so as duas partes do pedido chegam aqui).
+     */
     View view(FitInRequest r) {
         BigDecimal base = r.getFinalExtra() != null ? r.getFinalExtra() : r.getCurrentExtra();
         BigDecimal professionalShare = base.divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
         Professional pro = professionalRepository.findById(r.getProfessionalId()).orElse(null);
         String professionalName = pro == null ? null : pro.getName();
         String establishmentName = pro == null || pro.getEstablishment() == null ? null : pro.getEstablishment().getName();
+        String clientName = clientRepository.findById(r.getClientId()).map(Client::getFirstName).orElse(null);
+        List<ServiceItem> items = serviceItemRepository.findAllById(r.serviceItems());
         return new View(r.getId(), r.getStatus(), r.getAheadCount(), r.getDesiredTime(), r.getCurrentExtra(), r.getLastOfferBy(),
                 r.getFinalExtra(), professionalShare, base.subtract(professionalShare), r.getClientId(), r.getProfessionalId(),
-                r.getResultingAttendanceId(), r.getCreatedAt(), r.getDecidedAt(), establishmentName, professionalName);
+                r.getResultingAttendanceId(), r.getCreatedAt(), r.getDecidedAt(), establishmentName, professionalName, clientName,
+                serviceNameOf(items), durationOf(items));
     }
 }

@@ -61,6 +61,10 @@ public class ReportServiceImpl implements ReportService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.feature.ProfessionalFeeService feeService;
 
+    /** campanha-no-corte (DEC-202): o nome da campanha de cada corte; opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.campaign.repository.CampaignRepository campaignRepository;
+
     @Override
     public EstablishmentReportResponse getEstablishmentReport(
             UUID userId, UUID establishmentId, LocalDate dateFrom, LocalDate dateTo) {
@@ -174,6 +178,7 @@ public class ReportServiceImpl implements ReportService {
                 : clientPenaltyService.chargedTo(finished.stream().map(Attendance::getId).toList());
         var feeTable = feeService == null ? null : feeService.gatewayTable();
         Map<UUID, Boolean> feesActive = new java.util.HashMap<>();
+        Map<UUID, String> campaignNames = com.ospaulos.vupth.domain.campaign.service.CampaignCut.names(campaignRepository, finished);
         List<ProfessionalReportResponse.Cut> cuts = finished.stream().map(a -> {
             BigDecimal penalty = penalties.getOrDefault(a.getId(), List.of()).stream()
                     .map(com.ospaulos.vupth.api.client.dto.response.PenaltyChargeResponse::amount)
@@ -194,7 +199,9 @@ public class ReportServiceImpl implements ReportService {
                             .withFees(feeService == null || a.getProfessional() == null ? null
                                     : com.ospaulos.vupth.domain.feature.ProfessionalFeeService.fees(a, feeTable,
                                     feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active))),
-                    a.isPaymentDeclared(), a.getPaymentContestedAt() != null);
+                    a.isPaymentDeclared(), a.getPaymentContestedAt() != null,
+                    com.ospaulos.vupth.domain.campaign.service.CampaignCut.nameOf(campaignNames, a),
+                    com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a));
         }).toList();
         // DEC-127: "a receber" = o repasse do app ainda nao pago (coupon_credit aberto); "a pagar" = a divida real aberta
         BigDecimal toReceive = finished.isEmpty() ? BigDecimal.ZERO

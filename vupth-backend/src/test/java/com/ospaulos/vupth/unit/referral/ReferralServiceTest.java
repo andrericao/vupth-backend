@@ -191,6 +191,40 @@ class ReferralServiceTest {
     }
 
     @Test
+    @DisplayName("campanhas-passadas-paginadas: com page/size as no ar vem todas e as encerradas uma pagina por vez (a que terminou por ultimo primeiro)")
+    void mePagesEndedCampaigns() {
+        user(referrerId, RoleType.PROFESSIONAL);
+        when(codeRepository.findById(referrerId))
+                .thenReturn(Optional.of(new ReferralCode(referrerId, "K7M2QX", OffsetDateTime.now())));
+        Campaign open = campaign(null, true);
+        Campaign endedOld = campaign(null, false);
+        endedOld.setEndsAt(OffsetDateTime.now().minusDays(30));
+        Campaign endedMid = campaign(null, false);
+        endedMid.setEndsAt(OffsetDateTime.now().minusDays(10));
+        Campaign endedNew = campaign(null, false);
+        when(redemptionRepository.findReferralParticipations(referrerId)).thenReturn(List.of(
+                joined(endedOld, referrerId), joined(open, referrerId), joined(endedNew, referrerId), joined(endedMid, referrerId)));
+        when(creditRepository.sumMoneyByCampaign(referrerId)).thenReturn(List.of());
+
+        var first = service.me(referrerId, new com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage(0, 2));
+        assertThat(first.campaigns()).extracting(ReferralMeResponse.CampaignLink::campaignId)
+                .containsExactly(open.getId(), endedNew.getId(), endedMid.getId());
+        assertThat(first.past()).isEqualTo(new ReferralMeResponse.PastPage(0, 2, 3, 2, true));
+
+        var second = service.me(referrerId, new com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage(1, 2));
+        assertThat(second.campaigns()).extracting(ReferralMeResponse.CampaignLink::campaignId)
+                .containsExactly(open.getId(), endedOld.getId());
+        assertThat(second.past().hasNext()).isFalse();
+
+        var beyond = service.me(referrerId, new com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage(5, 2));
+        assertThat(beyond.campaigns()).extracting(ReferralMeResponse.CampaignLink::campaignId).containsExactly(open.getId());
+
+        var whole = service.me(referrerId);
+        assertThat(whole.campaigns()).hasSize(4);
+        assertThat(whole.past()).as("sem page/size, como antes").isNull();
+    }
+
+    @Test
     @DisplayName("claim escolhe UMA campanha: a do link se quem indicou entrou nela, senao a adesao mais antiga no ar; sem campanha, registra sem premio")
     void claimChoosesOneCampaign() {
         user(referrerId, RoleType.PROFESSIONAL);

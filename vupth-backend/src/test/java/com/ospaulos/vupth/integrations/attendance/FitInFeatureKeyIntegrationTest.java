@@ -50,6 +50,7 @@ class FitInFeatureKeyIntegrationTest {
     @Autowired EstablishmentRepository establishmentRepository;
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
     @Autowired AppFeatureRepository features;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private final Faker faker = new Faker();
 
@@ -75,7 +76,10 @@ class FitInFeatureKeyIntegrationTest {
                 .andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(201);
         this.itemId = new JSONObject(r.getResponse().getContentAsString()).getString("id");
-        this.clientToken = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        this.clientToken = client.token();
+        // o cadastro de teste nao manda nome; o card do encaixe mostra o primeiro nome (BAK-14)
+        jdbc.update("UPDATE base_user SET first_name = 'Rafa' WHERE id = ?", UUID.fromString(client.id()));
     }
 
     @AfterAll
@@ -134,6 +138,16 @@ class FitInFeatureKeyIntegrationTest {
         this.requestId = created.getString("id");
         assertThat(created.getString("establishment_name")).isNotBlank();
         assertThat(created.has("professional_name") || created.has("establishment_name")).isTrue();
+        // BAK-14 (encaixe-campos-do-mockup): o card do Partner, "Rafa · Corte (30 min)"
+        assertThat(created.getString("client_name")).isEqualTo("Rafa");
+        assertThat(created.getString("service_name")).isEqualTo("Corte");
+        assertThat(created.getInt("duration_minutes")).isEqualTo(30);
+        MvcResult support = mvc.perform(get("/attendances/fit-in-requests/{id}/support", requestId).header("Authorization", proToken))
+                .andReturn();
+        assertThat(support.getResponse().getStatus()).isEqualTo(200);
+        JSONObject sup = new JSONObject(support.getResponse().getContentAsString());
+        assertThat(sup.has("finishBefore")).as("o fim sem o encaixe").isTrue();
+        assertThat(sup.has("mostAffected")).as("fila vazia: ninguem atras, mas a chave vem (nula)").isTrue();
 
         MvcResult accepted = mvc.perform(put("/attendances/fit-in-requests/{id}/accept", requestId).header("Authorization", proToken))
                 .andReturn();

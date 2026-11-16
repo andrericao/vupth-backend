@@ -39,8 +39,13 @@ import java.util.regex.Pattern;
 public class AdminAccessFilter extends OncePerRequestFilter {
 
     static final int BODY_LIMIT = 2000;
+    /**
+     * Segredos e dados pessoais que nao entram na auditoria (lgpd-finalidade-dos-dados, 14/11): senha, token, codigo do 2o fator e
+     * de recuperacao, CPF/CNPJ, chave Pix e titular, telefone; em snake_case e camelCase, valor em texto ou numero.
+     */
     private static final Pattern SECRET = Pattern.compile(
-            "(\"(?:password|new_password|current_password|token|refresh_token|code|secret|totp)\"\\s*:\\s*)\"[^\"]*\"",
+            "(\"(?:password|new_?password|current_?password|token|access_?token|refresh_?token|code|recovery_?codes?|secret|totp"
+                    + "|cpf|cpf_?cnpj|pix_?key|pix_?key_?type|pix_?holder_?name|phone)\"\\s*:\\s*)(?:\"[^\"]*\"|-?\\d+(?:\\.\\d+)?|\\[[^\\]]*\\])",
             Pattern.CASE_INSENSITIVE);
 
     private final AdminPermissionRepository permissions;

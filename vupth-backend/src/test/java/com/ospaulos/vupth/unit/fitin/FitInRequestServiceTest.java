@@ -264,6 +264,75 @@ class FitInRequestServiceTest {
         assertThat(s.estimatedFinish()).isEqualTo(now.plusMinutes(6 * 30 + 30));
         assertThat(s.closesAt()).as("sem horario configurado nao ha fechamento").isNull();
         assertThat(s.passesClosing()).isFalse();
+        assertThat(s.finishBefore()).as("o fim sem o encaixe").isEqualTo(now.plusMinutes(6 * 30));
+        assertThat(s.mostAffected()).as("o 5o da fila (o 1o atras dos 4)").isNotNull();
+        assertThat(s.mostAffected().before()).isEqualTo(now.plusMinutes(4 * 30));
+        assertThat(s.mostAffected().after()).as("espera o encaixe inteiro a mais").isEqualTo(now.plusMinutes(4 * 30 + 30));
+    }
+
+    @Test
+    @DisplayName("apoio (BAK-14): o mais afetado e o 1o atras do encaixe, pelo primeiro nome ou o do convidado; ninguem atras, nulo")
+    void supportMostAffected() {
+        var created = service.create(clientId, command(BigDecimal.TEN));
+        stored(created);
+        item.setEstimatedMinutes(30);
+        client.getBaseUser().setFirstName("Rafa");
+        Attendance ahead = mock(Attendance.class);
+        when(ahead.getEstimatedTotalMinutes()).thenReturn(20);
+        Attendance edu = mock(Attendance.class);
+        when(edu.getEstimatedTotalMinutes()).thenReturn(30);
+        when(edu.getClient()).thenReturn(client);
+        Attendance guest = mock(Attendance.class);
+        when(guest.getEstimatedTotalMinutes()).thenReturn(30);
+        when(guest.getGuestName()).thenReturn("Edu");
+        when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any()))
+                .thenReturn(List.of(ahead, ahead, ahead, ahead, edu, guest));
+
+        var s = service.support(created.id(), professionalId);
+        assertThat(s.mostAffected().name()).as("cliente com conta: o primeiro nome").isEqualTo("Rafa");
+        assertThat(s.mostAffected().before()).isEqualTo(now.plusMinutes(80));
+        assertThat(s.mostAffected().after()).isEqualTo(now.plusMinutes(110));
+        assertThat(s.finishBefore()).isEqualTo(now.plusMinutes(140));
+        assertThat(s.estimatedFinish()).isEqualTo(now.plusMinutes(170));
+
+        when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any()))
+                .thenReturn(List.of(ahead, ahead, ahead, ahead, guest));
+        assertThat(service.support(created.id(), professionalId).mostAffected().name()).as("convidado: o nome dado").isEqualTo("Edu");
+
+        when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any()))
+                .thenReturn(List.of(ahead, ahead));
+        var none = service.support(created.id(), professionalId);
+        assertThat(none.mostAffected()).as("ninguem fica atras").isNull();
+        assertThat(none.finishBefore()).isEqualTo(now.plusMinutes(40));
+    }
+
+    @Test
+    @DisplayName("visao (BAK-14): primeiro nome do cliente, o servico (nome proprio ou do catalogo) e a duracao somada")
+    void viewClientAndService() {
+        client.getBaseUser().setFirstName("Rafa");
+        item.setEstimatedMinutes(30);
+        item.setServiceItemType(com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType.BARBA);
+        ServiceItem custom = new ServiceItem();
+        custom.setId(UUID.randomUUID());
+        custom.setProfessional(professional);
+        custom.setCustomName(" Corte ");
+        custom.setEstimatedMinutes(null);
+        when(serviceItemRepository.findAllById(any())).thenReturn(List.of(custom, item));
+
+        var view = service.create(clientId, command(BigDecimal.TEN));
+        assertThat(view.clientName()).isEqualTo("Rafa");
+        assertThat(view.serviceName()).isEqualTo("Corte, Barba");
+        assertThat(view.durationMinutes()).as("sem estimativa conta 30").isEqualTo(60);
+
+        ServiceItem blank = new ServiceItem();
+        blank.setId(UUID.randomUUID());
+        blank.setProfessional(professional);
+        blank.setEstimatedMinutes(15);
+        when(serviceItemRepository.findAllById(any())).thenReturn(List.of(blank));
+        stored(view);
+        var plain = service.get(view.id(), professionalId);
+        assertThat(plain.serviceName()).as("sem nome nenhum").isNull();
+        assertThat(plain.durationMinutes()).isEqualTo(15);
     }
 
     @Test

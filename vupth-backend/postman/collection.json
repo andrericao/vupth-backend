@@ -13354,7 +13354,9 @@
          "        pm.expect(item).to.have.property('totalValue');",
          "        pm.expect(item).to.have.property('scheduledTime');",
          "    }",
-         "});"
+         "});",
+         "// campanha-no-corte (DEC-202): o historico do cliente traz o nome da campanha (nulo sem campanha)",
+         "pm.test(\"campaign_name em cada item (DEC-202)\", () => { pm.response.json().forEach(i => { pm.expect(i).to.have.property(\"campaign_name\"); pm.expect(i).to.not.have.property(\"campaign_pays_professional\"); }); });"
         ],
         "type": "text/javascript"
        }
@@ -28063,6 +28065,41 @@
      "response": []
     },
     {
+     "name": "[OK] POST /support/contact com a categoria PRIVACIDADE → 204 (prazos-lgpd-suporte)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// prazos-lgpd-suporte (14/11): PRIVACIDADE (pedido do titular, LGPD art. 18) passa na validacao; antes dava 422.",
+         "// Vai com o campo-isca para nao gastar e-mail nem cota: o 204 so vem se a validacao aceitou a categoria.",
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));",
+         "pm.test(\"corpo vazio (nunca devolve o destino)\", () => pm.expect(pm.response.text()).to.eql(\"\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"nome\": \"Newman\", \"email\": \"newman@vupth.test\", \"perfil\": \"cliente\", \"categoria\": \"PRIVACIDADE\", \"assunto\": \"Teste\", \"mensagem\": \"Oi\", \"website\": \"http://spam.example\"}"
+      },
+      "url": "{{base_url}}/support/contact",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] POST /support/articles/{slug}/vote com slug fora do formato → 422 (voto-do-artigo)",
      "event": [
       {
@@ -28532,6 +28569,109 @@
        }
       ],
       "url": "{{base_url}}/referrals/me",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "GET /referrals/me?page=0&size=5 (profissional) → 200 encerradas paginadas em past (campanhas-passadas-paginadas)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"past: pagina, tamanho, total e has_next\", () => { pm.expect(b.past.page).to.eql(0); pm.expect(b.past.size).to.eql(5); pm.expect(b.past.total).to.be.a(\"number\"); pm.expect(b.past.total_pages).to.be.a(\"number\"); pm.expect(b.past.has_next).to.be.a(\"boolean\"); });",
+         "pm.test(\"as no ar vem todas; as encerradas no maximo 5\", () => { pm.expect(b.campaigns.filter(c => !c.running).length).to.be.at.most(5); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/referrals/me?page=0&size=5",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "referrals",
+        "me"
+       ],
+       "query": [
+        {
+         "key": "page",
+         "value": "0"
+        },
+        {
+         "key": "size",
+         "value": "5"
+        }
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /referrals/me?size=101 → 422 (campanhas-passadas-paginadas)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/referrals/me?size=101",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "referrals",
+        "me"
+       ],
+       "query": [
+        {
+         "key": "size",
+         "value": "101"
+        }
+       ]
+      },
       "auth": {
        "type": "noauth"
       }
@@ -29203,7 +29343,9 @@
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
-         "pm.test(\"recebe, taxas e divida por fora (PAR-3)\", () => { pm.expect(b.receives_total).to.be.a('number'); pm.expect(b.fees_total).to.be.a('number'); pm.expect(b.pending_debt_total).to.be.a('number'); pm.expect(b.pending_debt_simulated_total).to.be.a('number'); pm.expect(b.cuts).to.be.an('array'); });"
+         "pm.test(\"recebe, taxas e divida por fora (PAR-3)\", () => { pm.expect(b.receives_total).to.be.a('number'); pm.expect(b.fees_total).to.be.a('number'); pm.expect(b.pending_debt_total).to.be.a('number'); pm.expect(b.pending_debt_simulated_total).to.be.a('number'); pm.expect(b.cuts).to.be.an('array'); });",
+         "// campanha-no-corte (DEC-202): cada corte diz a campanha (nulo sem campanha) e se ela paga o profissional",
+         "pm.test(\"cuts[]: campaign_name e campaign_pays_professional (DEC-202)\", () => { b.cuts.forEach(k => { pm.expect(k).to.have.property(\"campaign_name\"); pm.expect(k.campaign_pays_professional).to.be.a(\"boolean\"); if (k.campaign_name === null) pm.expect(k.campaign_pays_professional).to.eql(false); }); });"
         ]
        }
       }

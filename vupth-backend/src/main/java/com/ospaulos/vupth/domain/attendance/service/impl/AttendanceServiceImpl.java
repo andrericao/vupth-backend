@@ -83,6 +83,21 @@ public class AttendanceServiceImpl implements AttendanceService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.PaymentGatewayService paymentGateway;
 
+    /** campanha-no-corte (DEC-202): o nome da campanha de cada atendimento da lista; opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.campaign.repository.CampaignRepository campaignRepository;
+
+    /** A lista como a loja a le, com o nome da campanha de cada corte (uma consulta para a lista toda). */
+    private List<StoreAttendanceResponse> storeItems(List<Attendance> attendances) {
+        Map<UUID, String> names = com.ospaulos.vupth.domain.campaign.service.CampaignCut.names(campaignRepository, attendances);
+        return attendances.stream()
+                .map(a -> a.getCouponCampaignId() == null ? StoreAttendanceResponse.fromEntity(a)
+                        : StoreAttendanceResponse.fromEntity(a).withCampaign(
+                                com.ospaulos.vupth.domain.campaign.service.CampaignCut.nameOf(names, a),
+                                com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a)))
+                .collect(Collectors.toList());
+    }
+
     /**
      * Atendimento cancelado/retirado com cobranca do Asaas ainda aberta: a cobranca some (nao ha o que pagar). Best-effort: cobranca ja
      * paga o Asaas recusa e nada quebra (o ADMIN estorna pelo Painel); sem cobranca, nada a fazer.
@@ -1744,9 +1759,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         List<Attendance> attendances = attendanceRepository.findByFilters(
                 resolvedEstablishmentId, professionalId, status, from, to);
 
-        return storeWithReasons(attendances.stream()
-                .map(StoreAttendanceResponse::fromEntity)
-                .collect(Collectors.toList()));
+        return storeWithReasons(storeItems(attendances));
     }
 
     /**
@@ -1838,9 +1851,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         long t1 = System.nanoTime();
         List<StoreAttendanceResponse> items = ids.isEmpty()
                 ? List.of()
-                : storeWithReasons(attendanceRepository.findAllByIdsWithDetails(ids.getContent()).stream()
-                        .map(StoreAttendanceResponse::fromEntity)
-                        .collect(Collectors.toList()));
+                : storeWithReasons(storeItems(attendanceRepository.findAllByIdsWithDetails(ids.getContent())));
         long t2 = System.nanoTime();
         log.info("[Perf] historico pagina={} itens={} total={} — ids+contagem {} ms, detalhes {} ms",
                 page.page(), items.size(), ids.getTotalElements(), (t1 - t0) / 1_000_000, (t2 - t1) / 1_000_000);
@@ -1895,10 +1906,12 @@ public class AttendanceServiceImpl implements AttendanceService {
         // Client: "ja avaliei?" — uma consulta para o historico inteiro.
         Set<UUID> rated = attendances.isEmpty() ? Set.of()
                 : attendanceRatingRepository.findRatedAttendanceIds(attendances.stream().map(Attendance::getId).toList());
+        Map<UUID, String> campaignNames = com.ospaulos.vupth.domain.campaign.service.CampaignCut.names(campaignRepository, attendances);
         return clientWithReasons(attendances.stream()
                 .map(a -> {
                     var charged = penalties.getOrDefault(a.getId(), List.of());
                     return ClientAttendanceResponse.fromEntity(a)
+                            .withCampaign(com.ospaulos.vupth.domain.campaign.service.CampaignCut.nameOf(campaignNames, a))
                             .withPenalties(charged)
                             .withRated(rated.contains(a.getId()))
                             .withComposition(com.ospaulos.vupth.api.report.dto.response.ValueComposition.forClient(a,

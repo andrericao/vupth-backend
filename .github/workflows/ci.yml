@@ -7,17 +7,14 @@ on:
     paths-ignore:
       - '**/*.md'
       - '**/docs/**'
-  pull_request:
-    branches: [ main ]
-    paths-ignore:
-      - '**/*.md'
-      - '**/docs/**'
+  # ci-mais-rapido (BAK-13, DEC-206, 14/11): sem o gatilho pull_request. O PR dev -> main rodava o mvn
+  # de novo sobre o mesmo codigo que o push da dev acabara de rodar (2 rodadas por commit). O repositorio
+  # privado nao tem protecao de branch (plano gratuito): nenhum check obrigatorio dependia dele.
 
-# Cancela runs superados do MESMO PR (nunca cancela push/deploy em andamento,
-# pra nao interromper um deploy/rollback pela metade).
+# Um push na fila por branch; nunca cancela o que ja esta rodando (deploy/rollback pela metade).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 # Necessario para empurrar as tags `homolog-last-good` / `prod-last-good`
 # (marcam o ultimo commit que passou em cada ambiente, usados no rollback).
@@ -37,7 +34,11 @@ jobs:
   # =========================
   # 🧪 TESTES LOCAIS (MAVEN)
   # =========================
+  # ci-mais-rapido (BAK-13): so no push da main, antes do deploy de PROD. Na dev o mvn verify ja rodou no
+  # PC (testar.sh, DEC-97: o Backend testa antes de cada push); aqui ele so repetia 6 a 10 min pagos.
+  # O staging continua provado pelo Newman pos-deploy (test-homolog), que so o CI faz.
   test:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Cushion. Com reuseForks=true (cache de contexto do Spring) a suite roda em poucos
     # minutos; o teto largo protege a 1a validacao e o crescimento futuro sem mascarar hang
@@ -86,7 +87,6 @@ jobs:
   # 🚀 DEPLOY HOMOLOG (Render)
   # =========================
   deploy-homolog:
-    needs: test
     if: github.ref == 'refs/heads/dev' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
