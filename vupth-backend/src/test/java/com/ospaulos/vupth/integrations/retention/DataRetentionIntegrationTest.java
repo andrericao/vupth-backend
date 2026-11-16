@@ -95,6 +95,8 @@ class DataRetentionIntegrationTest {
         }
         Timestamp eightYears = Timestamp.from(OffsetDateTime.now().minusYears(8).toInstant());
         jdbc.update("UPDATE attendance SET created_at = ? WHERE guest_name IN (?, ?)", eightYears, oldName, openName);
+        // o atendimento nasce com pagamento PENDING: o velho ja foi pago; o "aberto" segue devendo
+        jdbc.update("UPDATE attendance SET payment_status = 'PAID' WHERE guest_name = ?", oldName);
         jdbc.update("UPDATE attendance SET payment_status = 'PENDING' WHERE guest_name = ?", openName);
 
         retention.applyRetention();
