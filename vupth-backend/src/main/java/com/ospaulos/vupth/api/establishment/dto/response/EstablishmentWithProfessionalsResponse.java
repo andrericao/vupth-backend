@@ -42,6 +42,12 @@ public record EstablishmentWithProfessionalsResponse(
         List<ProfessionalWithQueueResponse> professionals
 
 ) {
+    /** A mesma loja com os profissionais trocados (foto-do-cliente). */
+    public EstablishmentWithProfessionalsResponse withProfessionals(List<ProfessionalWithQueueResponse> list) {
+        return new EstablishmentWithProfessionalsResponse(id, name, urlImage, services, ownerId, openStatus, isOpen,
+                totalInQueue, availableProfessionals, list);
+    }
+
     public static EstablishmentWithProfessionalsResponse fromEntity(
             Establishment establishment,
             List<ProfessionalWithQueueResponse> professionals) {

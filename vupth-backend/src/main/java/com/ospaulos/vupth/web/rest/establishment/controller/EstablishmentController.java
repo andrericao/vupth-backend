@@ -76,6 +76,7 @@ public class EstablishmentController {
     private final EstablishmentServiceImpl            service;
     private final EstablishmentRepository             establishmentRepository;
     private final GetEstablishmentWithQueueUseCase    getWithQueueUseCase;
+    private final com.ospaulos.vupth.domain.attendance.service.ClientPhotoService clientPhotoService;
     private final ProfessionalServiceImpl             professionalService;
     private final AddProfessionalToEstablishmentUseCase addProfessionalUseCase;
     private final UpdateEstablishmentGeneralInfosUseCase updateGeneralInfosUseCase;
@@ -221,9 +222,12 @@ public class EstablishmentController {
     @GetMapping("id/{id}/professionals-with-queue")
     public ResponseEntity<EstablishmentWithProfessionalsResponse> findWithQueue(
             @PathVariable UUID id,
-            @RequestParam(name = "list_position", required = false) Integer listPosition) {
+            @RequestParam(name = "list_position", required = false) Integer listPosition,
+            @AuthenticationPrincipal UserDetailsImpl user) {
         log.info("[Establishment] findWithQueue — id={}", id);
-        EstablishmentWithProfessionalsResponse response = getWithQueueUseCase.execute(id);
+        // foto-do-cliente (DEC-218/220): a foto so vai ao profissional da fila e ao dono; o publico segue sem ela
+        EstablishmentWithProfessionalsResponse response = clientPhotoService.forSnapshot(
+                getWithQueueUseCase.execute(id), user != null ? user.getUserId() : null);
         showcaseMetrics.opened(listPosition); // DEC-176 (so loja que existe)
         return ResponseEntity.ok(response);
     }

@@ -16353,6 +16353,12 @@
          "  r.professionals.forEach(p => {",
          "    pm.expect(p.service_items, `professional ${p.id} sem serviço não deveria aparecer`).to.be.an(\"array\").that.is.not.empty;",
          "  });",
+         "});",
+         "pm.test(\"foto-do-cliente (DEC-218): sem login, ninguem na fila traz client_photo_url\", () => {",
+         "  const r = pm.response.json();",
+         "  r.professionals.forEach(p => {",
+         "    [p.current_attendance].concat(p.waiting_list || []).filter(Boolean).forEach(a => pm.expect(a).to.not.have.property(\"client_photo_url\"));",
+         "  });",
          "});"
         ],
         "type": "text/javascript"

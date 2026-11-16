@@ -14,6 +14,8 @@ public interface UserRepository {
 
     Optional<BaseUser> findById(UUID id);
 
+    List<BaseUser> findAllById(java.util.Collection<UUID> ids);
+
     Optional<BaseUser> findByEmail(String email);
 
     Optional<BaseUser> findByEmailWithRoles(String email);

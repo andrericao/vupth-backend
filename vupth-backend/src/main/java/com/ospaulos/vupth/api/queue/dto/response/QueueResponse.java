@@ -37,6 +37,12 @@ public record QueueResponse(
                 totalEstimatedMinutes, totalElapsedMinutes, totalRemainingMinutes, inAttendance, null);
     }
 
+    /** A mesma fila com a espera trocada (foto-do-cliente). */
+    public QueueResponse withAttendancesInQueue(List<AttendanceInQueueResponse> list) {
+        return new QueueResponse(professionalId, professionalName, establishmentId, establishmentName, size,
+                list, totalEstimatedMinutes, totalElapsedMinutes, totalRemainingMinutes, inAttendance, paymentStatus);
+    }
+
     /** A mesma fila, com o pagamento do atendimento finalizado (finish-com-payment-status). */
     public QueueResponse withPaymentStatus(PaymentStatus status) {
         return new QueueResponse(professionalId, professionalName, establishmentId, establishmentName, size,

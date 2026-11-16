@@ -35,6 +35,11 @@ public class UserRepositoryAdapter implements UserRepository {
     }
 
     @Override
+    public List<BaseUser> findAllById(java.util.Collection<UUID> ids) {
+        return ids.isEmpty() ? List.of() : jpaRepository.findAllById(ids);
+    }
+
+    @Override
     public Optional<BaseUser> findByEmail(String email) {
         return jpaRepository.findByEmailWithRoles(email);
     }

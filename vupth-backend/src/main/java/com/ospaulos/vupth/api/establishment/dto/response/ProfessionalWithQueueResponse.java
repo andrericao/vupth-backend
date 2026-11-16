@@ -112,6 +112,13 @@ public record ProfessionalWithQueueResponse(
         }
     }
 
+    /** A mesma linha com o atendimento atual e a espera trocados (foto-do-cliente). */
+    public ProfessionalWithQueueResponse withAttendances(AttendanceInQueueResponse current, List<AttendanceInQueueResponse> waiting) {
+        return new ProfessionalWithQueueResponse(id, name, specialty, nickname, isAvailable, workStatus, acceptingNew,
+                availability, current, waiting, queueCount, estimatedWaitMinutes, ratingAverage, ratingCount,
+                serviceItems, profileImageUrl, operationMode, contactPhone, showPosition);
+    }
+
     public static ProfessionalWithQueueResponse fromEntity(
             Professional professional,
             Attendance currentAttendance,
