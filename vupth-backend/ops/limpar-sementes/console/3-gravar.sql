@@ -13,9 +13,10 @@ BEGIN
   CREATE TEMP TABLE conta_alvo ON COMMIT DROP AS SELECT id FROM conta_sai;
   CREATE TEMP TABLE alvo_est ON COMMIT DROP AS
     SELECT id FROM establishment
-    WHERE id IN ('6908671e-aa13-7cfa-d99c-fea4a4102d66', '6c0e76f9-631b-1f6f-21c5-ddb8b9a21972',
-                 '07c4550f-027c-510e-add7-cc35591ca385', '4143d102-c041-55a1-bb53-0b6407708a9b')
-       OR owner_id IN (SELECT id FROM conta_sai);
+    WHERE lower(trim(name)) <> 'vupth demo'
+      AND (id IN ('6908671e-aa13-7cfa-d99c-fea4a4102d66', '6c0e76f9-631b-1f6f-21c5-ddb8b9a21972',
+                  '07c4550f-027c-510e-add7-cc35591ca385', '4143d102-c041-55a1-bb53-0b6407708a9b')
+           OR owner_id IN (SELECT id FROM conta_sai));
   CREATE TEMP TABLE alvo_prof ON COMMIT DROP AS
     SELECT id FROM professional WHERE establishment_id IN (SELECT id FROM alvo_est) OR id IN (SELECT id FROM conta_sai);
   CREATE TEMP TABLE alvo_att ON COMMIT DROP AS
@@ -25,8 +26,9 @@ BEGIN
      OR EXISTS (SELECT 1 FROM attendance WHERE id NOT IN (SELECT id FROM alvo_att)
                   AND (client_id IN (SELECT id FROM conta_sai) OR professional_id IN (SELECT id FROM conta_sai)))
      OR EXISTS (SELECT 1 FROM establishment WHERE id IN (SELECT id FROM alvo_est) AND owner_id NOT IN (SELECT id FROM conta_sai))
+     OR EXISTS (SELECT 1 FROM establishment WHERE id NOT IN (SELECT id FROM alvo_est) AND owner_id IN (SELECT id FROM conta_sai))
      OR EXISTS (SELECT 1 FROM user_roles WHERE base_user_id IN (SELECT id FROM conta_sai) AND role_type = 'ADMIN') THEN
-    RAISE EXCEPTION 'PAREI: a semente tocaria dado real (atendimento, loja ou conta ADMIN). Nada foi apagado.';
+    RAISE EXCEPTION 'PAREI: a semente tocaria dado real (atendimento, loja ou conta ADMIN; ou deixaria loja, como a Vupth Demo, com dono de semente). Nada foi apagado.';
   END IF;
   SELECT count(*) INTO lojas0 FROM establishment;
   SELECT count(*) INTO prof0 FROM professional;
