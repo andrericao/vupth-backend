@@ -25,11 +25,17 @@ public class ClientQueueController {
     */
 
     private final ClientService clientService;
+    private final com.ospaulos.vupth.domain.attendance.service.ClientPhotoService clientPhotoService;
 
     @GetMapping("/{professionalId}/queue")
-    public ResponseEntity<QueueResponse> getProfessionalQueue(@PathVariable UUID professionalId, @RequestParam UUID establishmentId){
+    public ResponseEntity<QueueResponse> getProfessionalQueue(
+            @PathVariable UUID professionalId, @RequestParam UUID establishmentId,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+            com.ospaulos.vupth.infrastructure.security.jwt.filter.UserDetailsImpl user){
 
-        final QueueResponse queue = clientService.getCompleteQueueInfo(professionalId, establishmentId);
+        // foto-do-cliente (DEC-218/220): nesta rota so o dono da loja recebe a foto
+        final QueueResponse queue = clientPhotoService.forOwnerQueue(
+                clientService.getCompleteQueueInfo(professionalId, establishmentId), user != null ? user.getUserId() : null);
 
         return ResponseEntity.status(HttpStatus.OK).body(queue);
     }

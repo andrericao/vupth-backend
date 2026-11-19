@@ -286,6 +286,25 @@ class BaseUserTest {
     }
 
     @Test
+    @DisplayName("anonymize troca nome, sobrenome e e-mail por texto aleatorio, sem o id nem o nome antigo (DEC-219)")
+    void anonymizeUsesRandomText() {
+        String oldFirst = user.getFirstName();
+        String oldEmail = user.getEmail();
+        var other = user;
+        other.anonymize("x");
+        String first = other.getFirstName();
+        String last = other.getLastName();
+        String email = other.getEmail();
+
+        assertThat(first).matches("[0-9a-f]{12}").isNotEqualTo(oldFirst);
+        assertThat(last).matches("[0-9a-f]{12}").isNotEqualTo(first);
+        assertThat(email).matches("[0-9a-f]{24}@deleted\\.invalid").isNotEqualTo(oldEmail);
+        if (user.getId() != null) {
+            assertThat(email).doesNotContain(user.getId().toString());
+        }
+    }
+
+    @Test
     @DisplayName("anonymize apaga o CPF (DEC-164): a conta removida nao identifica a pessoa")
     void anonymizeClearsCpf() {
         user.setCpf("52998224725");

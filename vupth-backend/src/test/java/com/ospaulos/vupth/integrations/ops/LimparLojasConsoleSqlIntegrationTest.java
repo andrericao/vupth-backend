@@ -139,13 +139,13 @@ class LimparLojasConsoleSqlIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM attendance WHERE id = ?::uuid", Long.class, attendanceId)).isZero();
             // dono/profissional que nunca foi cliente: sai, anonimizado como o "excluir conta"
             assertThat(jdbc.queryForObject("SELECT email FROM base_user WHERE id = ?::uuid", String.class, pro.id()))
-                    .startsWith("deleted-").endsWith("@deleted.invalid");
+                    .endsWith("@deleted.invalid");
             assertThat(roles(pro.id())).isEmpty();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM account_deletion_ledger WHERE id_hash = encode(sha256(?::bytea), 'hex')",
                     Long.class, pro.id())).isOne();
             // foi cliente de um atendimento: a conta fica, sem o papel de dono
             assertThat(jdbc.queryForObject("SELECT email FROM base_user WHERE id = ?::uuid", String.class, client.id()))
-                    .doesNotStartWith("deleted-");
+                    .doesNotEndWith("@deleted.invalid");
             assertThat(roles(client.id())).contains("CLIENT").doesNotContain("OWNER", "PROFESSIONAL");
             // ADMIN: nada muda na conta
             assertThat(roles(admin.id())).contains("ADMIN", "OWNER");

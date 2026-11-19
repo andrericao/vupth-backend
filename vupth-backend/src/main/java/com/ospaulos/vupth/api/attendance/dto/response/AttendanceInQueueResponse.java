@@ -38,8 +38,19 @@ public record AttendanceInQueueResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("payment_status")
         com.ospaulos.vupth.domain.payment.PaymentStatus paymentStatus,
         // cupom-ativado-em-configuracoes: o desconto do cupom; o totalValue ja vem com ele
-        @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount
+        @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount,
+        // foto-do-cliente (DEC-218/220): so o profissional da fila e o dono recebem; para os demais fica nulo e nao sai no JSON
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @com.fasterxml.jackson.annotation.JsonProperty("client_photo_url") String clientPhotoUrl
 ) {
+
+    /** A mesma linha com a foto do cliente (so o {@code ClientPhotoService} chama, para quem pode ver). */
+    public AttendanceInQueueResponse withClientPhotoUrl(String url) {
+        return new AttendanceInQueueResponse(id, establishmentId, establishmentName, professionalId, professionalName,
+                clientId, clientName, services, status, totalValue, scheduledTime, estimatedMinutes, durationInMinutes,
+                isIntent, targetTime, placedAfterBreak, paymentStatus, discount, url);
+    }
+
     public static AttendanceInQueueResponse fromEntity(Attendance attendance) {
 
         UUID clientId = attendance.getClient() != null ? attendance.getClient().getId() : null;
@@ -67,7 +78,8 @@ public record AttendanceInQueueResponse(
                 attendance.getTargetTime(),
                 attendance.isPlacedAfterBreak(),
                 attendance.getEffectivePaymentStatus(),
-                attendance.getDiscount()
+                attendance.getDiscount(),
+                null
         );
     }
 
