@@ -19,8 +19,12 @@ import org.springframework.stereotype.Component;
 @Profile("prod")
 public class SeedGuard {
 
-    static final String COUNT_SQL =
-            "SELECT COUNT(*) FROM databasechangelog WHERE author = 'vupth-seed' OR id LIKE 'seed-%' OR id LIKE '012-%seed%'";
+    /** Contas @seed.dev ainda ativas + lojas de semente. As linhas do databasechangelog ficam para sempre (historico), entao nao entram. */
+    static final String COUNT_SQL = """
+            SELECT (SELECT count(*) FROM base_user WHERE lower(email) LIKE '%@seed.dev' AND deleted_at IS NULL)
+                 + (SELECT count(*) FROM establishment WHERE id IN ('6908671e-aa13-7cfa-d99c-fea4a4102d66',
+                      '6c0e76f9-631b-1f6f-21c5-ddb8b9a21972', '07c4550f-027c-510e-add7-cc35591ca385',
+                      '4143d102-c041-55a1-bb53-0b6407708a9b'))""";
 
     private final JdbcTemplate jdbc;
     private final boolean strict;
@@ -40,9 +44,9 @@ public class SeedGuard {
         Integer n = jdbc.queryForObject(COUNT_SQL, Integer.class);
         int count = n == null ? 0 : n;
         if (count > 0) {
-            log.error("[SEED] {} changeset(s) de semente no databasechangelog da PRODUCAO: limpar o banco (ops/limpar-lojas-teste)", count);
+            log.error("[SEED] {} conta(s)/loja(s) de semente na PRODUCAO: limpar com ops/limpar-sementes", count);
             if (strict) {
-                throw new IllegalStateException("Semente na producao: " + count + " changeset(s)");
+                throw new IllegalStateException("Semente na producao: " + count + " conta(s)/loja(s)");
             }
         }
         return count;
