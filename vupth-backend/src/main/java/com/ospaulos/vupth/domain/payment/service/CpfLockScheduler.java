@@ -14,19 +14,18 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 
 /**
- * DEC-273: de hora em hora, a varredura da trava ({@link CpfLockSweep}) e o aviso do CPF do dia ({@link CpfReminderService}). Mesmo molde do
+ * DEC-273: de hora em hora, o aviso da manha aos agendados do dia nas lojas e profissionais travados ({@link CpfLockSweep}). Mesmo molde do
  * {@code DataRetentionScheduler}: timer proprio e a trava entre instancias do {@link ClusterLock}.
  */
 @Slf4j
 @Component
-public class CpfReminderScheduler {
+public class CpfLockScheduler {
 
     static final Duration PERIOD = Duration.ofHours(1);
 
-    private final CpfReminderService reminders;
     private final CpfLockSweep sweep;
 
-    @Value("${vupth.cpf-reminder.auto-arm:true}")
+    @Value("${vupth.cpf-lock.auto-arm:true}")
     private boolean autoArm = true;
 
     @Autowired(required = false)
@@ -34,22 +33,19 @@ public class CpfReminderScheduler {
 
     private ThreadPoolTaskScheduler taskScheduler;
 
-    public CpfReminderScheduler(CpfReminderService reminders, CpfLockSweep sweep) {
-        this.reminders = reminders;
+    public CpfLockScheduler(CpfLockSweep sweep) {
         this.sweep = sweep;
     }
 
-    /** A varredura da trava (uma vez por virada) e o aviso do dia. */
     private void cycle() {
         sweep.sweepIfDue();
-        reminders.remindIfDue();
     }
 
     @PostConstruct
     void init() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(1);
-        scheduler.setThreadNamePrefix("cpf-reminder-");
+        scheduler.setThreadNamePrefix("cpf-lock-");
         scheduler.setDaemon(true);
         scheduler.initialize();
         this.taskScheduler = scheduler;
@@ -65,11 +61,11 @@ public class CpfReminderScheduler {
     @EventListener(ApplicationReadyEvent.class)
     public void onBoot() {
         if (!autoArm) {
-            log.info("[CPF] aviso do dia — auto-arm desligado (profile de teste)");
+            log.info("[CPF] trava — auto-arm desligado (profile de teste)");
             return;
         }
         taskScheduler.scheduleAtFixedRate(this::runCycle, PERIOD);
-        log.info("[CPF] aviso do dia — ciclo armado a cada {}", PERIOD);
+        log.info("[CPF] trava — ciclo armado a cada {}", PERIOD);
     }
 
     /** Um ciclo, com a trava entre instancias. Nunca lanca: o timer nao pode morrer. */
@@ -78,10 +74,10 @@ public class CpfReminderScheduler {
             if (clusterLock == null) {
                 cycle();
             } else {
-                clusterLock.runExclusive("cpf-reminder", this::cycle);
+                clusterLock.runExclusive("cpf-lock", this::cycle);
             }
         } catch (Exception e) {
-            log.warn("[CPF] aviso do dia — falha no ciclo: {}", e.getMessage());
+            log.warn("[CPF] trava — falha no ciclo: {}", e.getMessage());
         }
     }
 }

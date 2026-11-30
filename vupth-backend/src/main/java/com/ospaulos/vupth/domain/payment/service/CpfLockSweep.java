@@ -4,6 +4,7 @@ import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
 import com.ospaulos.vupth.domain.attendance.service.AttendanceService;
 import com.ospaulos.vupth.domain.setting.AppSettingService;
+import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,17 +15,18 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 /**
- * DEC-273 (cpf-prazo-e-trava), na hora da trava (meia-noite do dia X): os agendados (INTENTION) do dia X em diante com a loja do
- * dono sem CPF ou com o profissional sem CPF sao cancelados <b>sem multa</b> e o cliente recebe o push. A fila viva nao e mexida:
- * quem ja esta nela e atendido, ninguem novo entra (o {@link CpfLock} recusa) e a loja nao reabre. Roda uma vez por virada (o dia
- * gravado em {@link #SWEPT_FOR}); desligar e religar o Asaas abre outra virada, e outra varredura.
+ * DEC-273 (cpf-prazo-e-trava, corrigida em 30/11): com a trava valendo, todo dia de manha (a partir das 7h da loja) os agendados
+ * (INTENTION) do dia com a loja do dono sem CPF ou com o profissional sem CPF recebem o aviso de loja (ou profissional) indisponivel
+ * e sao cancelados <b>sem multa</b> (senao a promocao os poria numa fila que ninguem atende). A fila viva nao e mexida: quem ja
+ * esta nela e atendido e ninguem novo entra (o {@link CpfLock} recusa). Uma vez por dia (o dia gravado em {@link #SWEPT_DAY}).
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class CpfLockSweep {
 
-    static final String SWEPT_FOR = "cpf.lock.swept_for";
+    static final String SWEPT_DAY = "cpf.lock.swept_day";
+    static final int MORNING_HOUR = 7;
     public static final String PUSH_TYPE = "ENTRY_CANCELLED_UNAVAILABLE";
     public static final String STORE_UNAVAILABLE = "STORE_UNAVAILABLE";
     public static final String PROFESSIONAL_UNAVAILABLE = "PROFESSIONAL_UNAVAILABLE";
@@ -35,16 +37,25 @@ public class CpfLockSweep {
     private final AttendanceService attendanceService;
     private final PushNotificationPublisher push;
 
-    /** Devolve quantos agendados foram cancelados (0 se a trava nao vale ou se esta virada ja foi varrida). */
-    @Transactional
     public int sweepIfDue() {
-        OffsetDateTime starts = gateway.cpfLockStartsAt();
-        if (starts == null || !gateway.cpfRequired() || starts.toString().equals(settings.text(SWEPT_FOR))) {
+        return sweepIfDue(java.time.ZonedDateTime.now(BusinessClock.zone()));
+    }
+
+    /** Devolve quantos agendados do dia foram avisados e cancelados (0 se a trava nao vale, antes das 7h ou se o dia ja foi). */
+    @Transactional
+    public int sweepIfDue(java.time.ZonedDateTime now) {
+        java.time.ZonedDateTime local = now.withZoneSameInstant(BusinessClock.zone());
+        java.time.LocalDate today = local.toLocalDate();
+        if (!gateway.cpfRequired() || local.getHour() < MORNING_HOUR || today.toString().equals(settings.text(SWEPT_DAY))) {
             return 0;
         }
-        settings.setText(SWEPT_FOR, starts.toString(), null);
+        settings.setText(SWEPT_DAY, today.toString(), null);
+        OffsetDateTime dayEnd = today.plusDays(1).atStartOfDay(BusinessClock.zone()).toOffsetDateTime();
         int cancelled = 0;
-        for (Attendance a : attendances.findIntentionsFrom(starts)) {
+        for (Attendance a : attendances.findIntentionsFrom(today.atStartOfDay(BusinessClock.zone()).toOffsetDateTime())) {
+            if (a.getDesiredTime() != null && !a.getDesiredTime().isBefore(dayEnd)) {
+                break; // ordenados pelo horario: o resto e de outro dia (avisado na manha dele)
+            }
             String reason = a.getEstablishment() != null && CpfLock.ownerWithoutCpf(a.getEstablishment()) ? STORE_UNAVAILABLE
                     : a.getProfessional() != null && !CpfLock.hasCpf(a.getProfessional().getBaseUser()) ? PROFESSIONAL_UNAVAILABLE
                     : null;
@@ -55,7 +66,7 @@ public class CpfLockSweep {
             cancelled++;
             notifyClient(a, reason);
         }
-        log.info("[CPF] trava de {}: {} agendados cancelados sem multa", starts, cancelled);
+        log.info("[CPF] trava, manha de {}: {} agendados do dia avisados e cancelados sem multa", today, cancelled);
         return cancelled;
     }
 
@@ -65,8 +76,8 @@ public class CpfLockSweep {
         }
         String title = STORE_UNAVAILABLE.equals(reason) ? "Loja indisponível" : "Profissional indisponível";
         String who = STORE_UNAVAILABLE.equals(reason)
-                ? "A loja " + a.getEstablishment().getName() + " ficou indisponível."
-                : "O profissional que você agendou ficou indisponível.";
+                ? "A loja " + a.getEstablishment().getName() + " está indisponível hoje."
+                : "O profissional que você agendou está indisponível hoje.";
         try {
             push.notifyUser(a.getClient().getId(), title, who + " Seu agendamento foi cancelado, sem multa.",
                     Map.of("type", PUSH_TYPE, "reason", reason, "attendanceId", a.getId().toString(),

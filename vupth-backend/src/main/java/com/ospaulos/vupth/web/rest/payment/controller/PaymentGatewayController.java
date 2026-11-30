@@ -30,9 +30,12 @@ public class PaymentGatewayController {
                         // DEC-273: a trava do CPF ja vale (Asaas REAL e o prazo de 7 dias vencido)
                         @JsonProperty("cpf_required") Boolean cpfRequired,
                         // DEC-273: o usuario logado recebe dinheiro (dono ou profissional) e esta sem CPF; null sem login ou cliente
-                        @JsonProperty("cpf_pending") Boolean cpfPending) {
+                        @JsonProperty("cpf_pending") Boolean cpfPending,
+                        // DEC-273: a 00:00 (fuso da loja, enviada com Z) em que a trava comeca; null sem o Asaas REAL ligado.
+                        // O Partner mostra o aviso ao abrir a loja ou a fila, com este prazo, e so abre depois do "Ciente".
+                        @JsonProperty("cpf_deadline") java.time.OffsetDateTime cpfDeadline) {
         public State(boolean connected, String mode) {
-            this(connected, mode, null, null, null);
+            this(connected, mode, null, null, null, null);
         }
     }
 
@@ -57,11 +60,16 @@ public class PaymentGatewayController {
         Boolean pending = user != null && cpfLock != null && cpfLock.pending(user.getUserId()) ? Boolean.TRUE
                 : (user != null && cpfLock != null ? Boolean.FALSE : null);
         return ResponseEntity.ok(new State(connected, connected ? gateway.mode() : null, notice,
-                gateway.cpfRequired(), pending));
+                gateway.cpfRequired(), pending, utc(gateway.cpfLockStartsAt())));
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
+
+    /** DEC-274: instante com Z. */
+    private static java.time.OffsetDateTime utc(java.time.OffsetDateTime at) {
+        return at == null ? null : at.withOffsetSameInstant(java.time.ZoneOffset.UTC);
+    }
 
     @GetMapping("/admin/settings/asaas-connection")
     public ResponseEntity<AdminState> adminState() {

@@ -58,6 +58,7 @@ class CpfLockIntegrationTest {
     void lockOn() {
         when(gateway.cpfRequired()).thenReturn(true);
         when(gateway.notice()).thenReturn(Optional.empty());
+        when(gateway.cpfLockStartsAt()).thenReturn(java.time.OffsetDateTime.parse("2026-12-07T03:00:00Z"));
     }
 
     private void setCpf(String userId, String cpf) {
@@ -107,7 +108,8 @@ class CpfLockIntegrationTest {
         mvc.perform(get("/payment-gateway").header("Authorization", s.owner().token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cpf_required").value(true))
-                .andExpect(jsonPath("$.cpf_pending").value(true));
+                .andExpect(jsonPath("$.cpf_pending").value(true))
+                .andExpect(jsonPath("$.cpf_deadline").value(org.hamcrest.Matchers.startsWith("2026-12-07T03:00")));
 
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         cutRequest(client.token(), s.owner().id(), s)
