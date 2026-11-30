@@ -40,7 +40,7 @@ class AffiliationNotifierTest {
     @Mock EmailSender emailSender;
     AffiliationNotifier notifier;
 
-    static final String BAIXAR = "https://vupth-partner.pages.dev/baixar";
+    static final String BAIXAR = "https://parceiro.vupth.com/baixar";
 
     private final UUID ownerId = UUID.randomUUID();
     private final UUID professionalId = UUID.randomUUID();

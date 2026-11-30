@@ -44,7 +44,7 @@ public class AffiliationNotifier {
     private final String partnerDownloadUrl;
 
     public AffiliationNotifier(PushNotificationPublisher pushPublisher, EmailSender emailSender,
-                               @Value("${vupth.partner.download-url:https://vupth-partner.pages.dev/baixar}")
+                               @Value("${vupth.partner.download-url:https://parceiro.vupth.com/baixar}")
                                String partnerDownloadUrl) {
         this.pushPublisher = pushPublisher;
         this.emailSender = emailSender;
