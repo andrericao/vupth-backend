@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 
 /**
- * DEC-273: confere de hora em hora se o aviso do CPF do dia ja saiu ({@link CpfReminderService}). Mesmo molde do
+ * DEC-273: de hora em hora, a varredura da trava ({@link CpfLockSweep}) e o aviso do CPF do dia ({@link CpfReminderService}). Mesmo molde do
  * {@code DataRetentionScheduler}: timer proprio e a trava entre instancias do {@link ClusterLock}.
  */
 @Slf4j
@@ -24,6 +24,7 @@ public class CpfReminderScheduler {
     static final Duration PERIOD = Duration.ofHours(1);
 
     private final CpfReminderService reminders;
+    private final CpfLockSweep sweep;
 
     @Value("${vupth.cpf-reminder.auto-arm:true}")
     private boolean autoArm = true;
@@ -33,8 +34,15 @@ public class CpfReminderScheduler {
 
     private ThreadPoolTaskScheduler taskScheduler;
 
-    public CpfReminderScheduler(CpfReminderService reminders) {
+    public CpfReminderScheduler(CpfReminderService reminders, CpfLockSweep sweep) {
         this.reminders = reminders;
+        this.sweep = sweep;
+    }
+
+    /** A varredura da trava (uma vez por virada) e o aviso do dia. */
+    private void cycle() {
+        sweep.sweepIfDue();
+        reminders.remindIfDue();
     }
 
     @PostConstruct
@@ -68,9 +76,9 @@ public class CpfReminderScheduler {
     void runCycle() {
         try {
             if (clusterLock == null) {
-                reminders.remindIfDue();
+                cycle();
             } else {
-                clusterLock.runExclusive("cpf-reminder", reminders::remindIfDue);
+                clusterLock.runExclusive("cpf-reminder", this::cycle);
             }
         } catch (Exception e) {
             log.warn("[CPF] aviso do dia — falha no ciclo: {}", e.getMessage());

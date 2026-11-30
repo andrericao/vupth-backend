@@ -448,6 +448,18 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
+    public void cancelIntentionWithoutFine(Attendance attendance) {
+        if (attendance.getStatus() != AttendanceStatus.INTENTION) {
+            return;
+        }
+        attendance.setStatus(AttendanceStatus.CANCELLED);
+        releaseOpenCharge(attendance);
+        attendanceRepository.save(attendance);
+        log.info("[Intention] cancelada pelo sistema, sem multa (DEC-273) id={}", attendance.getId());
+    }
+
+    @Override
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public IntentionAgendaResponse getProfessionalAgenda(UUID professionalId) {
         Professional professional = professionalRepository.findById(professionalId)

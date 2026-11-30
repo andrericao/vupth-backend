@@ -167,6 +167,14 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     """)
     List<Attendance> findIntentionsOrderedByDesiredTime(org.springframework.data.domain.Pageable pageable);
 
+    /** DEC-273: os agendados (INTENTION) a partir de um instante — a varredura da trava do CPF. */
+    @Query("""
+        SELECT a FROM Attendance a
+        WHERE a.status = 'INTENTION' AND a.desiredTime >= :from
+        ORDER BY a.desiredTime ASC
+    """)
+    List<Attendance> findIntentionsFrom(@Param("from") java.time.OffsetDateTime from);
+
     /**
      * A intencao de MENOR {@code desiredTime} em todo o sistema (a "cabeca" da agenda) ou vazio se
      * nao houver nenhuma. Fonte da verdade do gatilho de promocao — o timer e apenas um palpite; a

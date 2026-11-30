@@ -56,6 +56,8 @@ class CpfReminderServiceTest {
     private void real(OffsetDateTime changesAt) {
         when(gateway.changesAtIfConnected()).thenReturn(Optional.of(changesAt));
         when(gateway.mode()).thenReturn("REAL");
+        when(gateway.cpfLockStartsAt()).thenReturn(changesAt.atZoneSameInstant(BusinessClock.zone()).toLocalDate()
+                .atStartOfDay(BusinessClock.zone()).toOffsetDateTime());
     }
 
     @Test

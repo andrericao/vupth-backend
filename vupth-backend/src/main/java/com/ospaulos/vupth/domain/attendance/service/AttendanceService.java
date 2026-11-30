@@ -156,6 +156,9 @@ public interface AttendanceService {
      */
     public void cancelIntention(UUID attendanceId, UUID clientId);
 
+    /** DEC-273: o sistema cancela o agendamento, sem multa (loja ou profissional travado pelo CPF). */
+    void cancelIntentionWithoutFine(com.ospaulos.vupth.domain.attendance.model.Attendance attendance);
+
     /**
      * Backlog #4 (fatia 2 — visao de agenda) — agenda de UM profissional: as suas intencoes futuras
      * ({@code INTENTION}, fora da fila viva), congeladas no estimado da criacao, ordenadas por horario,

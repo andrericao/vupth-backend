@@ -134,4 +134,23 @@ class GatewayTurnaroundTest {
         assertThat(gateway(SANDBOX, true, opened.toString()).changesAtIfConnected()).isEmpty();
         assertThat(gateway(REAL, true, null).changesAtIfConnected()).isEmpty();
     }
+
+    @Test
+    @DisplayName("DEC-273: a trava do CPF comeca na meia-noite (fuso da loja) do dia em que o aviso acaba, antes da hora da virada")
+    void cpfLockStartsAtMidnightOfDayX() {
+        var zone = com.ospaulos.vupth.domain.shared.BusinessClock.zone();
+        // a virada cai hoje, daqui a 1 minuto: o pagamento ainda nao virou, mas a trava ja vale desde a meia-noite
+        OffsetDateTime opened = OffsetDateTime.now().plusMinutes(1).minusDays(PaymentGatewayService.NOTICE_DAYS);
+        PaymentGatewayService g = gateway(REAL, true, opened.toString());
+
+        var changes = opened.plusDays(PaymentGatewayService.NOTICE_DAYS);
+        assertThat(g.cpfLockStartsAt()).isEqualTo(
+                changes.atZoneSameInstant(zone).toLocalDate().atStartOfDay(zone).toOffsetDateTime());
+        boolean sameDay = changes.atZoneSameInstant(zone).toLocalDate().equals(java.time.LocalDate.now(zone));
+        assertThat(g.cpfRequired()).isEqualTo(sameDay);
+        assertThat(g.connected()).isFalse();
+
+        assertThat(gateway(SANDBOX, true, opened.toString()).cpfLockStartsAt()).isNull();
+        assertThat(gateway(REAL, false, opened.toString()).cpfRequired()).isFalse();
+    }
 }

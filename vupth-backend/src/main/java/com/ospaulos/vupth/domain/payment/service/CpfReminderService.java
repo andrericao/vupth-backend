@@ -55,8 +55,9 @@ public class CpfReminderService {
         }
         settings.setText(LAST_DAY, today.toString(), null);
 
-        boolean locked = !now.toOffsetDateTime().isBefore(changesAt);
-        String day = changesAt.atZoneSameInstant(BusinessClock.zone()).format(DateTimeFormatter.ofPattern("dd/MM"));
+        OffsetDateTime lockStarts = gateway.cpfLockStartsAt();
+        boolean locked = lockStarts != null && !now.toOffsetDateTime().isBefore(lockStarts);
+        String day = (lockStarts != null ? lockStarts : changesAt).atZoneSameInstant(BusinessClock.zone()).format(DateTimeFormatter.ofPattern("dd/MM"));
         String title = locked ? "Informe o seu CPF para voltar a atender" : "Informe o seu CPF até " + day;
         String body = locked
                 ? "Sem o CPF, os clientes não conseguem entrar na sua fila nem agendar. Informe o CPF nas Configurações."

@@ -90,9 +90,20 @@ public class PaymentGatewayService {
         return changes == null || !java.time.OffsetDateTime.now().isBefore(changes);
     }
 
-    /** Sem CPF o profissional nao abre: so com o Asaas REAL valendo (virada feita). */
+    /**
+     * Sem CPF nao abre nem recebe cliente (DEC-163/164, DEC-273): so com o Asaas REAL ligado, a partir da <b>meia-noite</b> (fuso da
+     * loja) do dia em que o aviso de 7 dias acaba — no dia X a loja ou o profissional sem CPF ja nao abre.
+     */
     public boolean cpfRequired() {
-        return real() && connected();
+        java.time.OffsetDateTime starts = cpfLockStartsAt();
+        return starts != null && !java.time.OffsetDateTime.now().isBefore(starts);
+    }
+
+    /** DEC-273: a meia-noite do dia X (o dia em que o aviso acaba); {@code null} sem o Asaas REAL ligado. */
+    public java.time.OffsetDateTime cpfLockStartsAt() {
+        java.time.OffsetDateTime changes = real() && flagOn() ? changesAt() : null;
+        return changes == null ? null : changes.atZoneSameInstant(com.ospaulos.vupth.domain.shared.BusinessClock.zone())
+                .toLocalDate().atStartOfDay(com.ospaulos.vupth.domain.shared.BusinessClock.zone()).toOffsetDateTime();
     }
 
     /** SANDBOX ou REAL (pela URL); so quer dizer algo com a conexao ligada. */
