@@ -17,7 +17,12 @@
        "script": {
         "exec": [
          "pm.test(\"Status 200 - no ar\", () => pm.response.to.have.status(200));",
-         "pm.test(\"status UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+         "pm.test(\"status UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));",
+         "pm.test(\"cabecalhos-da-api: CSP, Referrer-Policy e Permissions-Policy\", () => {",
+         "  pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.eql(\"default-src 'none'; frame-ancestors 'none'\");",
+         "  pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.eql(\"no-referrer\");",
+         "  pm.expect(pm.response.headers.get(\"Permissions-Policy\")).to.eql(\"geolocation=(), camera=(), microphone=()\");",
+         "});"
         ],
         "type": "text/javascript"
        }

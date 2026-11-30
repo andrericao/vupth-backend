@@ -28,6 +28,10 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 
@@ -42,6 +46,16 @@ import java.util.List;
 @EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    /** cabecalhos-da-api: API so de JSON, nada carrega nem emoldura. */
+    static final String API_CSP = "default-src 'none'; frame-ancestors 'none'";
+    static final String PERMISSIONS_POLICY = "geolocation=(), camera=(), microphone=()";
+
+    /** O Swagger UI e HTML com script (so fora da producao): fica sem a CSP estrita. */
+    static boolean isSwaggerUi(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.equals("/swagger-ui.html") || path.startsWith("/swagger-ui/");
+    }
 
     @Value("${jwt.public.key}")
     private RSAPublicKey publicKey;
@@ -330,7 +344,15 @@ public class SecurityConfig {
                         .requestMatcher(request -> request.isSecure()
                                 || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto")))
                         .maxAgeInSeconds(31_536_000)
-                        .includeSubDomains(true)))
+                        .includeSubDomains(true))
+                        // cabecalhos-da-api (29/11, SecurityHeaders C): a API so devolve JSON, entao nada carrega,
+                        // nada emoldura e nada vaza a origem. Vale para 200, 401, 403 e 404 (o filtro escreve antes).
+                        // A CSP estrita pula o Swagger UI (HTML com script; so fora da producao), senao ele quebra.
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
+                                request -> !isSwaggerUi(request),
+                                new StaticHeadersWriter("Content-Security-Policy", API_CSP)))
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", PERMISSIONS_POLICY)))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .oauth2ResourceServer(
                         oauth2 -> oauth2
