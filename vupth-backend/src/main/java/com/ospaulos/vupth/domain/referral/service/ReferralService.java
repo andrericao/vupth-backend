@@ -62,7 +62,7 @@ public class ReferralService {
     public ReferralService(ReferralCodeRepository codeRepository, ReferralRepository referralRepository,
                            ReferralCreditRepository creditRepository, UserRepository userRepository,
                            CampaignRedemptionRepository redemptionRepository, CampaignRepository campaignRepository,
-                           @Value("${vupth.referral.link-base:https://vupth.pages.dev/i/}") String linkBase) {
+                           @Value("${vupth.referral.link-base:https://app.vupth.com/i/}") String linkBase) {
         this.codeRepository = codeRepository;
         this.referralRepository = referralRepository;
         this.creditRepository = creditRepository;

@@ -48,7 +48,7 @@ class ReferralServiceTest {
     private final com.ospaulos.vupth.domain.campaign.repository.CampaignRepository campaignRepository =
             mock(com.ospaulos.vupth.domain.campaign.repository.CampaignRepository.class);
     private final ReferralService service = new ReferralService(codeRepository, referralRepository, creditRepository,
-            userRepository, redemptionRepository, campaignRepository, "https://vupth.pages.dev/i/");
+            userRepository, redemptionRepository, campaignRepository, "https://app.vupth.com/i/");
 
     private final UUID referrerId = UUID.randomUUID();
     private final UUID clientId = UUID.randomUUID();
@@ -86,7 +86,7 @@ class ReferralServiceTest {
         ReferralMeResponse r = service.me(referrerId);
 
         assertThat(r.code()).matches("[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}");
-        assertThat(r.link()).isEqualTo("https://vupth.pages.dev/i/" + r.code());
+        assertThat(r.link()).isEqualTo("https://app.vupth.com/i/" + r.code());
         assertThat(r.referredClients()).isEqualTo(3);
         assertThat(r.creditedClients()).isEqualTo(2);
         assertThat(r.toReceive()).isEqualByComparingTo("10.00");
@@ -184,7 +184,7 @@ class ReferralServiceTest {
         assertThat(r.campaigns().get(1).received()).isEqualByComparingTo("9.00");
         assertThat(r.campaigns().get(1).pendingRelease()).isEqualByComparingTo("0");
         assertThat(r.campaigns().get(0).campaignId()).isEqualTo(open.getId());
-        assertThat(r.campaigns().get(0).link()).isEqualTo("https://vupth.pages.dev/i/K7M2QX?c=" + open.getId());
+        assertThat(r.campaigns().get(0).link()).isEqualTo("https://app.vupth.com/i/K7M2QX?c=" + open.getId());
         assertThat(r.campaigns().get(0).referredClients()).isEqualTo(4);
         assertThat(r.campaigns().get(0).creditedClients()).isEqualTo(1);
         assertThat(r.pendingRelease()).isEqualByComparingTo("7.50");
