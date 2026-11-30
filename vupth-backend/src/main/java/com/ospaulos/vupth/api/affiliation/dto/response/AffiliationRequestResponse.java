@@ -2,7 +2,9 @@ package com.ospaulos.vupth.api.affiliation.dto.response;
 
 import com.ospaulos.vupth.domain.affiliation.model.AffiliationRequest;
 
-import java.time.LocalDateTime;
+import com.ospaulos.vupth.domain.shared.Utc;
+
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 public record AffiliationRequestResponse(
@@ -13,8 +15,9 @@ public record AffiliationRequestResponse(
         String establishmentName,
         String type,
         String status,
-        LocalDateTime createdAt,
-        LocalDateTime resolvedAt
+        // DEC-274: instantes com Z
+        OffsetDateTime createdAt,
+        OffsetDateTime resolvedAt
 ) {
     public static AffiliationRequestResponse fromEntity(AffiliationRequest ar) {
         String profName = ar.getProfessional().getBaseUser() != null
@@ -29,8 +32,8 @@ public record AffiliationRequestResponse(
                 ar.getEstablishment().getName(),
                 ar.getType().name(),
                 ar.getStatus().name(),
-                ar.getCreatedAt(),
-                ar.getResolvedAt()
+                Utc.of(ar.getCreatedAt()),
+                Utc.of(ar.getResolvedAt())
         );
     }
 }

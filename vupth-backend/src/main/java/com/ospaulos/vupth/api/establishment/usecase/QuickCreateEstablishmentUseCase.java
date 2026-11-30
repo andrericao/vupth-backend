@@ -96,7 +96,7 @@ public class QuickCreateEstablishmentUseCase {
                 EstablishmentStatus.ACTIVE.name(),
                 OpenStatus.CLOSED.name(),
                 owner.getId(),
-                saved.getCreatedAt(),
+                com.ospaulos.vupth.domain.shared.Utc.of(saved.getCreatedAt()), // DEC-274
                 "Establishment created! Your ID is permanent. Fill in the rest whenever you want."
         );
     }
