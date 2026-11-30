@@ -26,9 +26,13 @@ public class PaymentGatewayController {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(@JsonProperty("connected") boolean connected, @JsonProperty("mode") String mode,
-                        @JsonProperty("notice") Notice notice) {
+                        @JsonProperty("notice") Notice notice,
+                        // DEC-273: a trava do CPF ja vale (Asaas REAL e o prazo de 7 dias vencido)
+                        @JsonProperty("cpf_required") Boolean cpfRequired,
+                        // DEC-273: o usuario logado recebe dinheiro (dono ou profissional) e esta sem CPF; null sem login ou cliente
+                        @JsonProperty("cpf_pending") Boolean cpfPending) {
         public State(boolean connected, String mode) {
-            this(connected, mode, null);
+            this(connected, mode, null, null, null);
         }
     }
 
@@ -46,11 +50,18 @@ public class PaymentGatewayController {
                              @JsonProperty("changes_at") java.time.OffsetDateTime changesAt) {}
 
     @GetMapping("/payment-gateway")
-    public ResponseEntity<State> state() {
+    public ResponseEntity<State> state(
+            @AuthenticationPrincipal UserDetailsImpl user) {
         boolean connected = gateway.connected();
         var notice = gateway.notice().map(n -> new Notice(n.openedAt(), n.changesAt())).orElse(null);
-        return ResponseEntity.ok(new State(connected, connected ? gateway.mode() : null, notice));
+        Boolean pending = user != null && cpfLock != null && cpfLock.pending(user.getUserId()) ? Boolean.TRUE
+                : (user != null && cpfLock != null ? Boolean.FALSE : null);
+        return ResponseEntity.ok(new State(connected, connected ? gateway.mode() : null, notice,
+                gateway.cpfRequired(), pending));
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
 
     @GetMapping("/admin/settings/asaas-connection")
     public ResponseEntity<AdminState> adminState() {

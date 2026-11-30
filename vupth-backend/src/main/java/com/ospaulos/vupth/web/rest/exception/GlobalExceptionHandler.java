@@ -878,6 +878,14 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, "This establishment is not available right now.", "ESTABLISHMENT_UNAVAILABLE");
     }
 
+    // DEC-273: profissional sem CPF depois do prazo do Asaas nao recebe cliente; o cliente escolhe outro.
+    @ExceptionHandler(com.ospaulos.vupth.domain.payment.exception.ProfessionalUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleProfessionalUnavailable(
+            com.ospaulos.vupth.domain.payment.exception.ProfessionalUnavailableException ex, HttpServletRequest req) {
+        log.warn("[409] ProfessionalUnavailable | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, "This professional is not available right now.", "PROFESSIONAL_UNAVAILABLE");
+    }
+
     // desativar-conta (d): dono com loja nao apaga a conta — passa a posse ou apaga a loja antes.
     @ExceptionHandler(com.ospaulos.vupth.domain.establishment.exception.OwnerMustTransferException.class)
     public ResponseEntity<ErrorResponse> handleOwnerMustTransfer(

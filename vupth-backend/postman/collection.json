@@ -1245,6 +1245,11 @@
          "  const r = pm.response.json();",
          "  pm.expect(r[0]).to.have.property(\"is_open\");",
          "  pm.expect(r[0].is_open).to.be.a(\"boolean\");",
+         "});",
+         "pm.test(\"DEC-273: available e hidden_reason em cada loja\", () => {",
+         "  const l = pm.response.json();",
+         "  pm.expect(l).to.be.an(\"array\");",
+         "  l.forEach(e => { pm.expect(e).to.have.property(\"available\"); pm.expect(e).to.have.property(\"hidden_reason\"); });",
          "});"
         ],
         "type": "text/javascript"
@@ -29425,7 +29430,12 @@
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
          "pm.test(\"connected e booleano (o ambiente decide: desconectado por padrao; o staging pode estar conectado ao sandbox)\", () => pm.expect(b.connected).to.be.a(\"boolean\"));",
-         "pm.test(\"mode so existe com a conexao ligada, e e SANDBOX ou REAL\", () => { if (b.connected) { pm.expect([\"SANDBOX\",\"REAL\"]).to.include(b.mode); } else { pm.expect(b).to.not.have.property(\"mode\"); } });"
+         "pm.test(\"mode so existe com a conexao ligada, e e SANDBOX ou REAL\", () => { if (b.connected) { pm.expect([\"SANDBOX\",\"REAL\"]).to.include(b.mode); } else { pm.expect(b).to.not.have.property(\"mode\"); } });",
+         "pm.test(\"DEC-273: cpf_required booleano; sem login, sem cpf_pending\", () => {",
+         "  const j = pm.response.json();",
+         "  pm.expect(j.cpf_required).to.be.a(\"boolean\");",
+         "  pm.expect(j).to.not.have.property(\"cpf_pending\");",
+         "});"
         ]
        }
       }

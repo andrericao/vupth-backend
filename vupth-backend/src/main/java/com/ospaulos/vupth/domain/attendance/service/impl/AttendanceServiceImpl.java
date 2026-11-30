@@ -350,7 +350,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ProfessionalNotAffiliatedException(professionalId);
         }
         Establishment establishment = professional.getEstablishment();
-        assertAcceptsClients(establishment);
+        assertAcceptsClients(establishment, professional);
 
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new ClientNotFoundException(clientId));
@@ -703,7 +703,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         Establishment establishment = professional.getEstablishment();
-        assertAcceptsClients(establishment);
+        assertAcceptsClients(establishment, professional);
 
         // Bug fix: was == (reference comparison) — now uses .equals()
         if (!establishment.getId().equals(request.establishmentId())) {
@@ -1339,7 +1339,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             List<ServiceItem> serviceItems, OffsetDateTime desiredTime) {
         log.info("[Attendance] createIntentionFromCutRequest — professional={} client={} desiredTime={}",
                 professional.getId(), client.getId(), desiredTime);
-        assertAcceptsClients(establishment);
+        assertAcceptsClients(establishment, professional);
 
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
                 professional, establishment, serviceItems, desiredTime, null);
@@ -1962,9 +1962,23 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     /** desativar-conta: loja desativada ou removida nao recebe fila nem agendamento (409 ESTABLISHMENT_UNAVAILABLE). */
-    private static void assertAcceptsClients(Establishment establishment) {
+    private void assertAcceptsClients(Establishment establishment) {
         if (!establishment.acceptsClients()) {
             throw new com.ospaulos.vupth.domain.establishment.exception.EstablishmentUnavailableException(establishment.getId());
         }
+        if (cpfLock != null) {
+            cpfLock.assertStoreAcceptsClients(establishment); // DEC-273: dono sem CPF depois do prazo
+        }
     }
+
+    /** DEC-273: o profissional sem CPF depois do prazo nao recebe cliente (409 PROFESSIONAL_UNAVAILABLE). */
+    private void assertAcceptsClients(Establishment establishment, Professional professional) {
+        assertAcceptsClients(establishment);
+        if (cpfLock != null) {
+            cpfLock.assertProfessionalAcceptsClients(professional);
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
 }

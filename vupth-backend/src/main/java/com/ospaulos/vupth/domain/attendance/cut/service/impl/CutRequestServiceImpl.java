@@ -49,6 +49,10 @@ import java.util.UUID;
 @Transactional
 public class CutRequestServiceImpl implements CutRequestService {
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
+
+
     /** Validade do pedido: expira em 5min sem resposta (auto-nega — fatia 3). */
     static final long VALIDITY_MINUTES = 5;
 
@@ -85,6 +89,10 @@ public class CutRequestServiceImpl implements CutRequestService {
         }
         Professional professional = professionalRepository.findById(request.professionalId())
                 .orElseThrow(() -> new ProfessionalNotFoundException(request.professionalId()));
+        if (cpfLock != null) { // DEC-273: dono ou profissional sem CPF depois do prazo do Asaas
+            cpfLock.assertStoreAcceptsClients(establishment);
+            cpfLock.assertProfessionalAcceptsClients(professional);
+        }
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new ClientNotFoundException(clientId));
 

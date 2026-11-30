@@ -93,8 +93,9 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
     @Override
     public List<EstablishmentResponse> findMine(UUID ownerId) {
+        boolean lockActive = cpfLockActive();
         return establishmentRepository.findByOwnerId(ownerId).stream()
-                .map(EstablishmentResponse::fromEntity)
+                .map(e -> withCpfLock(EstablishmentResponse.fromEntity(e), e, lockActive))
                 .toList();
     }
 
@@ -125,6 +126,10 @@ public class EstablishmentServiceImpl implements EstablishmentService {
         LocationFilter scope = hasText(name) ? null : location;
 
         List<Establishment> found = inLocation(findByFilters(name, serviceType, neighborhood), scope);
+        // DEC-273: loja do dono sem CPF depois do prazo do Asaas some da lista e da busca
+        if (cpfLockActive()) {
+            found = found.stream().filter(e -> !com.ospaulos.vupth.domain.payment.service.CpfLock.ownerWithoutCpf(e)).toList();
+        }
 
         // B10: UM resumo para a lista inteira. Antes era uma chamada ao use case de DETALHE por
         // loja — ver GetEstablishmentsQueueSummaryUseCase para o que mudou e o que foi preservado.
@@ -399,6 +404,10 @@ public class EstablishmentServiceImpl implements EstablishmentService {
             if (accountGate != null) {
                 accountGate.assertComplete(requesterId);
             }
+            // DEC-273: a loja do dono sem CPF nao abre, nem pelas maos de um profissional da loja
+            if (cpfLock != null && cpfLock.storeLocked(establishment)) {
+                throw new com.ospaulos.vupth.domain.payment.exception.AccountIncompleteException();
+            }
             // (#31) ao menos um profissional com ao menos um serviço.
             if (!hasProfessionalWithService(establishment)) {
                 throw new EstablishmentNotReadyException(establishmentId);
@@ -486,7 +495,20 @@ public class EstablishmentServiceImpl implements EstablishmentService {
          Establishment establishment = establishmentRepository.findByIdEager(id)
                 .orElseThrow(() -> new EstablishmentNotFoundException(id));
 
-         return EstablishmentResponse.fromEntity(establishment);
+         return withCpfLock(EstablishmentResponse.fromEntity(establishment), establishment, cpfLockActive());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
+
+    private boolean cpfLockActive() {
+        return cpfLock != null && cpfLock.active();
+    }
+
+    /** DEC-273: o link direto e o "minhas lojas" mostram a loja travada com available=false e o motivo. */
+    private static EstablishmentResponse withCpfLock(EstablishmentResponse response, Establishment establishment, boolean lockActive) {
+        return lockActive && com.ospaulos.vupth.domain.payment.service.CpfLock.ownerWithoutCpf(establishment)
+                ? response.lockedByCpf() : response;
     }
 
     @Override

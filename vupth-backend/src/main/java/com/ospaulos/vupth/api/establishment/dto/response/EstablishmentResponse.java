@@ -89,7 +89,16 @@ public record EstablishmentResponse(
         // So informacao: nao muda a regra de abertura (is_open/open_status). null sem horario configurado.
         // O horario de HOJE ja vem em opening_time/closing_time (null se hoje fecha).
         @JsonProperty("next_open")
-        NextOpen nextOpen
+        NextOpen nextOpen,
+
+        // DEC-273 (cpf-prazo-e-trava): false quando a loja esta travada (dono sem CPF depois do prazo do Asaas). O link
+        // direto mostra "Loja indisponivel"; entrar na fila ou agendar devolve 409 ESTABLISHMENT_UNAVAILABLE.
+        @JsonProperty("available")
+        boolean available,
+
+        // DEC-273: por que a loja nao aparece para os clientes ("CPF_PENDING"); null quando aparece. O Partner mostra o aviso.
+        @JsonProperty("hidden_reason")
+        String hiddenReason
 ) {
     /** A proxima abertura: o dia (da loja) e a hora. */
     public record NextOpen(java.time.LocalDate date, java.time.LocalTime opens) {}
@@ -122,7 +131,9 @@ public record EstablishmentResponse(
                 null,
                 null,
                 null,
-                nextOpenOf(establishment)
+                nextOpenOf(establishment),
+                true,
+                null
         );
     }
 
@@ -135,7 +146,8 @@ public record EstablishmentResponse(
         return new EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
-                openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen);
+                openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
+                available, hiddenReason);
     }
 
     /** Copia com a avaliacao da loja — calculada em lote na listagem publica, depois do mapeamento. */
@@ -143,7 +155,17 @@ public record EstablishmentResponse(
         return new EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
-                openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen);
+                openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
+                available, hiddenReason);
+    }
+
+    /** DEC-273: a loja travada pelo CPF do dono — indisponivel ao cliente, com o motivo para o Partner. */
+    public EstablishmentResponse lockedByCpf() {
+        return new EstablishmentResponse(
+                id, services, name, serviceType, urlImage, ownerId, phone, instagram,
+                openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
+                openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
+                false, com.ospaulos.vupth.domain.payment.service.CpfLock.CPF_PENDING);
     }
 
     private static NextOpen nextOpenOf(Establishment establishment) {
