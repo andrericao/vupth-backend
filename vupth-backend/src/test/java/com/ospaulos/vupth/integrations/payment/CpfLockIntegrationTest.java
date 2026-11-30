@@ -147,9 +147,9 @@ class CpfLockIntegrationTest {
         Store s = store(CPF);
         var pro = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), s.estab().id(), "Prof Sem CPF");
-        // a lista da loja so mostra profissional com servico
+        // a lista da loja so mostra profissional com servico (nome unico na loja: o dono ja tem "Corte")
         TestUserUtils.createServiceItem(mvc, mapper, s.estab().id(), pro.token(),
-                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30));
+                ServiceItemType.CORTE_MAQUINA, "Corte do segundo", BigDecimal.valueOf(30));
 
         String publicView = mvc.perform(get("/establishment/id/" + s.estab().id() + "/professionals-with-queue"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
