@@ -34,9 +34,9 @@ class SecurityHeadersIntegrationTest {
     }
 
     @Test
-    @DisplayName("200 publico (readiness): os tres cabecalhos novos")
+    @DisplayName("200 publico (health): os tres cabecalhos novos")
     void ok() throws Exception {
-        apiHeaders(mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk()));
+        apiHeaders(mvc.perform(get("/actuator/health")).andExpect(status().isOk()));
     }
 
     @Test
