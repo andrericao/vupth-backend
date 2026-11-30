@@ -76,7 +76,7 @@ public class AdminReadService {
                 (UUID) rs.getObject("id"), rs.getString("name"), rs.getString("status"),
                 rs.getString("current_open_status"), (UUID) rs.getObject("owner_id"), rs.getString("owner_name"),
                 rs.getLong("professionals"),
-                rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime(),
+                odt(rs.getTimestamp("created_at")),
                 (UUID) rs.getObject("test_id"), rs.getString("test_name")),
                 like, like, s, p * s);
         return new AdminPage<>(items, p, s, total);
