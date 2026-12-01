@@ -91,6 +91,7 @@ public class FitInRequestService {
 
     public View create(UUID clientId, CreateCommand cmd) {
         requireEnabled(clientId);
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, cmd.professionalId());
         Professional professional = professionalRepository.findById(cmd.professionalId())
                 .orElseThrow(() -> new ProfessionalNotFoundException(cmd.professionalId()));
         Client client = clientRepository.findById(clientId).orElseThrow(FitInException::notFound);

@@ -80,6 +80,7 @@ public class CutRequestServiceImpl implements CutRequestService {
     public CutRequestResponse createCutRequest(CutRequestRequest request, UUID clientId) {
         log.info("[CutRequest] create — client={} professional={} establishment={}",
                 clientId, request.professionalId(), request.establishmentId());
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, request.professionalId());
 
         Establishment establishment = establishmentRepository.findById(request.establishmentId())
                 .orElseThrow(() -> new EstablishmentNotFoundException(request.establishmentId()));
