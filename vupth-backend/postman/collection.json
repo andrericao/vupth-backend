@@ -11783,7 +11783,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professionalId\":\"{{client_id}}\",\"establishmentId\":\"{{establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"]}"
+       "raw": "{\"professionalId\":\"{{client_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"]}"
       }
      },
      "response": []
