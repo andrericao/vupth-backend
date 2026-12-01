@@ -143,6 +143,10 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             throw new SwapOfferNotAllowedException("Este profissional não está vinculado a um estabelecimento.");
         }
 
+        // DEC-289: a espera de quem pede de fora da fila e 30, 60 ou 120 minutos
+        if (request.waitMinutes() != null && !SwapOfferCreateRequest.WAIT_OPTIONS.contains(request.waitMinutes())) {
+            throw new SwapOfferNotAllowedException("Escolha quanto você espera: 30, 60 ou 120 minutos.");
+        }
         if (request.serviceItemIds() == null || request.serviceItemIds().isEmpty()) {
             throw new ServiceItemNotFoundException();
         }
@@ -189,6 +193,9 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         offer.setDirection(SwapOfferDirection.EARLIER);
         offer.setStatus(SwapOfferStatus.OPEN);
         offer.setCreatedAt(OffsetDateTime.now());
+        if (request.waitMinutes() != null) {
+            offer.setExpiresAt(offer.getCreatedAt().plusMinutes(request.waitMinutes()));
+        }
         offer = swapOfferRepository.save(offer);
 
         notifyEligible(offer);

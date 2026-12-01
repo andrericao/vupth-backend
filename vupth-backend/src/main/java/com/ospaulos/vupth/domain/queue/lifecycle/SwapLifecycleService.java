@@ -39,8 +39,8 @@ import java.util.UUID;
  *   <li><b>Aceito:</b> morre; e se quem aceitou tambem tinha um pedido ativo, o dele morre ({@link #closeOwnRequestsOf}).</li>
  *   <li><b>Mudar o servico nao encerra:</b> quem ve o pedido e recalculado pela duracao (ate 10 min, D14) ao listar e no aceite.</li>
  *   <li><b>So o atendimento de quem pediu e acompanhado.</b> Fechar a loja ou a fila nao encerra pedido.</li>
- *   <li><b>De fora da fila:</b> fica ate alguem aceitar, a pessoa cancelar ou entrar na fila; morre no fechamento do
- *       dia (a virada do dia no fuso da loja).</li>
+ *   <li><b>De fora da fila (DEC-289):</b> morre na espera escolhida (30, 60 ou 120 min), no fechamento do dia (a
+ *       virada no fuso da loja), se for aceito, cancelado ou se a pessoa entrar na fila.</li>
  * </ul>
  * Cada encerramento manda {@code SWAP_OFFER_CLOSED} / {@code SWAP_REQUEST_CLOSED} (com {@code swapId}) pelo
  * WebSocket a quem via o pedido, para a tela tira-lo; sem push.
@@ -150,6 +150,10 @@ public class SwapLifecycleService {
                 && attendanceRepository.existsByClient_IdAndProfessional_IdAndStatusIn(
                         offer.getRequesterClient().getId(), offer.getProfessional().getId(), WAITING)) {
             return Reason.JOINED_QUEUE;
+        }
+        // DEC-289: a espera que quem pediu escolheu (30, 60 ou 120 min)
+        if (offer.getExpiresAt() != null && !now.isBefore(offer.getExpiresAt())) {
+            return Reason.TIME_UP;
         }
         if (offer.getCreatedAt() != null && dayClosed(offer.getCreatedAt(), now)) {
             return Reason.DAY_CLOSED;

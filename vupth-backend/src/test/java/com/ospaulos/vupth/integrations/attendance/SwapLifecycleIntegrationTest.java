@@ -436,6 +436,42 @@ class SwapLifecycleIntegrationTest {
         assertThat(closedSentTo(a.clientId(), "SWAP_REQUEST_CLOSED", mine)).isTrue();
     }
 
+    @Test @Order(14)
+    @DisplayName("de fora da fila com espera (DEC-289): devolve expiresAt e morre no prazo escolhido")
+    void outsideWithWaitDiesAtDeadline() throws Exception {
+        Q a = enqueue();
+        C r = client();
+        MvcResult res = mvc.perform(post("/swap-offers").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", r.token())
+                .content(mapper.writeValueAsString(new SwapOfferCreateRequest(null, UUID.fromString(professionalId),
+                        serviceItemIds, SwapOfferDirection.EARLIER, 30)))).andReturn();
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(201);
+        JSONObject body = new JSONObject(res.getResponse().getContentAsString());
+        String offer = body.getString("id");
+        OffsetDateTime expiresAt = OffsetDateTime.parse(body.getString("expiresAt"));
+        OffsetDateTime createdAt = OffsetDateTime.parse(body.getString("createdAt"));
+        assertThat(java.time.Duration.between(createdAt, expiresAt)).isEqualTo(java.time.Duration.ofMinutes(30));
+
+        lifecycle.sweep(createdAt.plusMinutes(29));
+        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.OPEN);
+
+        lifecycle.sweep(createdAt.plusMinutes(30));
+        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
+        assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
+        assertThat(closedSentTo(r.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
+    }
+
+    @Test @Order(15)
+    @DisplayName("de fora da fila: espera fora de 30, 60 ou 120 -> 422 QUEUE_SWAP_OFFER_NOT_ALLOWED")
+    void outsideWithInvalidWait() throws Exception {
+        C r = client();
+        mvc.perform(post("/swap-offers").contentType(MediaType.APPLICATION_JSON).header("Authorization", r.token())
+                        .content(mapper.writeValueAsString(new SwapOfferCreateRequest(null, UUID.fromString(professionalId),
+                                serviceItemIds, SwapOfferDirection.EARLIER, 45))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("QUEUE_SWAP_OFFER_NOT_ALLOWED"));
+    }
+
     @AfterAll
     void tearDown() {
         swapRequestRepository.deleteAll();

@@ -18,11 +18,23 @@ import java.util.UUID;
  *
  * Exatamente um entre {@code attendanceId} e {@code professionalId} deve vir preenchido (validado
  * no service). {@code direction} e sempre obrigatorio.
+ *
+ * <p>{@code waitMinutes} (pedido-de-fora-da-fila, DEC-289): so de fora da fila — quanto o solicitante espera
+ * uma resposta, 30, 60 ou 120 minutos; o pedido morre nesse prazo. Sem ele, o pedido vale ate o fechamento do
+ * dia (o app antigo). Dentro da fila e ignorado: la o prazo e a previsao do proprio solicitante (DEC-282).</p>
  */
 public record SwapOfferCreateRequest(
         UUID attendanceId,
         UUID professionalId,
         List<UUID> serviceItemIds,
-        @NotNull SwapOfferDirection direction
+        @NotNull SwapOfferDirection direction,
+        Integer waitMinutes
 ) {
+    /** As esperas que quem pede de fora da fila pode escolher (DEC-289). */
+    public static final java.util.Set<Integer> WAIT_OPTIONS = java.util.Set.of(30, 60, 120);
+
+    public SwapOfferCreateRequest(UUID attendanceId, UUID professionalId, List<UUID> serviceItemIds,
+                                  SwapOfferDirection direction) {
+        this(attendanceId, professionalId, serviceItemIds, direction, null);
+    }
 }
