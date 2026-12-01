@@ -320,9 +320,7 @@ public class AttendanceController {
         AttendanceInQueueResponse response = attendanceService.addServiceItems(
                 attendanceId, principal.getUserId(), request.serviceItemIds());
 
-        // A duracao mudou → a troca casada pela duracao (D14) deixa de valer
-        queueSwapService.expirePendingForAttendance(attendanceId);
-        swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        // DEC-282: mudar o servico nao encerra o pedido de troca; a duracao (D14) e conferida ao listar e no aceite
         // WS: a fila mudou → atualiza a fila ao vivo da loja
         queuePublisher.broadcastQueue(response.establishmentId());
 

@@ -298,6 +298,8 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             sides.add(offer.getRequesterClient().getId());
         }
         swapLifecycle.announceOfferClosed(offer, sides);
+        // DEC-282: quem aceitou mudou de vez — se tinha um pedido ativo, o dele morre
+        swapLifecycle.closeOwnRequestsOf(callerAttendance.getId(), offer.getId());
 
         log.info("[SwapOffer] accept — oferta {} ACCEPTED, posicoes trocadas", offerId);
         return SwapOfferResponse.from(offer);

@@ -4,11 +4,9 @@ import com.ospaulos.vupth.api.websocket.dto.QueueNotification;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
-import com.ospaulos.vupth.domain.establishment.model.Establishment;
-import com.ospaulos.vupth.domain.establishment.valueObject.OpenStatus;
-import com.ospaulos.vupth.domain.professional.model.Professional;
-import com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus;
 import com.ospaulos.vupth.domain.queue.offer.SwapOfferStatus;
+import com.ospaulos.vupth.domain.queue.service.ClientWaitCalculator;
+import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.domain.queue.offer.model.SwapOffer;
 import com.ospaulos.vupth.domain.queue.offer.repository.SwapOfferRepository;
 import com.ospaulos.vupth.domain.queue.swap.SwapRequestStatus;
@@ -21,28 +19,31 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * ciclo-do-pedido-de-troca (DEC-282, André 01/12): o pedido de troca encerra na hora e some para todos.
+ * ciclo-do-pedido-de-troca (DEC-282, regra final do André, 01/12): o pedido de troca vive no maximo ate o
+ * inicio previsto do servico de quem pediu, e some para todos quando morre.
  *
- * <p>Formas de encerrar e onde cada uma acontece:</p>
  * <ul>
- *   <li>aceito ou cancelado: no proprio {@code accept}/{@code cancel}/{@code respond}, que chamam {@link #announceOfferClosed};</li>
- *   <li>quem pediu sai da fila (qualquer caminho) ou comeca a ser atendido: os ganchos {@code expire...ForAttendance}
- *       dos controllers e, como rede, a varredura;</li>
- *   <li>a fila ou a loja fecha: {@link #closeForProfessional} / {@link #closeForEstablishment} nos casos de uso que
- *       fecham, e a varredura;</li>
- *   <li>pedido de fora da fila sem resposta: {@link #OUTSIDE_QUEUE_TTL} (30 min), pela varredura e no aceite.</li>
+ *   <li><b>Prazo:</b> acompanha a previsao de quem pediu ({@link ClientWaitCalculator}); em zero ou menos, morre.
+ *       Conferido na varredura (a cada minuto) e no aceite.</li>
+ *   <li><b>Antes, se quem pediu:</b> cancela, comeca a ser atendido, sai da fila, e removido, nao comparece ou muda
+ *       de vez (adiar, ir para o fim) — os ganchos {@code expire...ForAttendance} dos controllers; a varredura e a rede.</li>
+ *   <li><b>Aceito:</b> morre; e se quem aceitou tambem tinha um pedido ativo, o dele morre ({@link #closeOwnRequestsOf}).</li>
+ *   <li><b>Mudar o servico nao encerra:</b> quem ve o pedido e recalculado pela duracao (ate 10 min, D14) ao listar e no aceite.</li>
+ *   <li><b>So o atendimento de quem pediu e acompanhado.</b> Fechar a loja ou a fila nao encerra pedido.</li>
+ *   <li><b>De fora da fila:</b> fica ate alguem aceitar, a pessoa cancelar ou entrar na fila; morre no fechamento do
+ *       dia (a virada do dia no fuso da loja).</li>
  * </ul>
  * Cada encerramento manda {@code SWAP_OFFER_CLOSED} / {@code SWAP_REQUEST_CLOSED} (com {@code swapId}) pelo
- * WebSocket a quem via o pedido, para a tela tirá-lo; sem push.
+ * WebSocket a quem via o pedido, para a tela tira-lo; sem push.
  */
 @Slf4j
 @Service
@@ -50,17 +51,15 @@ import java.util.UUID;
 @Transactional
 public class SwapLifecycleService {
 
-    /** DEC-282: o pedido feito de fora da fila vale 30 minutos sem resposta. */
-    public static final Duration OUTSIDE_QUEUE_TTL = Duration.ofMinutes(30);
-
     static final List<AttendanceStatus> WAITING = List.of(AttendanceStatus.SCHEDULED, AttendanceStatus.LATE);
 
-    public enum Reason { ACCEPTED, CANCELLED, LEFT_QUEUE, JOINED_QUEUE, QUEUE_CLOSED, TIMEOUT }
+    public enum Reason { ACCEPTED, CANCELLED, LEFT_QUEUE, JOINED_QUEUE, TIME_UP, DAY_CLOSED, ACCEPTOR_SWAPPED }
 
     private final SwapOfferRepository swapOfferRepository;
     private final QueueSwapRequestRepository swapRequestRepository;
     private final AttendanceRepository attendanceRepository;
     private final QueueWebSocketPublisher publisher;
+    private final ClientWaitCalculator clientWaitCalculator;
 
     // ─────────────────────────────────────────────────────────────
     // Varredura (o agendador chama a cada minuto)
@@ -71,19 +70,13 @@ public class SwapLifecycleService {
         int closed = 0;
         for (SwapOffer offer : swapOfferRepository.findAllByStatusEager(SwapOfferStatus.OPEN)) {
             Reason reason = offerCloseReason(offer, now);
-            if (reason == null && queueClosed(offer.getProfessional(), offer.getEstablishment())) {
-                reason = Reason.QUEUE_CLOSED;
-            }
             if (reason != null) {
                 closeOffer(offer, reason, now);
                 closed++;
             }
         }
         for (QueueSwapRequest swap : swapRequestRepository.findAllByStatusEager(SwapRequestStatus.PENDING)) {
-            Reason reason = requestCloseReason(swap);
-            if (reason == null && queueClosed(swap.getProposer().getProfessional(), swap.getProposer().getEstablishment())) {
-                reason = Reason.QUEUE_CLOSED;
-            }
+            Reason reason = requestCloseReason(swap, now);
             if (reason != null) {
                 closeRequest(swap, reason, now);
                 closed++;
@@ -95,34 +88,22 @@ public class SwapLifecycleService {
         return closed;
     }
 
-    /** A fila do profissional fechou (fechar fila, ir para Fora, auto-fechamento): encerra os pedidos dela. */
-    public void closeForProfessional(UUID professionalId) {
-        if (professionalId == null) {
+    /**
+     * Quem aceitou uma troca e tinha o proprio pedido ativo (oferta ou proposta feita por esse atendimento): o dele
+     * morre, porque a vez dele mudou.
+     */
+    public void closeOwnRequestsOf(UUID attendanceId, UUID exceptSwapId) {
+        if (attendanceId == null) {
             return;
         }
         OffsetDateTime now = OffsetDateTime.now();
-        swapOfferRepository.findAllByStatusEager(SwapOfferStatus.OPEN).stream()
-                .filter(o -> professionalId.equals(o.getProfessional().getId()))
-                .forEach(o -> closeOffer(o, Reason.QUEUE_CLOSED, now));
-        swapRequestRepository.findAllByStatusEager(SwapRequestStatus.PENDING).stream()
-                .filter(s -> s.getProposer().getProfessional() != null
-                        && professionalId.equals(s.getProposer().getProfessional().getId()))
-                .forEach(s -> closeRequest(s, Reason.QUEUE_CLOSED, now));
-    }
-
-    /** A loja fechou: encerra os pedidos de todas as filas dela. */
-    public void closeForEstablishment(UUID establishmentId) {
-        if (establishmentId == null) {
-            return;
-        }
-        OffsetDateTime now = OffsetDateTime.now();
-        swapOfferRepository.findAllByStatusEager(SwapOfferStatus.OPEN).stream()
-                .filter(o -> establishmentId.equals(o.getEstablishment().getId()))
-                .forEach(o -> closeOffer(o, Reason.QUEUE_CLOSED, now));
-        swapRequestRepository.findAllByStatusEager(SwapRequestStatus.PENDING).stream()
-                .filter(s -> s.getProposer().getEstablishment() != null
-                        && establishmentId.equals(s.getProposer().getEstablishment().getId()))
-                .forEach(s -> closeRequest(s, Reason.QUEUE_CLOSED, now));
+        swapOfferRepository.findByRequesterAttendanceAndStatus(attendanceId, SwapOfferStatus.OPEN).stream()
+                .filter(o -> !o.getId().equals(exceptSwapId))
+                .forEach(o -> closeOffer(o, Reason.ACCEPTOR_SWAPPED, now));
+        swapRequestRepository.findByStatusInvolvingAttendance(attendanceId, SwapRequestStatus.PENDING).stream()
+                .filter(s -> !s.getId().equals(exceptSwapId))
+                .filter(s -> attendanceId.equals(s.getProposer().getId()))
+                .forEach(s -> closeRequest(s, Reason.ACCEPTOR_SWAPPED, now));
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -149,7 +130,7 @@ public class SwapLifecycleService {
         if (swap.getStatus() != SwapRequestStatus.PENDING) {
             throw new SwapUnavailableException();
         }
-        Reason reason = requestCloseReason(swap);
+        Reason reason = requestCloseReason(swap, now);
         if (reason != null) {
             closeRequest(swap, reason, now);
             throw new SwapUnavailableException();
@@ -157,42 +138,42 @@ public class SwapLifecycleService {
     }
 
     // ─────────────────────────────────────────────────────────────
-    // Regras
+    // Regras (so o atendimento de quem pediu)
     // ─────────────────────────────────────────────────────────────
 
-    /** Por que a oferta nao vale mais (sem olhar a fila fechada, que vem do evento ou da varredura); nulo = vale. */
+    /** Por que a oferta nao vale mais; nulo = vale. */
     Reason offerCloseReason(SwapOffer offer, OffsetDateTime now) {
         if (offer.isFromQueue()) {
-            Attendance attendance = offer.getRequesterAttendance();
-            return attendance == null || !WAITING.contains(attendance.getStatus()) ? Reason.LEFT_QUEUE : null;
+            return requesterCloseReason(offer.getRequesterAttendance(), now);
         }
         if (offer.getRequesterClient() != null && offer.getProfessional() != null
                 && attendanceRepository.existsByClient_IdAndProfessional_IdAndStatusIn(
                         offer.getRequesterClient().getId(), offer.getProfessional().getId(), WAITING)) {
             return Reason.JOINED_QUEUE;
         }
-        if (offer.getCreatedAt() != null && !now.isBefore(offer.getCreatedAt().plus(OUTSIDE_QUEUE_TTL))) {
-            return Reason.TIMEOUT;
+        if (offer.getCreatedAt() != null && dayClosed(offer.getCreatedAt(), now)) {
+            return Reason.DAY_CLOSED;
         }
         return null;
     }
 
-    /** A proposta direta so vale com os dois ainda esperando (SCHEDULED). */
-    Reason requestCloseReason(QueueSwapRequest swap) {
-        boolean bothWaiting = swap.getProposer().getStatus() == AttendanceStatus.SCHEDULED
-                && swap.getTarget().getStatus() == AttendanceStatus.SCHEDULED;
-        return bothWaiting ? null : Reason.LEFT_QUEUE;
+    /** A proposta direta acompanha so quem pediu (o proposer). */
+    Reason requestCloseReason(QueueSwapRequest swap, OffsetDateTime now) {
+        return requesterCloseReason(swap.getProposer(), now);
     }
 
-    /** Fila fechada: a loja nao esta aberta, ou o profissional fechou a fila ou foi para Fora. */
-    static boolean queueClosed(Professional professional, Establishment establishment) {
-        if (establishment != null && establishment.getOpenStatus() != null
-                && establishment.getOpenStatus() != OpenStatus.OPEN) {
-            return true;
+    /** Quem pediu deixou de esperar, ou a previsao do inicio do servico dele chegou a zero. */
+    Reason requesterCloseReason(Attendance requester, OffsetDateTime now) {
+        if (requester == null || !WAITING.contains(requester.getStatus())) {
+            return Reason.LEFT_QUEUE;
         }
-        return professional != null
-                && (Boolean.FALSE.equals(professional.getAcceptingNew())
-                    || professional.getWorkStatus() == ProfessionalStatus.OFF);
+        OptionalInt wait = clientWaitCalculator.clientWaitMinutes(requester, now);
+        return wait.isPresent() && wait.getAsInt() <= 0 ? Reason.TIME_UP : null;
+    }
+
+    /** O pedido de fora da fila morre no fechamento do dia: a data dele, no fuso da loja, ja passou. */
+    static boolean dayClosed(OffsetDateTime createdAt, OffsetDateTime now) {
+        return BusinessClock.dateAt(createdAt).isBefore(BusinessClock.dateAt(now));
     }
 
     // ─────────────────────────────────────────────────────────────

@@ -43,10 +43,6 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class UpdateAcceptingNewUseCase {
-    /** ciclo-do-pedido-de-troca (DEC-282): fechar a fila ou a loja encerra os pedidos de troca dela. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
-
 
     /** Atendimentos que mantem a drenagem viva (mesma lista do gate de OFF da fatia 1). */
     private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
@@ -90,9 +86,6 @@ public class UpdateAcceptingNewUseCase {
 
         professional.setAcceptingNew(value);
         professionalRepository.save(professional);
-        if (!value && swapLifecycle != null) {
-            swapLifecycle.closeForProfessional(professional.getId());
-        }
 
         boolean autoOff = false;
         List<WaitingClient> waitingClients = List.of();

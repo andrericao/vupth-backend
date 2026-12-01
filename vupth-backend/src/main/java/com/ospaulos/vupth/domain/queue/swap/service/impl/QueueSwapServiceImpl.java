@@ -168,6 +168,8 @@ public class QueueSwapServiceImpl implements QueueSwapService {
             publisher.broadcastQueue(proposer.getEstablishment().getId());
         }
         notifyProposer(proposer, target, "SWAP_ACCEPTED", "Sua proposta de troca foi aceita.");
+        // DEC-282: quem aceitou mudou de vez — se tinha um pedido ativo, o dele morre
+        swapLifecycle.closeOwnRequestsOf(target.getId(), swap.getId());
 
         log.info("[Swap] respond — proposta {} ACCEPTED, posicoes trocadas", swapRequestId);
         return SwapRequestResponse.from(swap);
@@ -178,6 +180,9 @@ public class QueueSwapServiceImpl implements QueueSwapService {
     public List<SwapRequestResponse> listPendingForClient(UUID clientId) {
         return swapRepository.findByStatusInvolvingClient(clientId, SwapRequestStatus.PENDING)
                 .stream()
+                // DEC-282: mudar o servico nao encerra o pedido; quem o recebe so o ve com duracao compativel (D14)
+                .filter(s -> isProposer(s, clientId) || SwapDurationRule.compatible(
+                        s.getProposer().getEstimatedTotalMinutes(), s.getTarget().getEstimatedTotalMinutes()))
                 .map(SwapRequestResponse::from)
                 .toList();
     }
@@ -197,6 +202,10 @@ public class QueueSwapServiceImpl implements QueueSwapService {
         pending.forEach(swapLifecycle::announceRequestClosed);
         log.info("[Swap] expirePendingForAttendance — atendimento {} saiu da fila, {} proposta(s) CANCELLED",
                 attendanceId, pending.size());
+    }
+
+    private static boolean isProposer(QueueSwapRequest swap, UUID clientId) {
+        return swap.getProposer().getClient() != null && swap.getProposer().getClient().getId().equals(clientId);
     }
 
     // ─────────────────────────────────────────────────────────────

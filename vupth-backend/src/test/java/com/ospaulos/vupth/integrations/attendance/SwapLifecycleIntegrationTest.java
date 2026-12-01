@@ -78,6 +78,7 @@ class SwapLifecycleIntegrationTest {
 
     String ownerProfToken, professionalId, establishmentId;
     List<UUID> serviceItemIds;
+    String barbaId;
 
     private record C(String token, String clientId) {}
     private record Q(String id, String token, String clientId) {}
@@ -97,6 +98,8 @@ class SwapLifecycleIntegrationTest {
         var s1 = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, ownerProfToken,
                 ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30));
         this.serviceItemIds = List.of(UUID.fromString(s1.id()));
+        this.barbaId = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, ownerProfToken,
+                ServiceItemType.BARBA, "Barba", BigDecimal.valueOf(20)).id();
     }
 
     @BeforeEach
@@ -181,6 +184,31 @@ class SwapLifecycleIntegrationTest {
                 .header("Authorization", token)).andReturn();
     }
 
+    /** Ids das propostas pendentes que o cliente ve em GET /swap-requests/me. */
+    private List<String> pendingIdsOf(Q q) throws Exception {
+        MvcResult r = mvc.perform(get("/swap-requests/me").header("Authorization", q.token())).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        org.json.JSONArray arr = new org.json.JSONArray(r.getResponse().getContentAsString());
+        List<String> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            ids.add(arr.getJSONObject(i).getString("id"));
+        }
+        return ids;
+    }
+
+    /** Esvazia a fila deste profissional (espera e em curso), sem ganchos: so para montar o prazo. */
+    private void clearQueue() {
+        UUID prof = UUID.fromString(professionalId);
+        attendanceRepository.findAll().stream()
+                .filter(x -> x.getProfessional() != null && prof.equals(x.getProfessional().getId()))
+                .filter(x -> List.of(AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
+                        AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED).contains(x.getStatus()))
+                .forEach(x -> {
+                    x.setStatus(AttendanceStatus.CANCELLED);
+                    attendanceRepository.save(x);
+                });
+    }
+
     // ── Oferta aberta (/swap-offers) ──────────────────────────────
 
     @Test @Order(1)
@@ -251,24 +279,24 @@ class SwapLifecycleIntegrationTest {
     }
 
     @Test @Order(5)
-    @DisplayName("de fora da fila: vale 30 minutos; a varredura encerra depois disso")
-    void offerOutsideTimesOut() throws Exception {
+    @DisplayName("de fora da fila: sem prazo de minutos; morre no fechamento do dia (virada no fuso da loja)")
+    void offerOutsideDiesAtDayClose() throws Exception {
         Q a = enqueue();
         C r = client();
         String offer = offerOutside(r);
 
-        lifecycle.sweep(OffsetDateTime.now().plusMinutes(29));
-        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.OPEN);
-
         lifecycle.sweep(OffsetDateTime.now().plusMinutes(31));
+        assertThat(offerStatus(offer)).as("os 30 minutos sairam").isEqualTo(SwapOfferStatus.OPEN);
+
+        lifecycle.sweep(OffsetDateTime.now().plusDays(1));
         assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
         assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
         assertThat(closedSentTo(r.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
     }
 
     @Test @Order(6)
-    @DisplayName("a fila fecha (accepting-new = false): os pedidos dela encerram na hora")
-    void offerQueueClosed() throws Exception {
+    @DisplayName("fechar a fila nao encerra pedido (DEC-282 final)")
+    void queueClosedKeepsRequests() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
         String offer = offerInQueue(b);
@@ -277,40 +305,75 @@ class SwapLifecycleIntegrationTest {
         mvc.perform(patch("/professional/me/accepting-new").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", ownerProfToken).content("{\"value\": false}"))
                 .andExpect(status().isOk());
+        lifecycle.sweep(OffsetDateTime.now());
 
-        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
-        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.CANCELLED);
-        assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
-        assertThat(closedSentTo(a.clientId(), "SWAP_REQUEST_CLOSED", swap)).isTrue();
-        assertUnavailable(respond(a.token(), swap, true));
+        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.OPEN);
+        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.PENDING);
     }
 
     @Test @Order(7)
-    @DisplayName("a loja fecha: os pedidos da loja encerram")
-    void offerStoreClosed() throws Exception {
-        Q a = enqueue();
-        C r = client();
-        String offer = offerOutside(r);
+    @DisplayName("prazo: vive ate o inicio previsto de quem pediu; em zero, a varredura encerra")
+    void timeUpAtRequesterStart() throws Exception {
+        clearQueue();
+        Q y = enqueue();
+        Q x = enqueue();
+        String offer = offerInQueue(x);
+        String swap = swapRequest(x, y);
 
-        lifecycle.closeForEstablishment(UUID.fromString(establishmentId));
+        lifecycle.sweep(OffsetDateTime.now());
+        assertThat(offerStatus(offer)).as("y na frente: previsao de 30 min").isEqualTo(SwapOfferStatus.OPEN);
+        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.PENDING);
 
-        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
-        assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
-    }
-
-    @Test @Order(8)
-    @DisplayName("varredura: fila fechada por um caminho sem gancho tambem encerra")
-    void sweepClosesWhenQueueClosed() throws Exception {
-        Q a = enqueue();
-        Q b = enqueue();
-        String offer = offerInQueue(b);
-        var professional = professionalRepository.findById(UUID.fromString(professionalId)).orElseThrow();
-        professional.setAcceptingNew(false);
-        professionalRepository.save(professional);
+        // y deixa a fila por um caminho sem gancho: a previsao de x chega a zero
+        var ahead = attendanceRepository.findById(UUID.fromString(y.id())).orElseThrow();
+        ahead.setStatus(AttendanceStatus.CANCELLED);
+        attendanceRepository.save(ahead);
 
         lifecycle.sweep(OffsetDateTime.now());
         assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
-        assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
+        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.CANCELLED);
+        assertThat(closedSentTo(x.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
+        assertThat(closedSentTo(x.clientId(), "SWAP_REQUEST_CLOSED", swap)).isTrue();
+    }
+
+    @Test @Order(8)
+    @DisplayName("quem pediu muda de vez (ir para o fim): encerra na hora")
+    void requesterMovesToEnd() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        Q c = enqueue();
+        String offer = offerInQueue(b);
+        String swap = swapRequest(b, a);
+
+        mvc.perform(patch("/attendances/{id}/move-to-end", b.id()).header("Authorization", b.token()))
+                .andExpect(status().isOk());
+
+        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
+        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.CANCELLED);
+        assertThat(closedSentTo(c.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
+        assertThat(closedSentTo(a.clientId(), "SWAP_REQUEST_CLOSED", swap)).isTrue();
+    }
+
+    @Test @Order(9)
+    @DisplayName("mudar o servico nao encerra: quem recebe deixa de ver o pedido e o Sim da 422 de duracao")
+    void serviceChangeRecomputesWhoSees() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue(); // o ultimo: so ele pode acrescentar servico
+        String swap = swapRequest(b, a);
+        assertThat(pendingIdsOf(a)).contains(swap);
+
+        mvc.perform(patch("/attendances/{id}/service-items", b.id()).contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", b.token())
+                        .content("{\"serviceItemIds\":[\"" + barbaId + "\"]}"))
+                .andExpect(status().isOk());
+
+        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.PENDING);
+        assertThat(pendingIdsOf(b)).as("quem pediu segue vendo").contains(swap);
+        assertThat(pendingIdsOf(a)).as("60 x 30 min: fora dos 10 min").doesNotContain(swap);
+        MvcResult r = respond(a.token(), swap, true);
+        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code"))
+                .isEqualTo("QUEUE_SWAP_DURATION_INCOMPATIBLE");
     }
 
     // ── Proposta direta (/swap-requests, o convite de troca) ──────
@@ -341,6 +404,36 @@ class SwapLifecycleIntegrationTest {
         mvc.perform(patch("/swap-requests/{id}", swap).param("accept", "true").header("Authorization", a.token()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SWAP_UNAVAILABLE"));
+    }
+
+    @Test @Order(12)
+    @DisplayName("quem aceita uma proposta e tinha a propria oferta ativa: a dele morre")
+    void acceptorOwnOfferDies() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        Q c = enqueue();
+        String mine = offerInQueue(b);
+        String swap = swapRequest(c, b);
+
+        assertThat(respond(b.token(), swap, true).getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(offerStatus(mine)).isEqualTo(SwapOfferStatus.EXPIRED);
+        assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", mine)).isTrue();
+    }
+
+    @Test @Order(13)
+    @DisplayName("quem aceita uma oferta e tinha a propria proposta pendente: a dele morre")
+    void acceptorOwnRequestDies() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        Q c = enqueue();
+        String mine = swapRequest(b, a);
+        String offer = offerInQueue(c);
+
+        assertThat(acceptOffer(b.token(), offer).getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(requestStatus(mine)).isEqualTo(SwapRequestStatus.CANCELLED);
+        assertThat(closedSentTo(a.clientId(), "SWAP_REQUEST_CLOSED", mine)).isTrue();
     }
 
     @AfterAll

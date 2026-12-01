@@ -16,8 +16,8 @@ import java.time.OffsetDateTime;
 
 /**
  * ciclo-do-pedido-de-troca (DEC-282): a cada minuto, encerra os pedidos de troca que deixaram de valer e
- * nao tiveram evento proprio (o prazo de 30 min de fora da fila; e a rede de seguranca para saidas e
- * fechamentos por caminhos que nao chamam o gancho). No teste fica desligado ({@code vupth.swap-lifecycle.auto-arm=false});
+ * nao tiveram evento proprio: a previsao de quem pediu chegou a zero, o pedido de fora da fila passou do
+ * dia, e a rede de seguranca para saidas da fila por caminhos que nao chamam o gancho. No teste fica desligado ({@code vupth.swap-lifecycle.auto-arm=false});
  * os testes chamam {@link SwapLifecycleService#sweep} direto.
  */
 @Slf4j

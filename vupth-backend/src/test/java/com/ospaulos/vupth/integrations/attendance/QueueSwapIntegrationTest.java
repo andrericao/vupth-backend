@@ -197,15 +197,16 @@ class QueueSwapIntegrationTest {
     @Test @Order(20)
     @DisplayName("Aceitar -> troca as posicoes (scheduledTime) e marca ACCEPTED")
     void accept_swapsPositions() throws Exception {
+        // DEC-282: quem pede e o de tras (B) — o pedido do primeiro da fila, com o profissional livre, ja nasce no prazo zero
         Q a = enqueue(); // indice 0
         Q b = enqueue(); // indice 1
         assertThat(waitingIndexOf(a.id())).isZero();
         assertThat(waitingIndexOf(b.id())).isEqualTo(1);
 
-        String swapId = new JSONObject(propose(a.token(), a.id(), b.id())
+        String swapId = new JSONObject(propose(b.token(), b.id(), a.id())
                 .getResponse().getContentAsString()).getString("id");
 
-        MvcResult r = respond(b.token(), swapId, true);
+        MvcResult r = respond(a.token(), swapId, true);
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("status")).isEqualTo("ACCEPTED");
 
@@ -219,10 +220,10 @@ class QueueSwapIntegrationTest {
     void reject_noChange() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
-        String swapId = new JSONObject(propose(a.token(), a.id(), b.id())
+        String swapId = new JSONObject(propose(b.token(), b.id(), a.id())
                 .getResponse().getContentAsString()).getString("id");
 
-        MvcResult r = respond(b.token(), swapId, false);
+        MvcResult r = respond(a.token(), swapId, false);
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("status")).isEqualTo("REJECTED");
         assertThat(waitingIndexOf(a.id())).isZero();
@@ -230,14 +231,14 @@ class QueueSwapIntegrationTest {
     }
 
     @Test @Order(22)
-    @DisplayName("Quem responde precisa ser o alvo (B), nao o proponente -> 403")
+    @DisplayName("Quem responde precisa ser o alvo (A), nao o proponente -> 403")
     void respond_notTarget_403() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
-        String swapId = new JSONObject(propose(a.token(), a.id(), b.id())
+        String swapId = new JSONObject(propose(b.token(), b.id(), a.id())
                 .getResponse().getContentAsString()).getString("id");
-        // A (proponente) tenta aceitar a propria proposta
-        MvcResult r = respond(a.token(), swapId, true);
+        // B (proponente) tenta aceitar a propria proposta
+        MvcResult r = respond(b.token(), swapId, true);
         assertThat(r.getResponse().getStatus()).isEqualTo(403);
     }
 
@@ -246,10 +247,10 @@ class QueueSwapIntegrationTest {
     void respond_notPending_409() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
-        String swapId = new JSONObject(propose(a.token(), a.id(), b.id())
+        String swapId = new JSONObject(propose(b.token(), b.id(), a.id())
                 .getResponse().getContentAsString()).getString("id");
-        assertThat(respond(b.token(), swapId, false).getResponse().getStatus()).isEqualTo(200); // REJECTED
-        MvcResult r = respond(b.token(), swapId, true);
+        assertThat(respond(a.token(), swapId, false).getResponse().getStatus()).isEqualTo(200); // REJECTED
+        MvcResult r = respond(a.token(), swapId, true);
         assertThat(r.getResponse().getStatus()).isEqualTo(409);
     }
 
