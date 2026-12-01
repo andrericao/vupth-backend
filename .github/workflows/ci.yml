@@ -7,14 +7,21 @@ on:
     paths-ignore:
       - '**/*.md'
       - '**/docs/**'
-  # ci-mais-rapido (BAK-13, DEC-206, 14/11): sem o gatilho pull_request. O PR dev -> main rodava o mvn
-  # de novo sobre o mesmo codigo que o push da dev acabara de rodar (2 rodadas por commit). O repositorio
-  # privado nao tem protecao de branch (plano gratuito): nenhum check obrigatorio dependia dele.
+  # fluxo-pr-por-item (DEC-276, 01/12): cada item vai por branch e PR para a dev, com merge por squash.
+  # O CI completo (mvn verify) roda no PR; o merge so sai com ele verde. No push da dev, depois do squash,
+  # fica so o que o PR nao faz: deploy no staging, Newman, Swagger e o rollback. O PR dev -> main (do
+  # Andre) nao entra aqui: o push da main ja roda o mvn antes do deploy de PROD (ci-mais-rapido, DEC-206).
+  pull_request:
+    branches: [ dev ]
+    paths-ignore:
+      - '**/*.md'
+      - '**/docs/**'
 
 # Um push na fila por branch; nunca cancela o que ja esta rodando (deploy/rollback pela metade).
+# No PR nao ha deploy: um commit novo na branch cancela a rodada velha do mesmo PR.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Necessario para empurrar as tags `homolog-last-good` / `prod-last-good`
 # (marcam o ultimo commit que passou em cada ambiente, usados no rollback).
@@ -34,11 +41,11 @@ jobs:
   # =========================
   # 🧪 TESTES LOCAIS (MAVEN)
   # =========================
-  # ci-mais-rapido (BAK-13): so no push da main, antes do deploy de PROD. Na dev o mvn verify ja rodou no
-  # PC (testar.sh, DEC-97: o Backend testa antes de cada push); aqui ele so repetia 6 a 10 min pagos.
+  # Roda no PR para a dev (DEC-276: o check que libera o merge) e no push da main, antes do deploy de PROD.
+  # No push da dev nao roda: o mesmo codigo ja passou no PR (ci-mais-rapido, BAK-13).
   # O staging continua provado pelo Newman pos-deploy (test-homolog), que so o CI faz.
   test:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Cushion. Com reuseForks=true (cache de contexto do Spring) a suite roda em poucos
     # minutos; o teto largo protege a 1a validacao e o crescimento futuro sem mascarar hang
