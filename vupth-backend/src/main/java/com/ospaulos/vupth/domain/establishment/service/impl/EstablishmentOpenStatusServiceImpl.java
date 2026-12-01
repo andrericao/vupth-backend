@@ -32,6 +32,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional
 public class EstablishmentOpenStatusServiceImpl implements EstablishmentOpenStatusService {
+    /** ciclo-do-pedido-de-troca (DEC-282): fechar a fila ou a loja encerra os pedidos de troca dela. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
+
 
     private final EstablishmentRepository establishmentRepository;
     private final ProfessionalRepository professionalRepository;
@@ -67,11 +71,17 @@ public class EstablishmentOpenStatusServiceImpl implements EstablishmentOpenStat
         }
         establishmentRepository.save(establishment);
         log.info("[OpenStatus] derivado — establishment={} {} -> {}", establishmentId, current, derived);
+        if (derived != OpenStatus.OPEN && swapLifecycle != null) {
+            swapLifecycle.closeForEstablishment(establishment.getId());
+        }
         return true;
     }
 
     @Override
     public void resetOperational(Establishment establishment, OpenStatus closedStatus) {
+        if (swapLifecycle != null) {
+            swapLifecycle.closeForEstablishment(establishment.getId());
+        }
         if (establishment.getOpenStatus() != closedStatus) {
             establishment.setOpenStatus(closedStatus);
             establishment.setLastStatusChange(ZonedDateTime.now());

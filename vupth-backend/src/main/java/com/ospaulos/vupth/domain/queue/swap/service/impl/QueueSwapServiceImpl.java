@@ -42,6 +42,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
     private final QueueWebSocketPublisher publisher;
     private final com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher pushPublisher;
     private final com.ospaulos.vupth.domain.queue.service.ClientWaitCalculator clientWaitCalculator;
+    private final com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
 
     private static final java.time.format.DateTimeFormatter HH_MM = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
     static final String SWAP_REQUEST_TITLE_FALLBACK = "Pedido de troca de posição";
@@ -122,9 +123,8 @@ public class QueueSwapServiceImpl implements QueueSwapService {
         QueueSwapRequest swap = swapRepository.findByIdEager(swapRequestId)
                 .orElseThrow(() -> new SwapRequestNotFoundException(swapRequestId));
 
-        if (swap.getStatus() != SwapRequestStatus.PENDING) {
-            throw new SwapNotAllowedException("Esta proposta de troca não está mais pendente.");
-        }
+        // ciclo-do-pedido-de-troca (DEC-282): encerrada (ou que deixou de valer agora) -> 409 SWAP_UNAVAILABLE
+        swapLifecycle.assertRequestStillValid(swap, OffsetDateTime.now());
 
         Attendance proposer = swap.getProposer();
         Attendance target = swap.getTarget();
@@ -194,6 +194,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
             swap.setRespondedAt(OffsetDateTime.now());
         }
         swapRepository.saveAll(pending);
+        pending.forEach(swapLifecycle::announceRequestClosed);
         log.info("[Swap] expirePendingForAttendance — atendimento {} saiu da fila, {} proposta(s) CANCELLED",
                 attendanceId, pending.size());
     }

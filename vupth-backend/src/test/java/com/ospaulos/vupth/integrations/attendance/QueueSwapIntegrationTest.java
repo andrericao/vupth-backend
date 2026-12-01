@@ -242,15 +242,15 @@ class QueueSwapIntegrationTest {
     }
 
     @Test @Order(23)
-    @DisplayName("Responder proposta ja respondida -> 422 (nao mais PENDING)")
-    void respond_notPending_422() throws Exception {
+    @DisplayName("Responder proposta ja respondida -> 409 SWAP_UNAVAILABLE (DEC-282)")
+    void respond_notPending_409() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
         String swapId = new JSONObject(propose(a.token(), a.id(), b.id())
                 .getResponse().getContentAsString()).getString("id");
         assertThat(respond(b.token(), swapId, false).getResponse().getStatus()).isEqualTo(200); // REJECTED
         MvcResult r = respond(b.token(), swapId, true);
-        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
     }
 
     // ── Expiracao por evento ──────────────────────────────────────

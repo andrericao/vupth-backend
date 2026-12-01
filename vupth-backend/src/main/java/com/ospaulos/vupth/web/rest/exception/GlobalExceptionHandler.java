@@ -396,6 +396,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "QUEUE_SWAP_DURATION_INCOMPATIBLE");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.queue.swap.exception.SwapUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleSwapUnavailable(
+            com.ospaulos.vupth.domain.queue.swap.exception.SwapUnavailableException ex, HttpServletRequest req) {
+        log.warn("[409] SwapUnavailable | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "SWAP_UNAVAILABLE");
+    }
+
     @ExceptionHandler(SwapOfferNotAllowedException.class)
     public ResponseEntity<ErrorResponse> handleSwapOfferNotAllowed(
             SwapOfferNotAllowedException ex, HttpServletRequest req) {

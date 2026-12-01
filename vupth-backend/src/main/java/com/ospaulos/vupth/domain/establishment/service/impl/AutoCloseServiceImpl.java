@@ -36,6 +36,10 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class AutoCloseServiceImpl implements AutoCloseService {
+    /** ciclo-do-pedido-de-troca (DEC-282): fechar a fila ou a loja encerra os pedidos de troca dela. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
+
 
     private static final List<ProfessionalStatus> IN_SHIFT =
             List.of(ProfessionalStatus.WORKING, ProfessionalStatus.ON_BREAK);
@@ -88,6 +92,9 @@ public class AutoCloseServiceImpl implements AutoCloseService {
                     .map(a -> new WaitingClient(a.getId(), a.getClient().getId()))
                     .toList();
             professional.setAcceptingNew(false);
+            if (swapLifecycle != null) {
+                swapLifecycle.closeForProfessional(professional.getId());
+            }
 
             OffsetDateTime graceUntil = now.plusMinutes(graceMinutes);
             professional.setClosingGraceUntil(graceUntil);

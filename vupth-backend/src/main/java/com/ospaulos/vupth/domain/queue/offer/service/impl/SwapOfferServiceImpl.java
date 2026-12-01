@@ -71,6 +71,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
     private final QueueService queueService;
     private final QueueWebSocketPublisher publisher;
     private final PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
 
     @Override
     public SwapOfferResponse create(SwapOfferCreateRequest request, UUID requesterClientId) {
@@ -241,9 +242,8 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         SwapOffer offer = swapOfferRepository.findByIdEager(offerId)
                 .orElseThrow(() -> new SwapOfferNotFoundException(offerId));
 
-        if (offer.getStatus() != SwapOfferStatus.OPEN) {
-            throw new SwapOfferNotAllowedException("Esta oferta de troca não está mais disponível.");
-        }
+        // ciclo-do-pedido-de-troca (DEC-282): encerrado (ou que deixou de valer agora) -> 409 SWAP_UNAVAILABLE
+        swapLifecycle.assertOfferStillValid(offer, OffsetDateTime.now());
         if (offer.getRequesterClient() != null && offer.getRequesterClient().getId().equals(callerClientId)) {
             throw new SwapOfferNotAllowedException("Você não pode aceitar a sua própria oferta.");
         }
@@ -290,6 +290,14 @@ public class SwapOfferServiceImpl implements SwapOfferService {
                 "Sua oferta de troca de posição foi aceita.");
         notifySwapParty(callerClientId, callerAttendance, establishmentId, "SWAP_OFFER_ACCEPTED",
                 "Troca de posição confirmada. Sua posição na fila foi atualizada.");
+
+        // DEC-282: a oferta some da lista de quem ainda a via (os dois lados ja receberam o SWAP_OFFER_ACCEPTED)
+        java.util.Set<UUID> sides = new java.util.HashSet<>();
+        sides.add(callerClientId);
+        if (offer.getRequesterClient() != null) {
+            sides.add(offer.getRequesterClient().getId());
+        }
+        swapLifecycle.announceOfferClosed(offer, sides);
 
         log.info("[SwapOffer] accept — oferta {} ACCEPTED, posicoes trocadas", offerId);
         return SwapOfferResponse.from(offer);
@@ -360,11 +368,12 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             throw new EstablishmentAccessDeniedException("You can only cancel your own swap offers.");
         }
         if (offer.getStatus() != SwapOfferStatus.OPEN) {
-            throw new SwapOfferNotAllowedException("Esta oferta de troca não está mais aberta.");
+            throw new com.ospaulos.vupth.domain.queue.swap.exception.SwapUnavailableException();
         }
 
         offer.setStatus(SwapOfferStatus.CANCELLED);
         offer.setRespondedAt(OffsetDateTime.now());
+        swapLifecycle.announceOfferClosed(offer, java.util.Set.of());
         log.info("[SwapOffer] cancel — oferta {} CANCELLED", offerId);
     }
 
@@ -381,6 +390,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             offer.setRespondedAt(now);
         }
         swapOfferRepository.saveAll(open);
+        open.forEach(o -> swapLifecycle.announceOfferClosed(o, java.util.Set.of()));
         log.info("[SwapOffer] expireOpenOffersForAttendance — atendimento {} saiu da fila, {} oferta(s) EXPIRED",
                 attendanceId, open.size());
     }
@@ -406,6 +416,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
             o.setRespondedAt(now);
         });
         swapOfferRepository.saveAll(orphans);
+        orphans.forEach(o -> swapLifecycle.announceOfferClosed(o, java.util.Set.of()));
         log.info("[SwapOffer] {} pedido(s) orfao(s) do cliente {} vencido(s)", orphans.size(), requesterClientId);
     }
 

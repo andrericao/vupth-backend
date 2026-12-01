@@ -41,6 +41,10 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class UpdateProfessionalStatusUseCase {
+    /** ciclo-do-pedido-de-troca (DEC-282): fechar a fila ou a loja encerra os pedidos de troca dela. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
+
 
     /** Atendimentos que impedem o profissional de ficar indisponivel (ativos + fila propria). */
     private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
@@ -88,6 +92,9 @@ public class UpdateProfessionalStatusUseCase {
         // decide quando abrir de novo. Antes, voltar de OFF resetava o accepting_new (S1 fatia 3).
         if (target == ProfessionalStatus.OFF) {
             professional.setAcceptingNew(false);
+        }
+        if (target == ProfessionalStatus.OFF && swapLifecycle != null) {
+            swapLifecycle.closeForProfessional(professional.getId());
         }
 
         professional.setWorkStatus(target);
