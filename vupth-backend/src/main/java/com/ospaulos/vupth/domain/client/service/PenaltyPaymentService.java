@@ -49,7 +49,7 @@ public class PenaltyPaymentService {
         if (!paymentMode.splitPix()) {
             // fase de testes sem gateway (DEC-85): a multa so se paga no proximo corte, junto com o servico
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_PAY_DISABLED",
-                    "A multa é paga no próximo corte, junto com o serviço.");
+                    "A multa é paga no próximo atendimento, junto com o serviço.");
         }
         OffsetDateTime now = OffsetDateTime.now();
         List<ClientPenaltyEvent> pending = penaltyService.pendingFor(clientId);
@@ -110,7 +110,7 @@ public class PenaltyPaymentService {
         List<ClientPenaltyEvent> covered = events.findByPenaltyPaymentId(paymentId);
         if (covered.isEmpty() || covered.stream().anyMatch(e -> e.getChargedAttendanceId() != null)) {
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_PAYMENT_EXPIRED",
-                    "O pagamento venceu e as multas já foram cobradas em outro corte.");
+                    "O pagamento venceu e as multas já foram cobradas em outro atendimento.");
         }
         payment.setStatus(PenaltyPayment.Status.PAID);
         payment.setPaidAt(OffsetDateTime.now());
