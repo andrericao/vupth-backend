@@ -343,6 +343,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                                              OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId) {
         log.info("[Intention] createIntention — professionalId={} clientId={} desiredTime={}",
                 professionalId, clientId, desiredTime);
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, professionalId);
 
         Professional professional = professionalRepository.findById(professionalId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(professionalId));
@@ -706,6 +707,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     public AttendanceInQueueResponse createAttendance(AttendanceRequest request) {
         log.info("[Attendance] createAttendance(request) — professionalId={} clientId={}",
                 request.professionalId(), request.clientId());
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(
+                request.clientId(), request.professionalId());
 
         Professional professional = professionalRepository.findById(request.professionalId())
                 .orElseThrow(() -> new ProfessionalNotFoundException(request.professionalId()));

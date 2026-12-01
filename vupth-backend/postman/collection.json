@@ -11713,6 +11713,82 @@
      "response": []
     },
     {
+     "name": "[ERRO] marcar consigo mesmo (intencao) -> 422 SELF_BOOKING_NOT_ALLOWED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"code SELF_BOOKING_NOT_ALLOWED\", () => pm.expect(pm.response.json().code).to.eql(\"SELF_BOOKING_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{client_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{intent_far}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] marcar consigo mesmo (pedido de corte) -> 422 SELF_BOOKING_NOT_ALLOWED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"code SELF_BOOKING_NOT_ALLOWED\", () => pm.expect(pm.response.json().code).to.eql(\"SELF_BOOKING_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{client_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"]}"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] desiredTime no passado -> 400",
      "event": [
       {

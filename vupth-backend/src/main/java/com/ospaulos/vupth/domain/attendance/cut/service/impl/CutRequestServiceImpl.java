@@ -80,6 +80,7 @@ public class CutRequestServiceImpl implements CutRequestService {
     public CutRequestResponse createCutRequest(CutRequestRequest request, UUID clientId) {
         log.info("[CutRequest] create — client={} professional={} establishment={}",
                 clientId, request.professionalId(), request.establishmentId());
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, request.professionalId());
 
         Establishment establishment = establishmentRepository.findById(request.establishmentId())
                 .orElseThrow(() -> new EstablishmentNotFoundException(request.establishmentId()));
@@ -199,17 +200,17 @@ public class CutRequestServiceImpl implements CutRequestService {
         CutRequest saved = cutRequestRepository.save(cut);
 
         String noCoupon = cut.getCouponCampaignId() != null && !couponApplied
-                ? " O cupom não pode ser aplicado: o corte sai no preço cheio." : "";
+                ? " O cupom não pode ser aplicado: o atendimento sai no preço cheio." : "";
         String accepted = (otherDay
-                ? "Seu pedido de corte foi aceito — você está agendado para " + formatDay(cut.getDesiredTime()) + "."
-                : "Seu pedido de corte foi aceito — você entrou na fila.") + noCoupon;
+                ? "Seu pedido de atendimento foi aceito — você está agendado para " + formatDay(cut.getDesiredTime()) + "."
+                : "Seu pedido de atendimento foi aceito — você entrou na fila.") + noCoupon;
         if (!otherDay) {
             queuePublisher.broadcastQueue(cut.getEstablishment().getId());
         }
         queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
                 "CUT_ACCEPTED", attendance.getId(), cut.getEstablishment().getId(), accepted)
                 .withCutRequestId(cut.getId()));
-        pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de corte aceito",
+        pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento aceito",
                 (otherDay ? "Você está agendado para " + formatDay(cut.getDesiredTime()) + "."
                         : "Você entrou na fila.") + noCoupon,
                 Map.of("type", "CUT_ACCEPTED",
@@ -236,8 +237,8 @@ public class CutRequestServiceImpl implements CutRequestService {
 
         queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
                 "CUT_REFUSED", null, cut.getEstablishment().getId(),
-                "Seu pedido de corte foi recusado.").withCutRequestId(cut.getId()));
-        pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de corte recusado",
+                "Seu pedido de atendimento foi recusado.").withCutRequestId(cut.getId()));
+        pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento recusado",
                 "O profissional não pode te atender agora.",
                 Map.of("type", "CUT_REFUSED",
                         "cutRequestId", String.valueOf(cutRequestId),
@@ -299,10 +300,10 @@ public class CutRequestServiceImpl implements CutRequestService {
     private void notifyExpired(CutRequest cut) {
         String message = cut.getDesiredTime() != null
                 ? "O horário pedido passou sem resposta do profissional."
-                : "Seu pedido de corte expirou sem resposta do profissional.";
+                : "Seu pedido de atendimento expirou sem resposta do profissional.";
         queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
                 "CUT_EXPIRED", null, cut.getEstablishment().getId(), message).withCutRequestId(cut.getId()));
-        pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de corte expirado",
+        pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento expirado",
                 cut.getDesiredTime() != null ? message : "Ninguém respondeu a tempo. Tente novamente quando a loja abrir.",
                 Map.of("type", "CUT_EXPIRED",
                         "cutRequestId", String.valueOf(cut.getId()),
@@ -310,7 +311,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (cut.getProfessional() != null) {
             queuePublisher.notifyClient(cut.getProfessional().getId(), QueueNotification.of(
                     "CUT_EXPIRED", null, cut.getEstablishment().getId(),
-                    "Um pedido de corte venceu.").withCutRequestId(cut.getId()));
+                    "Um pedido de atendimento venceu.").withCutRequestId(cut.getId()));
         }
     }
 
@@ -455,10 +456,10 @@ public class CutRequestServiceImpl implements CutRequestService {
         return who + " solicitou agendamento para " + formatDay(desiredTime) + ". Aceitar abre a agenda desse dia.";
     }
 
-    /** Texto do push do pedido de corte: "[nome] pediu um corte" (push-com-acoes); sem nome, "Um cliente". */
+    /** Texto do push do pedido de atendimento: "[nome] pediu um atendimento" (push-com-acoes); sem nome, "Um cliente". */
     static String requestPushBody(String clientName) {
         String who = clientName == null || clientName.isBlank() ? "Um cliente" : clientName.trim();
-        return who + " pediu um corte. Aceite ou recuse antes de expirar.";
+        return who + " pediu um atendimento. Aceite ou recuse antes de expirar.";
     }
 
     /** Avisa o profissional (WS pessoal + push) que ha um pedido de corte aguardando decisao. */
@@ -466,11 +467,11 @@ public class CutRequestServiceImpl implements CutRequestService {
         UUID profId = cut.getProfessional().getId(); // == user id (MapsId)
         queuePublisher.notifyClient(profId, QueueNotification.of(
                 "CUT_REQUESTED", null, cut.getEstablishment().getId(),
-                "Um cliente solicitou um corte — aceite ou recuse.").withCutRequestId(cut.getId()));
+                "Um cliente solicitou um atendimento — aceite ou recuse.").withCutRequestId(cut.getId()));
         String clientName = cut.getClient().getFirstName();
         boolean named = clientName != null && !clientName.isBlank();
         boolean scheduling = cut.isAgendaRequested() && isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock));
-        pushPublisher.notifyUser(profId, scheduling ? "Solicitação de agendamento" : "Novo pedido de corte",
+        pushPublisher.notifyUser(profId, scheduling ? "Solicitação de agendamento" : "Novo pedido de atendimento",
                 scheduling ? scheduleRequestPushBody(clientName, cut.getDesiredTime()) : requestPushBody(clientName),
                 Map.of("type", "CUT_REQUESTED",
                         "cutRequestId", String.valueOf(cut.getId()),

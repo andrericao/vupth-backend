@@ -374,6 +374,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "SERVICE_ITEM_NOT_OF_PROFESSIONAL");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.class)
+    public ResponseEntity<ErrorResponse> handleSelfBooking(
+            com.ospaulos.vupth.domain.attendance.exception.SelfBookingException ex, HttpServletRequest req) {
+        log.warn("[422] SelfBooking | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "SELF_BOOKING_NOT_ALLOWED");
+    }
+
     @ExceptionHandler(SwapNotAllowedException.class)
     public ResponseEntity<ErrorResponse> handleSwapNotAllowed(
             SwapNotAllowedException ex, HttpServletRequest req) {
