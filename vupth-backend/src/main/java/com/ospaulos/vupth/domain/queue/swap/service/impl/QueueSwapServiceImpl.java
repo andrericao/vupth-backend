@@ -41,6 +41,28 @@ public class QueueSwapServiceImpl implements QueueSwapService {
     private final QueueService queueService;
     private final QueueWebSocketPublisher publisher;
     private final com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.queue.service.ClientWaitCalculator clientWaitCalculator;
+
+    private static final java.time.format.DateTimeFormatter HH_MM = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+    static final String SWAP_REQUEST_TITLE_FALLBACK = "Pedido de troca de posição";
+
+    /**
+     * convite-de-troca-com-horario (DEC-281): o titulo do push e "Trocar e ser atendido as HH:MM?", sem nome.
+     * HH:MM = quando quem recebe sera atendido se aceitar = a vez de quem pediu (a regra de duracao garante
+     * servicos compativeis), no fuso da loja. Sem estimativa, o titulo de antes.
+     */
+    String swapRequestTitle(Attendance proposer, OffsetDateTime now) {
+        java.util.OptionalInt wait = clientWaitCalculator.clientWaitMinutes(proposer, now);
+        if (wait.isEmpty()) {
+            return SWAP_REQUEST_TITLE_FALLBACK;
+        }
+        return swapRequestTitle(now.plusMinutes(wait.getAsInt()));
+    }
+
+    static String swapRequestTitle(OffsetDateTime servedAt) {
+        return "Trocar e ser atendido às "
+                + servedAt.atZoneSameInstant(com.ospaulos.vupth.domain.shared.BusinessClock.zone()).format(HH_MM) + "?";
+    }
 
     @Override
     public SwapRequestResponse propose(UUID proposerAttendanceId, UUID targetAttendanceId, UUID requesterClientId) {
@@ -83,7 +105,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
                     "SWAP_REQUESTED", proposer.getId(),
                     proposer.getEstablishment() != null ? proposer.getEstablishment().getId() : null,
                     "Um cliente pediu para trocar de posição com você na fila."));
-            pushPublisher.notifyUser(target.getClient().getId(), "Pedido de troca de posição",
+            pushPublisher.notifyUser(target.getClient().getId(), swapRequestTitle(proposer, OffsetDateTime.now()),
                     "Um cliente pediu para trocar de posição com você na fila.",
                     java.util.Map.of("type", "SWAP_REQUESTED", "attendanceId", proposer.getId().toString(),
                             "swapRequestId", String.valueOf(swap.getId())));
