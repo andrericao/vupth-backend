@@ -52,23 +52,27 @@ jobs:
     # real (se algo travar de verdade, ainda falha aqui em vez de silenciosamente).
     timeout-minutes: 30
 
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: vupth_db_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: vupth_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
+    # teste-igual-ao-github (DEC-286): o banco e o fuso vem de vupth-backend/scripts/teste.env, a mesma definicao do
+    # testar.sh do PC (imagem, max_connections e UTC). Sem o bloco services: ele nao aceita o -c max_connections.
     steps:
       - uses: actions/checkout@v7
+
+      - name: Definicao do teste (scripts/teste.env)
+        run: grep -E '^[A-Z_]+=' scripts/teste.env >> "$GITHUB_ENV"
+        working-directory: vupth-backend
+
+      - name: Banco de teste
+        run: |
+          docker run -d --name vupth_postgres_test -p 5432:5432 \
+            -e POSTGRES_DB="$TESTE_PG_DB" -e POSTGRES_USER="$TESTE_PG_USER" -e POSTGRES_PASSWORD="$TESTE_PG_PASSWORD" \
+            -e TZ="$TESTE_TZ" -e PGTZ="$TESTE_TZ" \
+            "$TESTE_PG_IMAGE" -c max_connections="$TESTE_PG_MAX_CONNECTIONS" -c timezone="$TESTE_TZ"
+          for _ in $(seq 1 30); do
+            docker exec vupth_postgres_test pg_isready -h 127.0.0.1 -U "$TESTE_PG_USER" -d "$TESTE_PG_DB" && exit 0
+            sleep 2
+          done
+          docker logs vupth_postgres_test
+          exit 1
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -86,7 +90,7 @@ jobs:
 
       # verify = mvn test + o jacoco:check (minimo de cobertura com catraca, DEC-7)
       - name: Run tests
-        run: mvn verify
+        run: TZ="$TESTE_TZ" mvn verify
         working-directory: vupth-backend
 
 
