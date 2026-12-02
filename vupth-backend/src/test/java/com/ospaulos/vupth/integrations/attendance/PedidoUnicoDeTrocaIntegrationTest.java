@@ -277,4 +277,10 @@ class PedidoUnicoDeTrocaIntegrationTest {
                 .header("Authorization", a.token())).andReturn();
         assertThat(waves.fireWave(offerId, 0, "msg")).as("pedido encerrado: as ondas param").isZero();
     }
+
+    @AfterAll
+    void tearDown() {
+        noticeRepository.deleteAll();
+        swapOfferRepository.deleteAll();
+    }
 }
