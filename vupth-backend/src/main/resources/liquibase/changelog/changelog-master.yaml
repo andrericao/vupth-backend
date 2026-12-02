@@ -683,3 +683,6 @@ databaseChangeLog:
   - include:
       file: changesets/80-attendance/086-swap-offer-expires-at.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/087-swap-offer-notice.yaml
+      relativeToChangeLogFile: true
