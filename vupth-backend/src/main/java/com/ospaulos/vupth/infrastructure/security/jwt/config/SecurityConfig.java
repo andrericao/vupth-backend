@@ -249,6 +249,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/swap-offers").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.GET, "/swap-offers/me").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.PATCH, "/swap-offers/*/accept").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.PATCH, "/swap-offers/*/refuse").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/swap-offers/*/seen").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.DELETE, "/swap-offers/*").hasRole("CLIENT")
                         // DEC-191: vaga aberta por queda brusca e monitoramento de vaga (cliente)
                         .requestMatchers(HttpMethod.GET, "/vacancies/me", "/vacancies/*").hasRole("CLIENT")

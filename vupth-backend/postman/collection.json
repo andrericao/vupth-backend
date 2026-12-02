@@ -23300,6 +23300,162 @@
      "response": []
     },
     {
+     "name": "B ve a oferta de A sem os ids de quem pediu (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"anonima: sem requesterClientId e mine=false\", () => {",
+         "  const o = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"so_offer_id2\"));",
+         "  pm.expect(o).to.exist;",
+         "  pm.expect(o.requesterClientId).to.eql(null);",
+         "  pm.expect(o.requesterAttendanceId).to.eql(null);",
+         "  pm.expect(o.mine).to.eql(false);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers?professionalId={{so_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B marca a oferta como vista -> 204 (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/seen",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B recusa a oferta de A -> 204 (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/refuse",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "apos recusar, B nao ve mais a oferta",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"a oferta recusada sumiu\", () => {",
+         "  pm.expect(pm.response.json().map(o => o.id)).to.not.include(pm.collectionVariables.get(\"so_offer_id2\"));",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers?professionalId={{so_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] A recusa a PROPRIA oferta -> 422",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"codigo fixo\", () => pm.expect(pm.response.json().code).to.eql(\"QUEUE_SWAP_OFFER_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/refuse",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] B tenta cancelar oferta de A -> 403",
      "event": [
       {
