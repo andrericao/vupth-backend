@@ -56,8 +56,41 @@ public class PushNotificationPublisher {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
 
-    /** O corpo do aviso no WS: o mesmo titulo, texto e data do push. */
-    public record AppAlert(String title, String body, Map<String, Object> data) {
+    /** O corpo do aviso no WS: o mesmo titulo, texto e data do push, e o id que o app devolve no recibo. */
+    public record AppAlert(UUID id, String title, String body, Map<String, Object> data) {
+    }
+
+    /**
+     * Sem o recibo do app ({@code /app/alerts/ack}) neste prazo, o aviso sai por push: cobre a conexao que caiu sem desconectar
+     * (o servidor ainda ve a sessao ate o heartbeat vencer).
+     */
+    private long ackTimeoutMs = 10_000;
+
+    private final Map<UUID, AlertFallback> awaitingAck = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ScheduledExecutorService fallback =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "alert-fallback");
+                t.setDaemon(true); // nunca segura o fim da JVM (ver IntentionPromotionScheduler)
+                return t;
+            });
+
+    @jakarta.annotation.PreDestroy
+    void shutdownFallback() {
+        fallback.shutdownNow();
+    }
+
+    /** O app mostrou o modal: o push de reserva nao sai. Recibo de outro usuario ou repetido e ignorado. */
+    public void acknowledge(UUID userId, UUID alertId) {
+        if (alertId == null) {
+            return;
+        }
+        AlertFallback pending = awaitingAck.get(alertId);
+        if (pending != null && pending.userId().equals(userId) && awaitingAck.remove(alertId, pending)) {
+            pending.future().cancel(false);
+        }
+    }
+
+    private record AlertFallback(UUID userId, java.util.concurrent.ScheduledFuture<?> future) {
     }
 
     /**
@@ -72,6 +105,10 @@ public class PushNotificationPublisher {
         if (sendAsModal(userId, title, body, data)) {
             return true;
         }
+        return sendPush(userId, title, body, data);
+    }
+
+    private boolean sendPush(UUID userId, String title, String body, Map<String, Object> data) {
         try {
             List<String> tokens = deviceTokenRepository.findByUserId(userId).stream()
                     .map(DeviceToken::getToken)
@@ -107,8 +144,22 @@ public class PushNotificationPublisher {
             if (!open) {
                 return false;
             }
-            messagingTemplate.convertAndSendToUser(userId.toString(), "/queue/alerts", new AppAlert(title, body, data));
-            log.info("[PUSH] user={} title='{}' com o app aberto: modal pelo WS, sem push", userId, title);
+            UUID alertId = UUID.randomUUID();
+            var future = fallback.schedule(() -> {
+                if (awaitingAck.remove(alertId) != null) {
+                    log.info("[PUSH] user={} sem recibo do modal em {} ms: vai por push", userId, ackTimeoutMs);
+                    sendPush(userId, title, body, data);
+                }
+            }, ackTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            awaitingAck.put(alertId, new AlertFallback(userId, future));
+            try {
+                messagingTemplate.convertAndSendToUser(userId.toString(), "/queue/alerts", new AppAlert(alertId, title, body, data));
+            } catch (RuntimeException e) {
+                awaitingAck.remove(alertId);
+                future.cancel(false);
+                throw e;
+            }
+            log.info("[PUSH] user={} title='{}' com o app aberto: modal pelo WS (push so sem recibo)", userId, title);
             return true;
         } catch (Exception e) {
             log.warn("[PUSH] modal pelo WS falhou para {}; segue o push: {}", userId, e.getMessage());

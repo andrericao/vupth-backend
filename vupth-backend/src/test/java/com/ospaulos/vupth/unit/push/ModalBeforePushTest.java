@@ -27,6 +27,7 @@ import static org.mockito.Mockito.*;
 /** modal-antes-de-push (DEC-305): app aberto e assinando os avisos = modal pelo WS, sem push; o resto segue no push. */
 class ModalBeforePushTest {
 
+    private static final long TIMEOUT = 200;
     private final UUID userId = UUID.randomUUID();
     private DeviceTokenRepository tokens;
     private PushSender sender;
@@ -43,6 +44,7 @@ class ModalBeforePushTest {
         publisher = new PushNotificationPublisher(tokens, sender, mock(PendingPushReceiptRepository.class));
         ReflectionTestUtils.setField(publisher, "userRegistry", registry);
         ReflectionTestUtils.setField(publisher, "messagingTemplate", template);
+        ReflectionTestUtils.setField(publisher, "ackTimeoutMs", TIMEOUT);
         when(tokens.findByUserId(userId)).thenReturn(List.of(new DeviceToken(userId, "ExponentPushToken[abc]", "android")));
         when(sender.send(anyList(), anyString(), anyString(), anyMap())).thenReturn(List.of());
     }
@@ -66,9 +68,30 @@ class ModalBeforePushTest {
     void openAppGetsModal() {
         connected("/user/queue/notifications", PushNotificationPublisher.ALERTS_DESTINATION);
         assertTrue(publisher.notifyUser(userId, "Sua vez", "Venha", Map.of("type", "QUEUE")));
-        verify(template).convertAndSendToUser(eq(userId.toString()), eq("/queue/alerts"),
-                eq(new PushNotificationPublisher.AppAlert("Sua vez", "Venha", Map.of("type", "QUEUE"))));
+        var alert = org.mockito.ArgumentCaptor.forClass(PushNotificationPublisher.AppAlert.class);
+        verify(template).convertAndSendToUser(eq(userId.toString()), eq("/queue/alerts"), alert.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("Venha", alert.getValue().body());
+        publisher.acknowledge(UUID.randomUUID(), alert.getValue().id()); // recibo de outro usuario nao vale
+        publisher.acknowledge(userId, alert.getValue().id());
+        sleep(TIMEOUT + 500);
         verifyNoInteractions(sender);
+    }
+
+    @Test
+    @DisplayName("modal sem recibo (conexao caida sem desconectar): o push sai depois do prazo")
+    void noAckFallsBackToPush() {
+        connected(PushNotificationPublisher.ALERTS_DESTINATION);
+        publisher.notifyUser(userId, "Sua vez", "Venha", Map.of("type", "QUEUE"));
+        verifyNoInteractions(sender);
+        verify(sender, timeout(TIMEOUT + 3000)).send(anyList(), eq("Sua vez"), eq("Venha"), anyMap());
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test
