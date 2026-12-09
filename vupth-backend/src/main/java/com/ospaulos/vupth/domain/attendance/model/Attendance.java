@@ -261,6 +261,17 @@ public class Attendance implements Serializable {
     private OffsetDateTime targetTime;
 
     /**
+     * agenda-pelo-profissional (DEC-299): o profissional marcou este horario. Horario garantido: bloqueia o mesmo horario no app do
+     * cliente, e na entrada da fila quem nao marcou so fica na frente se o servico terminar antes dele.
+     */
+    @Column(name = "booked_by_professional", nullable = false)
+    private boolean bookedByProfessional = false;
+
+    /** Telefone opcional de quem o profissional agendou sem app. */
+    @Column(name = "guest_phone", length = 20)
+    private String guestPhone;
+
+    /**
      * Intencao de atendimento (backlog #4 / status {@link AttendanceStatus#INTENTION}): horario
      * PRETENDIDO pelo cliente (ex.: 17:00 de amanha). Preenchido apenas quando o atendimento nasce
      * como INTENTION (fora da fila). Diferente do {@code targetTime} do #40 (que vive DENTRO da fila

@@ -20212,6 +20212,268 @@
    ]
   },
   {
+   "name": "08p - agenda pelo profissional (DEC-299)",
+   "item": [
+    {
+     "name": "profissional agenda sem app -> 201",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// 60 dias a frente as 10:00 de Brasilia: alem dos 30 do cliente, dentro dos 90 do profissional.",
+         "const d = new Date(); d.setUTCDate(d.getUTCDate() + 60); d.setUTCHours(13, 0, 0, 0);",
+         "pm.collectionVariables.set('booking_desired', d.toISOString());"
+        ]
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if (pm.response.code === 201) {",
+         "  const r = pm.response.json();",
+         "  pm.collectionVariables.set('booking_id', r.id);",
+         "  pm.test('marcado pelo profissional', () => pm.expect(r.booked_by_professional).to.equal(true));",
+         "  pm.test('telefone', () => pm.expect(r.client_phone).to.equal('11999990000'));",
+         "}"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\",\"confirm_conflict\":true}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] mesmo horario -> 409 AGENDA_CONFLICT",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code AGENDA_CONFLICT', () => pm.expect(pm.response.json().code).to.equal('AGENDA_CONFLICT'));",
+         "pm.test('lista o conflito', () => pm.expect(pm.response.json().conflicts.map(c => c.type)).to.include('APPOINTMENT'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] sem nome -> 422 BOOKING_CLIENT_NAME_REQUIRED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code BOOKING_CLIENT_NAME_REQUIRED', () => pm.expect(pm.response.json().code).to.equal('BOOKING_CLIENT_NAME_REQUIRED'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente nao agenda pela rota do profissional -> 403",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "sugestao de nomes -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('traz o nome usado', () => pm.expect(pm.response.json().map(c => c.client_name)).to.include('Cliente do caderno'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/clients",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional cancela o que marcou -> 204",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 204', () => pm.response.to.have.status(204));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/{{booking_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cancelar de novo -> 409 BOOKING_NOT_CANCELLABLE",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code BOOKING_NOT_CANCELLABLE', () => pm.expect(pm.response.json().code).to.equal('BOOKING_NOT_CANCELLABLE'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/{{booking_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    }
+   ]
+  },
+  {
    "name": "S1a - status do profissional (f1) + open_status derivado (f2) + fechar fila (f3)",
    "item": [
     {

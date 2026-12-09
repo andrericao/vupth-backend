@@ -35,7 +35,10 @@ public record IntentionResponse(
         // cupom-ativado-em-configuracoes: o desconto do cupom; o totalValue ja vem com ele
         @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount,
         // tres-faltas-pagar-adiantado: o cliente tem tres ocorrencias; o profissional confirma o recebimento (antes, na hora ou depois)
-        @com.fasterxml.jackson.annotation.JsonProperty("prepay_required") boolean prepayRequired
+        @com.fasterxml.jackson.annotation.JsonProperty("prepay_required") boolean prepayRequired,
+        // agenda-pelo-profissional (DEC-299): horario marcado pelo profissional e o telefone de quem nao tem app
+        @com.fasterxml.jackson.annotation.JsonProperty("booked_by_professional") boolean bookedByProfessional,
+        @com.fasterxml.jackson.annotation.JsonProperty("client_phone") String clientPhone
 ) {
     public static IntentionResponse fromEntity(Attendance attendance, OffsetDateTime estimatedStartTime) {
         UUID clientId = attendance.getClient() != null ? attendance.getClient().getId() : null;
@@ -60,7 +63,9 @@ public record IntentionResponse(
                 attendance.getDesiredTime(),
                 estimatedStartTime,
                 attendance.getDiscount(),
-                attendance.isPrepayRequired()
+                attendance.isPrepayRequired(),
+                attendance.isBookedByProfessional(),
+                attendance.getGuestPhone()
         );
     }
 }

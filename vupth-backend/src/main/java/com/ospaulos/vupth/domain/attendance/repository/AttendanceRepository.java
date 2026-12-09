@@ -136,6 +136,20 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     """)
     List<Attendance> findIntentionsByProfessional(@Param("professionalId") UUID professionalId);
 
+    /** agenda-pelo-profissional (DEC-299): o profissional so agenda pelo cadastro quem ja foi atendido ou agendado com ele. */
+    boolean existsByClient_IdAndProfessional_Id(UUID clientId, UUID professionalId);
+
+    /** Os atendimentos mais recentes do profissional, para sugerir os nomes ja usados. */
+    @Query("""
+        SELECT a FROM Attendance a
+        LEFT JOIN FETCH a.client c
+        LEFT JOIN FETCH c.baseUser
+        WHERE a.professional.id = :professionalId
+        ORDER BY a.createdAt DESC
+    """)
+    List<Attendance> findRecentByProfessional(@Param("professionalId") UUID professionalId,
+                                              org.springframework.data.domain.Pageable pageable);
+
     /**
      * Intencoes de atendimento (status INTENTION) de um CLIENTE, em qualquer loja, ordenadas pelo
      * horario pretendido. Base da visao de agenda do cliente ("meus agendamentos", fatia 2) — os
