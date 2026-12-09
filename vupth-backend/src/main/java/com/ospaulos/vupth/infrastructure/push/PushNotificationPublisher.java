@@ -44,6 +44,23 @@ public class PushNotificationPublisher {
     private final PendingPushReceiptRepository pendingReceiptRepository;
 
     /**
+     * modal-antes-de-push (DEC-305): o app aberto que ja mostra o aviso como modal assina este destino pessoal. Enquanto houver a
+     * assinatura, o aviso vai por ela e nao gasta push. O app antigo nao assina e segue recebendo o push como sempre.
+     */
+    public static final String ALERTS_DESTINATION = "/user/queue/alerts";
+
+    /** Opcionais so para os testes unitarios, que montam o publisher na mao. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.messaging.simp.user.SimpUserRegistry userRegistry;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
+
+    /** O corpo do aviso no WS: o mesmo titulo, texto e data do push. */
+    public record AppAlert(String title, String body, Map<String, Object> data) {
+    }
+
+    /**
      * Notifica todos os devices do usuario. Devolve se o envio saiu: {@code false} sem usuario, sem aparelho registrado ou se o envio
      * falhou. Quem marca "ja avisado" (ex.: o "e quase a sua vez") so deve marcar com {@code true}; senao o aviso se perde para sempre
      * quando o token do aparelho chega depois da vez. Quem ignora o retorno segue como antes.
@@ -51,6 +68,9 @@ public class PushNotificationPublisher {
     public boolean notifyUser(UUID userId, String title, String body, Map<String, Object> data) {
         if (userId == null) {
             return false;
+        }
+        if (sendAsModal(userId, title, body, data)) {
+            return true;
         }
         try {
             List<String> tokens = deviceTokenRepository.findByUserId(userId).stream()
@@ -70,6 +90,28 @@ public class PushNotificationPublisher {
             return true;
         } catch (Exception e) {
             log.warn("[PUSH] falha ao notificar usuario {}: {}", userId, e.getMessage());
+            return false;
+        }
+    }
+
+    /** DEC-305: com o app aberto (assinatura de {@link #ALERTS_DESTINATION}), o aviso vai como modal pelo WS e o push nao sai. */
+    private boolean sendAsModal(UUID userId, String title, String body, Map<String, Object> data) {
+        if (userRegistry == null || messagingTemplate == null) {
+            return false;
+        }
+        try {
+            var user = userRegistry.getUser(userId.toString());
+            boolean open = user != null && user.getSessions().stream()
+                    .flatMap(session -> session.getSubscriptions().stream())
+                    .anyMatch(sub -> ALERTS_DESTINATION.equals(sub.getDestination()));
+            if (!open) {
+                return false;
+            }
+            messagingTemplate.convertAndSendToUser(userId.toString(), "/queue/alerts", new AppAlert(title, body, data));
+            log.info("[PUSH] user={} title='{}' com o app aberto: modal pelo WS, sem push", userId, title);
+            return true;
+        } catch (Exception e) {
+            log.warn("[PUSH] modal pelo WS falhou para {}; segue o push: {}", userId, e.getMessage());
             return false;
         }
     }
