@@ -178,6 +178,22 @@ class CpfLockIntegrationTest {
                 .andExpect(jsonPath("$.available").value(true));
         mvc.perform(get("/payment-gateway").header("Authorization", s.owner().token()))
                 .andExpect(jsonPath("$.cpf_required").value(false))
-                .andExpect(jsonPath("$.cpf_pending").value(true));
+                .andExpect(jsonPath("$.cpf_pending").value(true))
+                .andExpect(jsonPath("$.cpf_deadline").value(org.hamcrest.Matchers.startsWith("2026-12-07T03:00")));
+    }
+
+    @Test
+    @DisplayName("cpf-sem-asaas-ligado: Asaas desligado ou sandbox (sem prazo): dono sem CPF nao fica pendente, sem prazo e sem trava")
+    void asaasOff_noCpfSignal() throws Exception {
+        when(gateway.cpfRequired()).thenReturn(false);
+        when(gateway.cpfLockStartsAt()).thenReturn(null);
+        Store s = store(null);
+
+        mvc.perform(get("/payment-gateway").header("Authorization", s.owner().token()))
+                .andExpect(jsonPath("$.cpf_required").value(false))
+                .andExpect(jsonPath("$.cpf_pending").value(false))
+                .andExpect(jsonPath("$.cpf_deadline").doesNotExist());
+        mvc.perform(get("/establishment/id/" + s.estab().id()))
+                .andExpect(jsonPath("$.available").value(true));
     }
 }

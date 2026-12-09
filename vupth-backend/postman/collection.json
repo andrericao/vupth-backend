@@ -25626,7 +25626,11 @@
          "const lista = pm.response.json();",
          "const minha = lista.find(e => e.id === pm.collectionVariables.get(\"loc_estab_id\"));",
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"a loja aparece\", () => pm.expect(minha).to.exist);"
+         "// DEC-176: sem page/size a lista tem teto (200). No Postgres de teste de volume fixo ha mais de 200 lojas do RJ e a loja nova (nasce fechada, vai para o fim) pode ficar de fora: ai o escopo e conferido pelas lojas que vieram, todas do RJ.",
+         "pm.test(\"a loja aparece (ou a lista no teto so tem lojas do RJ)\", () => {",
+         "    if (minha || lista.length < 200) { pm.expect(minha).to.exist; return; }",
+         "    pm.expect(lista.every(e => e.address && String(e.address.state).toUpperCase() === \"RJ\")).to.be.true;",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -25678,7 +25682,11 @@
          "const lista = pm.response.json();",
          "const minha = lista.find(e => e.id === pm.collectionVariables.get(\"loc_estab_id\"));",
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"a loja aparece\", () => pm.expect(minha).to.exist);"
+         "// DEC-176: sem page/size a lista tem teto (200). No Postgres de teste de volume fixo ha mais de 200 lojas do RJ e a loja nova (nasce fechada, vai para o fim) pode ficar de fora: ai o escopo e conferido pelas lojas que vieram, todas do RJ.",
+         "pm.test(\"a loja aparece (ou a lista no teto so tem lojas do RJ)\", () => {",
+         "    if (minha || lista.length < 200) { pm.expect(minha).to.exist; return; }",
+         "    pm.expect(lista.every(e => e.address && String(e.address.state).toUpperCase() === \"RJ\")).to.be.true;",
+         "});"
         ],
         "type": "text/javascript"
        }
