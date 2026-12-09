@@ -332,6 +332,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "INTENTION_OUTSIDE_BUSINESS_HOURS");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidReceipt(
+            com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException ex, HttpServletRequest req) {
+        log.warn("[422] InvalidReceipt | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "PAYMENT_RECEIPT_INVALID");
+    }
+
     @ExceptionHandler(IntentionHorizonExceededException.class)
     public ResponseEntity<ErrorResponse> handleIntentionHorizonExceeded(
             IntentionHorizonExceededException ex, HttpServletRequest req) {

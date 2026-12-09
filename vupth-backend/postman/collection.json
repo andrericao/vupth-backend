@@ -11528,6 +11528,45 @@
        "type": "noauth"
       }
      }
+    },
+    {
+     "name": "[ERRO] contestar nao recebido com atendimento ja pago -> 409 PAYMENT_INVALID_STATUS (DEC-304)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409 ou 403', () => pm.expect(pm.response.code).to.be.oneOf([409, 403]));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/{{attendance_id_pix}}/payment/not-received-contest",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "reason",
+         "value": "teste",
+         "type": "text"
+        }
+       ]
+      }
+     },
+     "response": []
     }
    ]
   },

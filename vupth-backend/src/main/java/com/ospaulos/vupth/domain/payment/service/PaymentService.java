@@ -264,6 +264,34 @@ public class PaymentService {
         return toPayment(attendance, true);
     }
 
+    /**
+     * contestar-nao-recebi (DEC-304): o profissional diz que nao recebeu e o cliente pagou. O formulario vai por e-mail ao VUPTH,
+     * o atendimento fica marcado como contestado (o ADMIN ve na lista) e o cliente deixa de ser bloqueado por ele. O pagamento
+     * segue PENDING; o "Recebi" do profissional encerra a contestacao.
+     */
+    public PaymentResponse contestNotReceived(UUID attendanceId, UUID userId, String reason, byte[] receipt) {
+        Attendance attendance = attendance(attendanceId);
+        if (!isClient(attendance, userId)) {
+            throw new PaymentAccessDeniedException("Só o cliente do atendimento contesta o pagamento.");
+        }
+        assertAvailable(attendance);
+        if (attendance.getPaymentStatus() != PaymentStatus.PENDING
+                || attendance.getStatus() != com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED
+                || attendance.getPaymentContestedAt() != null) {
+            throw new PaymentInvalidStatusException(attendance.getPaymentStatus(), "contestar o não recebido");
+        }
+        String trimmed = reason == null ? "" : reason.strip();
+        trimmed = trimmed.substring(0, Math.min(trimmed.length(), 1000));
+        notReceivedContestMail.send(attendance, attendance.getClient().getBaseUser().getEmail(), attendance.getAmountDue(),
+                trimmed.isEmpty() ? null : trimmed, receipt);
+        attendance.setPaymentContestedAt(OffsetDateTime.now(clock));
+        String oneLine = trimmed.replaceAll("[\\r\\n]+", " ");
+        attendance.setPaymentContestReason(oneLine.isEmpty() ? null : oneLine.substring(0, Math.min(oneLine.length(), 300)));
+        attendanceRepository.save(attendance);
+        log.warn("[Payment] cliente contestou o NAO RECEBI — attendance={} client={}", attendanceId, userId);
+        return toPayment(attendance, true);
+    }
+
     private Attendance declaredOfClient(UUID attendanceId, UUID userId, String action) {
         Attendance attendance = attendance(attendanceId);
         if (!isClient(attendance, userId)) {
@@ -475,7 +503,8 @@ public class PaymentService {
                         a.getAmountDue().add(penalties.getOrDefault(a.getId(), ZERO)),
                         a.getProfessional().getName(),
                         a.getEstablishment().getName(),
-                        a.getEndTime()))
+                        a.getEndTime(),
+                        a.getPaymentContestedAt() != null))
                 .toList();
         BigDecimal total = items.stream().map(PendingPaymentsResponse.Item::amount).reduce(ZERO, BigDecimal::add);
         return new PendingPaymentsResponse(items.size(), total, items);
@@ -485,7 +514,8 @@ public class PaymentService {
     @Transactional(readOnly = true)
     public void assertNoPendingPayment(UUID clientId) {
         PendingPaymentsResponse pending = pendingOfClient(clientId);
-        if (pending.count() > 0) {
+        // contestar-nao-recebi (DEC-304): o contestado continua na lista, mas nao bloqueia
+        if (pending.items().stream().anyMatch(item -> !item.contested())) {
             log.warn("[Payment] portao — client={} com {} pagamento(s) pendente(s)", clientId, pending.count());
             throw new PaymentPendingException(pending);
         }
@@ -724,4 +754,8 @@ public class PaymentService {
     private static PixKeyResponse toPixKey(BaseUser person) {
         return new PixKeyResponse(person.getPixKeyType(), person.getPixKey(), person.getPixHolderName());
     }
+
+    /** contestar-nao-recebi (DEC-304); opcional so para os testes unitarios, que montam o servico na mao. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotReceivedContestMail notReceivedContestMail;
 }
