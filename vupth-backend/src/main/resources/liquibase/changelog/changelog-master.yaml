@@ -688,5 +688,10 @@ databaseChangeLog:
       relativeToChangeLogFile: true
   - include:
       file: changesets/80-attendance/088-attendance-booked-by-professional.yaml
+      relativeToChangeLogFile: true
+  - include:
       file: changesets/80-attendance/089-attendance-start-code.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/090-attendance-wait-tolerance.yaml
       relativeToChangeLogFile: true
