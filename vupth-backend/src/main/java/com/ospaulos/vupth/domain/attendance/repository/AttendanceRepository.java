@@ -24,6 +24,37 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
      * (i.e. in controllers/services that return DTOs built from the entity).
      * Without JOIN FETCH, Jackson triggers LazyInitializationException after the session closes.
      */
+    /**
+     * indicadores-por-periodo (Painel): os concluidos iniciados no periodo, sem os de teste:
+     * {@code [cliente (nulo sem conta), profissional, inicio, fim, total, desconto, entrada, horario pedido, minutos pausados]}.
+     */
+    @Query("""
+            SELECT c.id, a.professional.id, a.startTime, a.endTime, a.totalValue, a.discount, a.createdAt, a.desiredTime,
+                   a.pausedDurationInMinutes
+            FROM Attendance a LEFT JOIN a.client c
+            WHERE a.status = 'FINISHED' AND a.test = false AND a.startTime >= :from AND a.startTime < :to
+            """)
+    List<Object[]> indicatorRows(@Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
+
+    /** indicadores-por-periodo: inicios de atendimentos concluidos destes clientes ate {@code until} (o retorno). */
+    @Query("""
+            SELECT a.client.id, a.startTime FROM Attendance a
+            WHERE a.status = 'FINISHED' AND a.test = false AND a.client.id IN :clientIds
+              AND a.startTime >= :from AND a.startTime < :until
+            """)
+    List<Object[]> finishedStartsOfClients(@Param("clientIds") java.util.Collection<UUID> clientIds,
+                                           @Param("from") OffsetDateTime from, @Param("until") OffsetDateTime until);
+
+    /** indicadores-por-periodo: marcados no periodo que nao aconteceram por falta do cliente (multa NO_SHOW), sem os de teste. */
+    @Query("""
+            SELECT count(a) FROM Attendance a
+            WHERE a.test = false AND a.status IN ('CANCELLED', 'REMOVED')
+              AND a.scheduledTime >= :from AND a.scheduledTime < :to
+              AND EXISTS (SELECT 1 FROM ClientPenaltyEvent e
+                           WHERE e.attendanceId = a.id AND e.type = com.ospaulos.vupth.domain.client.model.PenaltyType.NO_SHOW)
+            """)
+    long countNoShows(@Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
+
     @Query("""
         SELECT a FROM Attendance a
         LEFT JOIN FETCH a.client c
