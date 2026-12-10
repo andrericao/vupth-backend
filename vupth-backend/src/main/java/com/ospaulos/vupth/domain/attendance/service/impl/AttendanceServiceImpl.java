@@ -427,8 +427,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
-    public void cancelIntention(UUID attendanceId, UUID clientId) {
-        log.info("[Intention] cancelIntention — attendanceId={} clientId={}", attendanceId, clientId);
+    public void cancelIntention(UUID attendanceId, UUID clientId, java.math.BigDecimal acknowledgedPenalty) {
+        log.info("[Intention] cancelIntention — attendanceId={} clientId={} ack={}", attendanceId, clientId, acknowledgedPenalty);
 
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
                 .orElseThrow(() -> new AttendanceNotFoundException(attendanceId));
@@ -440,12 +440,54 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.INTENTION);
         }
 
+        // DEC-211: perto do horario, cancelar cobra como sair da fila (antes de mudar o status: sem o
+        // "Sim" a excecao desfaz tudo).
+        registerIntentionCancelPenaltyIfApplicable(attendance, acknowledgedPenalty);
+
         // INTENTION vive fora da fila viva — cancelar nao mexe em fila/broadcast (auto-limpante: a
         // futura re-busca da promocao simplesmente nao encontra mais este id).
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         attendanceRepository.save(attendance);
         log.info("[Intention] cancelIntention — cancelled id={}", attendanceId);
+    }
+
+    /**
+     * Multa ao cancelar o agendamento (DEC-211, CLI-30): a mesma tabela da saida da fila
+     * ({@link ExitPenaltyRule#amountFor}), medida ate o horario que o app mostra — a estimativa congelada
+     * ({@code scheduledTime}) ou, sem ela, o horario pedido. Mesmas isencoes da saida que valem fora da fila:
+     * convidado e o primeiro atendimento (DEC-104). Registrada como {@code LATE_CANCEL}, cobrada no proximo
+     * atendimento.
+     */
+    private void registerIntentionCancelPenaltyIfApplicable(Attendance attendance,
+                                                            java.math.BigDecimal acknowledgedPenalty) {
+        Client client = attendance.getClient();
+        if (client == null || firstAttendanceExemption.applies(client.getId())) {
+            return;
+        }
+        OffsetDateTime slot = attendance.getScheduledTime() != null
+                ? attendance.getScheduledTime() : attendance.getDesiredTime();
+        if (slot == null) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        int remaining = (int) Math.max(0, Math.min(Integer.MAX_VALUE,
+                java.time.Duration.between(now, slot).toMinutes()));
+        java.math.BigDecimal amount = ExitPenaltyRule.amountFor(remaining);
+        if (amount.signum() == 0) {
+            return;
+        }
+        if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
+            throw new com.ospaulos.vupth.domain.attendance.exception.ExitPenaltyNotAcknowledgedException(
+                    amount, acknowledgedPenalty);
+        }
+        var event = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent(
+                client, com.ospaulos.vupth.domain.client.model.PenaltyType.LATE_CANCEL,
+                attendance.getId(), remaining, amount);
+        event.setAcknowledgedAt(now);
+        penaltyEventRepository.save(event);
+        log.info("[Intention] multa ao cancelar: client={} attendance={} faltavam={}min valor={}",
+                client.getId(), attendance.getId(), remaining, amount);
     }
 
     @Override
