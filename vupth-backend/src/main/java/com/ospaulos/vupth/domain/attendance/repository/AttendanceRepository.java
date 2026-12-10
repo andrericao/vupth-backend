@@ -24,6 +24,21 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
      * (i.e. in controllers/services that return DTOs built from the entity).
      * Without JOIN FETCH, Jackson triggers LazyInitializationException after the session closes.
      */
+    /**
+     * codigo-de-inicio (DEC-303): por profissional, atendimentos iniciados no periodo, quantos sem codigo e quantos o cliente
+     * contestou. So quem iniciou ao menos um sem codigo; sem os de teste.
+     */
+    @Query("""
+            SELECT a.professional.id, COUNT(a),
+                   SUM(CASE WHEN a.startedWithoutCode = true THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN a.startClientConfirmed = false THEN 1 ELSE 0 END)
+            FROM Attendance a
+            WHERE a.startTime >= :from AND a.startTime < :to AND a.test = false
+            GROUP BY a.professional.id
+            HAVING SUM(CASE WHEN a.startedWithoutCode = true THEN 1 ELSE 0 END) > 0
+            """)
+    List<Object[]> startWithoutCodeStats(@Param("from") java.time.OffsetDateTime from, @Param("to") java.time.OffsetDateTime to);
+
     @Query("""
         SELECT a FROM Attendance a
         LEFT JOIN FETCH a.client c
