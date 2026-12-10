@@ -246,34 +246,80 @@ class ProfessionalBookingIntegrationTest {
     }
 
     @Test
+    @Order(85)
+    @DisplayName("DEC-313: tolerancia escolhida por quem agenda (0): quem e da fila e passaria do horario fica atras")
+    void chosenTolerance() throws Exception {
+        clearQueue();
+        UUID first = walkIn("Curto0");     // termina aos 30
+        UUID second = walkIn("Medio0");    // terminaria aos 60: com tolerancia 0, passa do horario (40)
+        Map<String, Object> b = confirmed(body("Sem folga", OffsetDateTime.now().plusMinutes(40)));
+        b.put("tolerance_minutes", 0);
+        String created = book(b).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tolerance_minutes").value(0)).andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(new JSONObject(created).getString("id"));
+
+        attendanceService.promoteIntention(id).orElseThrow();
+
+        assertEquals(List.of(first, id, second), waitingIds());
+        Map<String, Object> invalid = confirmed(body("Invalida", OffsetDateTime.now().plusDays(2)));
+        invalid.put("tolerance_minutes", 181);
+        book(invalid).andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
     @Order(90)
-    @DisplayName("chao duro: o agendado nunca comeca antes da hora; atraso e 'nao chegou' so depois de horario + 10; a previsao nao antecipa")
-    void neverStartsBeforeAppointment() throws Exception {
+    @DisplayName("DEC-313: antes da hora, o agendado com app so comeca com o codigo; sem app, comeca; a previsao nao antecipa")
+    void neverStartsBeforeAppointmentWithoutPresence() throws Exception {
+        clearQueue();
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        clientBooks(client.token(), OffsetDateTime.now(ZoneOffset.UTC).plusDays(6).withHour(12).withMinute(0).withNano(0))
+                .andExpect(status().isCreated()); // agora ele e conhecido do profissional
+        OffsetDateTime at = OffsetDateTime.now().plusMinutes(20).withNano(0);
+        Map<String, Object> withApp = confirmed(body(null, at));
+        withApp.put("client_id", client.id());
+        UUID app = booked(withApp);
+        UUID guest = booked(confirmed(body("Sem App", at.plusMinutes(30))));
+        attendanceService.promoteIntention(app).orElseThrow();
+        attendanceService.promoteIntention(guest).orElseThrow();
+        queueService.recalculateAfterQueueChange(UUID.fromString(professionalId));
+
+        // a previsao do agendado e o horario dele, nao "agora"
+        assertFalse(attendanceRepository.findById(app).orElseThrow().getScheduledTime().isBefore(at));
+
+        // com app, sem codigo: recusa antes da hora
+        mvc.perform(patch("/attendances/" + app + "/start").header("Authorization", token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("START_BEFORE_APPOINTMENT"));
+
+        // sem app: o profissional inicia antes (o cliente esta ali)
+        mvc.perform(patch("/attendances/" + guest + "/start").header("Authorization", token))
+                .andExpect(status().isOk());
+        tx.executeWithoutResult(s -> {
+            Attendance g = attendanceRepository.findById(guest).orElseThrow();
+            g.setStatus(com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED);
+            attendanceRepository.save(g);
+        });
+
+        // com app e o codigo do cliente (ele esta na loja): inicia antes da hora
+        String code = new JSONObject(mvc.perform(get("/attendances/" + app + "/start-code")
+                        .header("Authorization", client.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).getString("code");
+        mvc.perform(patch("/attendances/" + app + "/start").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + code + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    private void clearQueue() {
         tx.executeWithoutResult(s -> attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                         UUID.fromString(professionalId), UUID.fromString(establishmentId))
                 .forEach(a -> { a.setStatus(com.ospaulos.vupth.domain.attendance.AttendanceStatus.CANCELLED);
                     attendanceRepository.save(a); }));
-        OffsetDateTime at = OffsetDateTime.now().plusMinutes(14).withNano(0);
-        UUID id = booked(confirmed(body("Pontual", at)));
-        attendanceService.promoteIntention(id).orElseThrow();
-        queueService.recalculateAfterQueueChange(UUID.fromString(professionalId));
+    }
 
-        // a previsao do agendado (fila vazia) e o horario dele, nao "agora"
-        Attendance promoted = attendanceRepository.findById(id).orElseThrow();
-        assertFalse(promoted.getScheduledTime().isBefore(at));
-
-        mvc.perform(patch("/attendances/" + id + "/start").header("Authorization", token))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("START_BEFORE_APPOINTMENT"));
-        mvc.perform(patch("/attendances/" + id + "/late").header("Authorization", token))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("LATE_TOO_EARLY"));
-        String noShow = mvc.perform(get("/attendances/" + id + "/no-show-status").header("Authorization", token))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.can_mark_no_show").value(false))
-                .andReturn().getResponse().getContentAsString();
-        OffsetDateTime availableAt = OffsetDateTime.parse(new JSONObject(noShow).getString("available_at"));
-        assertFalse(availableAt.isBefore(at.plusMinutes(10)));
+    private List<UUID> waitingIds() {
+        return attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
+                        UUID.fromString(professionalId), UUID.fromString(establishmentId))
+                .stream().map(Attendance::getId).toList();
     }
 
     private Map<String, Object> confirmed(Map<String, Object> body) {

@@ -19,6 +19,9 @@ public record ProfessionalBookingRequest(
         @JsonProperty("client_phone") @Size(max = 20) String clientPhone,
         @NotEmpty List<UUID> serviceItemIds,
         @NotNull OffsetDateTime desiredTime,
-        @JsonProperty("confirm_conflict") boolean confirmConflict
+        @JsonProperty("confirm_conflict") boolean confirmConflict,
+        // DEC-313: a tolerancia do agendado em minutos (0 a 180); nula = o padrao, 30
+        @JsonProperty("tolerance_minutes") @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(180)
+        Integer toleranceMinutes
 ) {
 }

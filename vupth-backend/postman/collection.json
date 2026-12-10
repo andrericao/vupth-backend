@@ -20320,7 +20320,8 @@
          "  pm.collectionVariables.set('booking_id', r.id);",
          "  pm.test('marcado pelo profissional', () => pm.expect(r.booked_by_professional).to.equal(true));",
          "  pm.test('telefone', () => pm.expect(r.client_phone).to.equal('11999990000'));",
-         "}"
+         "}",
+         "pm.test(\"DEC-313: tolerancia escolhida volta na resposta\", () => pm.expect(pm.response.json().tolerance_minutes).to.eql(45));"
         ]
        }
       }
@@ -20344,7 +20345,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\",\"confirm_conflict\":true}"
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\",\"confirm_conflict\":true,\"tolerance_minutes\":45}"
       }
      },
      "response": []

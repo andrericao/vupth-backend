@@ -340,7 +340,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     @org.springframework.transaction.annotation.Transactional
     public IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
-                                             OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId) {
+                                             OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId,
+                                             Integer toleranceMinutes) {
         log.info("[Intention] createIntention — professionalId={} clientId={} desiredTime={}",
                 professionalId, clientId, desiredTime);
         com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, professionalId);
@@ -374,6 +375,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setServiceItems(serviceItems);
         attendance.setStatus(AttendanceStatus.INTENTION);
         attendance.setDesiredTime(desiredTime);
+        attendance.setWaitToleranceMinutes(toleranceMinutes); // DEC-313: nula = o padrao
         // scheduledTime e NOT NULL — guarda o slot estimado. Enquanto INTENTION o atendimento NAO
         // aparece na fila viva (as queries filtram por status IN SCHEDULED/LATE/...), so serve para
         // ordenar a agenda e o encaixe da estimativa.
@@ -580,13 +582,10 @@ public class AttendanceServiceImpl implements AttendanceService {
         return java.util.Optional.of(new PromotionResult(saved.getId(), establishmentId, clientId));
     }
 
-    /** chao duro, teto de espera (15/09): o agendado pode comecar ate horario + este teto; padrao 30 min. */
-    static final int APPOINTMENT_WAIT_CAP_MINUTES = 30;
-
     /**
-     * Horario garantido (DEC-299; chao duro, teto de espera, 15/09): o agendado (pelo profissional ou pelo cliente) entra na fila
-     * atras de quem, pela previsao, termina ate horario + teto (e dos agendados mais cedo); quem passaria do teto fica atras.
-     * Devolve o scheduledTime que o poe nessa posicao. O inicio antes do horario e recusado no start.
+     * Horario garantido (DEC-299, DEC-313): o agendado (pelo profissional ou pelo cliente) entra na fila atras de quem, pela previsao,
+     * termina ate horario + tolerancia (a escolhida por quem agendou, padrao 30; e dos agendados mais cedo); quem passaria dela fica
+     * atras. Devolve o scheduledTime que o poe nessa posicao. O inicio antes do horario so com o cliente na loja (no start).
      */
     private OffsetDateTime guaranteedSlot(Attendance booked, OffsetDateTime now) {
         Professional professional = booked.getProfessional();
@@ -598,7 +597,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         for (Attendance ahead : waiting) {
             OffsetDateTime end = cursor.plusMinutes(ahead.getEstimatedTotalMinutes());
             boolean earlierBooking = ahead.getDesiredTime() != null && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
-            if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(APPOINTMENT_WAIT_CAP_MINUTES))) {
+            if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(booked.effectiveWaitToleranceMinutes()))) {
                 break;
             }
             cursor = end;

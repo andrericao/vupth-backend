@@ -64,7 +64,7 @@ public class AttendanceIntentionController {
 
         IntentionResponse response = attendanceService.createIntention(
                 request.professionalId(), request.serviceItemIds(), request.desiredTime(), principal.getUserId(),
-                request.couponCampaignId());
+                request.couponCampaignId(), request.toleranceMinutes());
 
         // Pos-commit: a cabeca/timer de promocao se recalculam (a nova intencao pode ser a proxima a promover).
         promotionScheduler.reschedule();

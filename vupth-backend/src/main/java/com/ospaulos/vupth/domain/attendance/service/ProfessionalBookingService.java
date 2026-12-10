@@ -139,6 +139,7 @@ public class ProfessionalBookingService {
         attendance.setStatus(AttendanceStatus.INTENTION);
         attendance.setBookedByProfessional(true);
         attendance.setDesiredTime(desired);
+        attendance.setWaitToleranceMinutes(request.toleranceMinutes()); // DEC-313: nula = o padrao
         attendance.setScheduledTime(desired); // horario garantido: nao e empurrado
         testRunService.tag(attendance);
         attendance.setPrepayRequired(client != null && !attendance.isTest()

@@ -112,7 +112,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
 
     @Override
     @Transactional
-    public QueueResponse startAttendance(UUID professionalId, UUID attendanceId) {
+    public QueueResponse startAttendance(UUID professionalId, UUID attendanceId, boolean clientAtShop) {
         log.info("[Professional] startAttendance — professional={} attendance={}",
                 professionalId, attendanceId);
 
@@ -131,8 +131,9 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.SCHEDULED);
         }
 
-        // chao-duro (15/09): quem tem horario marcado nunca comeca antes dele
-        if (attendance.getDesiredTime() != null && java.time.OffsetDateTime.now().isBefore(attendance.getDesiredTime())) {
+        // DEC-313: o agendado nao comeca antes da hora, salvo com o cliente na loja (codigo de inicio, DEC-303) ou cliente sem app
+        if (attendance.getDesiredTime() != null && java.time.OffsetDateTime.now().isBefore(attendance.getDesiredTime())
+                && attendance.getClient() != null && !clientAtShop) {
             throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.startBeforeAppointment(attendance.getDesiredTime());
         }
 
@@ -181,8 +182,8 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.SCHEDULED);
         }
 
-        // DEC-185, estendida a todo agendado (PR #143): so e atrasado depois de horario + 10 min.
-        java.time.OffsetDateTime lateFrom = lateArrivalService.appointmentLateFrom(attendance);
+        // DEC-185: o primeiro agendado do dia so e atrasado depois de horario + 10 min (iniciar antes continua livre).
+        java.time.OffsetDateTime lateFrom = lateArrivalService.firstOfDayLateFrom(attendance, professional);
         if (lateFrom != null && java.time.OffsetDateTime.now().isBefore(lateFrom)) {
             throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.lateTooEarly(lateFrom);
         }

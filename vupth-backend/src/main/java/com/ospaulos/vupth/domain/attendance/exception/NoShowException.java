@@ -30,13 +30,13 @@ public class NoShowException extends RuntimeException {
     /** DEC-185: o primeiro agendado do dia antes de horario + 10 min — vira {@code 409 LATE_TOO_EARLY} com {@code available_at}. */
     public static NoShowException lateTooEarly(OffsetDateTime availableAt) {
         return new NoShowException("LATE_TOO_EARLY",
-                "Agendado: só é atrasado 10 minutos depois do horário marcado.", availableAt);
+                "Primeiro agendado do dia: só é atrasado 10 minutos depois do horário agendado.", availableAt);
     }
 
     /** chao-duro (15/09, PR #143): o agendado nunca comeca antes do horario marcado. */
     public static NoShowException startBeforeAppointment(OffsetDateTime appointment) {
         return new NoShowException("START_BEFORE_APPOINTMENT",
-                "Agendado: o atendimento só pode começar no horário marcado.", appointment);
+                "Agendado: antes da hora marcada, só com o código do cliente (ele está na loja).", appointment);
     }
 
     public String getCode() {

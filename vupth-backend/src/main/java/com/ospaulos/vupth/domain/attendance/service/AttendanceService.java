@@ -137,8 +137,15 @@ public interface AttendanceService {
     }
 
     /** Como acima, com o cupom ativado que o cliente escolheu usar neste corte (cupom-ativado-em-configuracoes); nulo = sem cupom. */
+    default IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
+                                              java.time.OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId) {
+        return createIntention(professionalId, serviceItemIds, desiredTime, clientId, couponCampaignId, null);
+    }
+
+    /** Como acima, com a tolerancia escolhida pelo cliente (DEC-313); nula = o padrao de 30 min. */
     IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
-                                      java.time.OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId);
+                                      java.time.OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId,
+                                      Integer toleranceMinutes);
 
     /**
      * Backlog #4 (fatia 3) — editar uma intencao. O cliente dono (por JWT) altera o {@code desiredTime}.

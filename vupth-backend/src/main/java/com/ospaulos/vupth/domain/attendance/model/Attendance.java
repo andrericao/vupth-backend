@@ -267,6 +267,18 @@ public class Attendance implements Serializable {
     @Column(name = "booked_by_professional", nullable = false)
     private boolean bookedByProfessional = false;
 
+    /** DEC-313: a tolerancia padrao do agendado (min): quem e da fila so passa a frente se ele ainda comecar ate horario + ela. */
+    public static final int DEFAULT_WAIT_TOLERANCE_MINUTES = 30;
+
+    /** DEC-313: a tolerancia escolhida por quem agendou (cliente ou profissional); nula = o padrao. */
+    @Column(name = "wait_tolerance_minutes")
+    private Integer waitToleranceMinutes;
+
+    /** A tolerancia que vale para este agendado: a escolhida, ou o padrao. */
+    public int effectiveWaitToleranceMinutes() {
+        return waitToleranceMinutes != null ? waitToleranceMinutes : DEFAULT_WAIT_TOLERANCE_MINUTES;
+    }
+
     /** Telefone opcional de quem o profissional agendou sem app. */
     @Column(name = "guest_phone", length = 20)
     private String guestPhone;
