@@ -453,10 +453,9 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     /**
-     * Multa ao cancelar o agendamento (DEC-211, CLI-30): a mesma tabela da saida da fila
-     * ({@link ExitPenaltyRule#amountFor}), medida ate o horario que o app mostra — a estimativa congelada
-     * ({@code scheduledTime}) ou, sem ela, o horario pedido. Mesmas isencoes da saida que valem fora da fila:
-     * convidado e o primeiro atendimento (DEC-104). Registrada como {@code LATE_CANCEL}, cobrada no proximo
+     * Multa ao cancelar o agendamento (DEC-211 e DEC-314, CLI-30): as regras da saida da fila, com a regua
+     * no horario do agendamento ({@link com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty}).
+     * Isento o primeiro atendimento (DEC-104). Registrada como {@code LATE_CANCEL}, cobrada no proximo
      * atendimento.
      */
     private void registerIntentionCancelPenaltyIfApplicable(Attendance attendance,
@@ -465,18 +464,12 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (client == null || firstAttendanceExemption.applies(client.getId())) {
             return;
         }
-        OffsetDateTime slot = attendance.getScheduledTime() != null
-                ? attendance.getScheduledTime() : attendance.getDesiredTime();
-        if (slot == null) {
-            return;
-        }
         OffsetDateTime now = OffsetDateTime.now();
-        int remaining = (int) Math.max(0, Math.min(Integer.MAX_VALUE,
-                java.time.Duration.between(now, slot).toMinutes()));
-        java.math.BigDecimal amount = ExitPenaltyRule.amountFor(remaining);
+        java.math.BigDecimal amount = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.amount(attendance, now);
         if (amount.signum() == 0) {
             return;
         }
+        int remaining = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.remainingMinutes(attendance, now);
         if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
             throw new com.ospaulos.vupth.domain.attendance.exception.ExitPenaltyNotAcknowledgedException(
                     amount, acknowledgedPenalty);
@@ -564,8 +557,10 @@ public class AttendanceServiceImpl implements AttendanceService {
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public IntentionAgendaResponse getClientAgenda(UUID clientId) {
         List<Attendance> intentions = attendanceRepository.findIntentionsByClient(clientId);
+        // DEC-314: o cliente sem atendimento finalizado cancela de graca (DEC-104) — o valor vem 0.00
+        boolean penaltyExempt = !intentions.isEmpty() && firstAttendanceExemption.applies(clientId);
         List<IntentionResponse> items = intentions.stream()
-                .map(a -> IntentionResponse.fromEntity(a, a.getScheduledTime()))
+                .map(a -> IntentionResponse.fromEntity(a, a.getScheduledTime(), penaltyExempt))
                 .collect(Collectors.toList());
 
         // Um frame por profissional distinto entre os agendamentos (o front casa por professionalId).

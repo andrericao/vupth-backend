@@ -42,6 +42,21 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class IntentionCancelPenaltyTest {
 
+    @Test
+    @DisplayName("Resposta do agendamento: toleranceUntil do aceite e exitPenaltyValue de agora; isento vem 0.00")
+    void responseExposesToleranceAndValue() {
+        Attendance a = new Attendance();
+        OffsetDateTime accepted = OffsetDateTime.now().minusMinutes(20);
+        a.setCreatedAt(accepted);
+        a.setScheduledTime(accepted.plusMinutes(45).plusSeconds(30));
+        assertThat(com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.toleranceUntil(a))
+                .isEqualTo(accepted.plusMinutes(10));
+        assertThat(com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.amount(a, OffsetDateTime.now()))
+                .isEqualByComparingTo("5.00");
+        Attendance noSlot = new Attendance();
+        assertThat(com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.toleranceUntil(noSlot)).isNull();
+    }
+
     @Mock AttendanceRepository attendanceRepository;
     @Mock org.springframework.context.ApplicationEventPublisher eventPublisher;
     @Mock ServiceItemRepository serviceItemRepository;
@@ -71,7 +86,7 @@ class IntentionCancelPenaltyTest {
         intention.setId(attendanceId);
         intention.setClient(new Client(user));
         intention.setStatus(AttendanceStatus.INTENTION);
-        when(attendanceRepository.findByIdEager(attendanceId)).thenReturn(Optional.of(intention));
+        org.mockito.Mockito.lenient().when(attendanceRepository.findByIdEager(attendanceId)).thenReturn(Optional.of(intention));
     }
 
     private void slotIn(int minutes) {
@@ -147,6 +162,35 @@ class IntentionCancelPenaltyTest {
         when(firstAttendanceExemption.applies(clientId)).thenReturn(true);
         attendanceService.cancelIntention(attendanceId, clientId, null);
         assertThat(intention.getStatus()).isEqualTo(AttendanceStatus.CANCELLED);
+        verify(penaltyEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("DEC-314: aceito faltando 20 min, cancelar 2 min depois esta na tolerancia de 5 min: sem multa")
+    void withinTolerance_noPenalty() {
+        intention.setCreatedAt(OffsetDateTime.now().minusMinutes(2));
+        slotIn(18);
+        attendanceService.cancelIntention(attendanceId, clientId, null);
+        assertThat(intention.getStatus()).isEqualTo(AttendanceStatus.CANCELLED);
+        verify(penaltyEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("DEC-314: aceito faltando 20 min, cancelar 6 min depois passou da tolerancia: R$ 5,00")
+    void afterShortTolerance_penalty() {
+        intention.setCreatedAt(OffsetDateTime.now().minusMinutes(6));
+        slotIn(14);
+        assertThatThrownBy(() -> attendanceService.cancelIntention(attendanceId, clientId, null))
+                .satisfies(e -> assertThat(((ExitPenaltyNotAcknowledgedException) e).getExitPenaltyValue())
+                        .isEqualByComparingTo("5.00"));
+    }
+
+    @Test
+    @DisplayName("DEC-314: aceito faltando 45 min, a tolerancia e de 10 min: aos 8 min ainda e de graca")
+    void longTolerance_noPenalty() {
+        intention.setCreatedAt(OffsetDateTime.now().minusMinutes(8));
+        slotIn(37);
+        attendanceService.cancelIntention(attendanceId, clientId, null);
         verify(penaltyEventRepository, never()).save(any());
     }
 
