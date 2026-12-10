@@ -201,6 +201,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/attendances/client/me").hasRole("CLIENT")
                         // Pedidos de corte pendentes do profissional (BUG5 C2 — antes do generico /attendances/*)
                         .requestMatchers(HttpMethod.GET, "/attendances/cut-requests").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/attendances/cut-requests/mine").hasRole("CLIENT") // DEC-302
+                        .requestMatchers(HttpMethod.GET, "/attendances/cut-requests/*/accept-preview").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/cancel").hasRole("CLIENT")
+                        .requestMatchers("/professional/me/agenda-reminder/**").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/attendances/*").authenticated()
                         // Visao de agenda (#4, fatia 2): agenda do profissional e a do cliente (intencoes futuras)
                         .requestMatchers(HttpMethod.GET, "/attendances/intentions/professional/me").hasRole("PROFESSIONAL")
