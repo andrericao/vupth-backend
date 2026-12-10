@@ -131,7 +131,8 @@ public class PaymentController {
             @AuthenticationPrincipal UserDetailsImpl principal) throws java.io.IOException {
         log.info("PAYMENT CONTROLLER NOT-RECEIVED-CONTEST {} by client={}", attendanceId, principal.getUserId());
         return ResponseEntity.ok(paymentService.contestNotReceived(attendanceId, principal.getUserId(), reason,
-                file == null ? null : file.getBytes()));
+                file == null ? null : file.getBytes(), file == null ? null : file.getOriginalFilename(),
+                file == null ? null : file.getContentType()));
     }
 
     @GetMapping("/clients/me/pending-payments")

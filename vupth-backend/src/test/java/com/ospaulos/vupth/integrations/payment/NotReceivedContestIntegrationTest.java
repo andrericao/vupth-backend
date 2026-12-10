@@ -108,7 +108,7 @@ class NotReceivedContestIntegrationTest {
 
     @Test
     @Order(20)
-    @DisplayName("finalizado sem pagar: bloqueia; comprovante que nao e foto nem PDF: 422 e nada muda")
+    @DisplayName("finalizado sem pagar: bloqueia; anexo executavel: 422 e nada muda")
     void invalidReceipt() throws Exception {
         mvc.perform(patch("/attendances/{id}/start", attendanceId).header("Authorization", profToken))
                 .andExpect(status().isOk());
@@ -116,7 +116,7 @@ class NotReceivedContestIntegrationTest {
                 .andExpect(status().isOk());
         intention().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
 
-        contest(clientToken, new MockMultipartFile("file", "x.jpg", "image/jpeg", "<script>".getBytes()))
+        contest(clientToken, new MockMultipartFile("file", "comprovante.exe", "application/octet-stream", "MZ\u0090\u0000".getBytes()))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("PAYMENT_RECEIPT_INVALID"));
         verifyNoInteractions(emailSender);

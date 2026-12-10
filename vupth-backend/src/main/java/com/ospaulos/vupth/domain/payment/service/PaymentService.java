@@ -269,7 +269,8 @@ public class PaymentService {
      * o atendimento fica marcado como contestado (o ADMIN ve na lista) e o cliente deixa de ser bloqueado por ele. O pagamento
      * segue PENDING; o "Recebi" do profissional encerra a contestacao.
      */
-    public PaymentResponse contestNotReceived(UUID attendanceId, UUID userId, String reason, byte[] receipt) {
+    public PaymentResponse contestNotReceived(UUID attendanceId, UUID userId, String reason, byte[] receipt,
+                                              String fileName, String contentType) {
         Attendance attendance = attendance(attendanceId);
         if (!isClient(attendance, userId)) {
             throw new PaymentAccessDeniedException("Só o cliente do atendimento contesta o pagamento.");
@@ -283,7 +284,7 @@ public class PaymentService {
         String trimmed = reason == null ? "" : reason.strip();
         trimmed = trimmed.substring(0, Math.min(trimmed.length(), 1000));
         notReceivedContestMail.send(attendance, attendance.getClient().getBaseUser().getEmail(), attendance.getAmountDue(),
-                trimmed.isEmpty() ? null : trimmed, receipt);
+                trimmed.isEmpty() ? null : trimmed, receipt, fileName, contentType);
         attendance.setPaymentContestedAt(OffsetDateTime.now(clock));
         String oneLine = trimmed.replaceAll("[\\r\\n]+", " ");
         attendance.setPaymentContestReason(oneLine.isEmpty() ? null : oneLine.substring(0, Math.min(oneLine.length(), 300)));

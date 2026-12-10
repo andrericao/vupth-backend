@@ -26,21 +26,49 @@ public class NotReceivedContestMail {
         this.inbox = inbox == null ? "" : inbox.trim();
     }
 
-    /** O tipo sai do conteudo do arquivo, nunca do nome ou do cabecalho que o app mandou. */
-    static EmailSender.Attachment attachment(byte[] file) {
+    /**
+     * Emenda da DEC-304 (09/12): vale qualquer anexo que o e-mail aceita, ate {@value #MAX_BYTES} bytes (10 MB: em base64 fica
+     * abaixo do teto de mensagem do provedor). So os executaveis, que o provedor bloqueia, sao recusados (pela extensao e pelo
+     * comeco do arquivo).
+     */
+    static final int MAX_BYTES = 10 * 1024 * 1024;
+
+    static final java.util.Set<String> BLOCKED = java.util.Set.of(
+            "exe", "bat", "cmd", "com", "cpl", "dll", "msi", "msp", "scr", "pif", "lnk", "reg", "hta", "vb", "vbs", "vbe",
+            "js", "jse", "ws", "wsf", "wsh", "ps1", "psm1", "sh", "jar", "apk", "app", "dmg", "bin", "run", "class", "sys", "drv");
+
+    static EmailSender.Attachment attachment(byte[] file, String originalName, String contentType) {
         if (file == null || file.length == 0) {
             return null;
         }
-        if (starts(file, 0xFF, 0xD8, 0xFF)) {
-            return new EmailSender.Attachment("comprovante.jpg", "image/jpeg", file);
+        if (file.length > MAX_BYTES) {
+            throw new InvalidReceiptException();
         }
-        if (starts(file, 0x89, 'P', 'N', 'G')) {
-            return new EmailSender.Attachment("comprovante.png", "image/png", file);
+        String name = safeName(originalName);
+        int dot = name.lastIndexOf('.');
+        String ext = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        boolean executable = BLOCKED.contains(ext)
+                || starts(file, 'M', 'Z')                       // Windows
+                || starts(file, 0x7F, 'E', 'L', 'F')            // Linux
+                || starts(file, 0xCA, 0xFE, 0xBA, 0xBE)         // Java / Mach-O
+                || starts(file, 0xCF, 0xFA, 0xED, 0xFE)         // Mach-O 64
+                || starts(file, '#', '!');                       // script
+        if (executable) {
+            throw new InvalidReceiptException();
         }
-        if (starts(file, '%', 'P', 'D', 'F')) {
-            return new EmailSender.Attachment("comprovante.pdf", "application/pdf", file);
+        String type = contentType == null || contentType.isBlank() || contentType.length() > 100
+                ? "application/octet-stream" : contentType.trim();
+        return new EmailSender.Attachment(name, type, file);
+    }
+
+    /** O nome que vai no e-mail: sem pasta e sem caractere de controle; vazio vira "comprovante". */
+    static String safeName(String originalName) {
+        String n = originalName == null ? "" : originalName.replace('\\', '/');
+        n = n.substring(n.lastIndexOf('/') + 1).replaceAll("[\\p{Cntrl}\"<>|:*?]", "").trim();
+        if (n.isEmpty() || n.startsWith(".")) {
+            n = "comprovante" + n;
         }
-        throw new InvalidReceiptException();
+        return n.length() > 120 ? n.substring(n.length() - 120) : n;
     }
 
     private static boolean starts(byte[] file, int... magic) {
@@ -55,8 +83,9 @@ public class NotReceivedContestMail {
         return true;
     }
 
-    void send(Attendance attendance, String clientEmail, BigDecimal amount, String reason, byte[] file) {
-        EmailSender.Attachment receipt = attachment(file);
+    void send(Attendance attendance, String clientEmail, BigDecimal amount, String reason, byte[] file, String fileName,
+              String contentType) {
+        EmailSender.Attachment receipt = attachment(file, fileName, contentType);
         if (inbox.isEmpty()) {
             log.error("[Payment] SUPPORT_INBOX_EMAIL vazia — contestacao do atendimento {} nao encaminhada", attendance.getId());
             throw new EmailDeliveryException("SUPPORT_INBOX_EMAIL não configurada", null);
