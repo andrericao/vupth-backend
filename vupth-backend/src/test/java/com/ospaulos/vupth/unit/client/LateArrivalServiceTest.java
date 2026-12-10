@@ -411,14 +411,16 @@ class LateArrivalServiceTest {
     }
 
     @Test
-    @DisplayName("DEC-185: primeiro agendado do dia (9:00) -> so e atrasado a partir das 9:10; o 2o agendado segue a regra de sempre")
+    @DisplayName("DEC-185 estendida (PR #143): todo agendado (9:00, 9:40) so e atrasado a partir do horario + 10")
     void firstOfDay_lateFromPlusTen() {
         OffsetDateTime nine = BusinessClock.at(LocalDate.parse("2026-09-25"), LocalTime.parse("09:00"));
         Attendance first = scheduledFor(nine);
         Attendance second = scheduledFor(nine.plusMinutes(40));
 
-        assertThat(service.firstOfDayLateFrom(first, professional)).isEqualTo(nine.plusMinutes(10));
-        assertThat(service.firstOfDayLateFrom(second, professional)).isNull();
+        assertThat(service.appointmentLateFrom(first)).isEqualTo(nine.plusMinutes(10));
+        assertThat(service.appointmentLateFrom(second)).isEqualTo(nine.plusMinutes(50));
+        // o 2o agendado tambem: 9:45 (5 min depois do horario dele) nao conta; 9:50 conta
+        assertThat(service.registerLate(second, professional, nine.plusMinutes(45))).isZero();
         // 9:07: dentro dos 10 min do primeiro -> nao conta (pela regra antiga, 5 min, contaria)
         assertThat(service.registerLate(first, professional, nine.plusMinutes(7))).isZero();
         // 9:10: conta
@@ -426,24 +428,15 @@ class LateArrivalServiceTest {
     }
 
     @Test
-    @DisplayName("DEC-185: cancelado ou removido nao ocupa o horario; de outro dia nao conta; sem horario agendado, nulo")
-    void firstOfDay_ignoresCancelledOtherDaysAndWalkIns() {
+    @DisplayName("DEC-185 estendida: sem horario marcado (fila), nulo")
+    void appointmentLateFrom_walkInIsNull() {
         OffsetDateTime nine = BusinessClock.at(LocalDate.parse("2026-09-25"), LocalTime.parse("09:00"));
-        Attendance cancelled = scheduledFor(nine.minusMinutes(30));
-        cancelled.setStatus(AttendanceStatus.CANCELLED);
-        Attendance removed = scheduledFor(nine.minusMinutes(20));
-        removed.setStatus(AttendanceStatus.REMOVED);
-        scheduledFor(nine.minusDays(1)); // ontem mais cedo: outro dia
-        Attendance first = scheduledFor(nine);
-        assertThat(service.firstOfDayLateFrom(first, professional)).isEqualTo(nine.plusMinutes(10));
-
         Attendance walkIn = attendance(nine);
-        assertThat(service.firstOfDayLateFrom(walkIn, professional)).isNull();
-        assertThat(service.firstOfDayLateFrom(first, null)).isNull();
+        assertThat(service.appointmentLateFrom(walkIn)).isNull();
     }
 
     @Test
-    @DisplayName("DEC-185: o 'nao chegou' do primeiro do dia tambem espera horario + 10")
+    @DisplayName("DEC-185 estendida: o 'nao chegou' do agendado tambem espera horario + 10")
     void firstOfDay_noShowWaits() {
         OffsetDateTime nine = BusinessClock.at(LocalDate.parse("2026-09-25"), LocalTime.parse("09:00"));
         Attendance first = scheduledFor(nine);

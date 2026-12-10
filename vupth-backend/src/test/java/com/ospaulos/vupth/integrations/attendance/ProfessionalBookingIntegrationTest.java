@@ -37,6 +37,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -60,6 +61,7 @@ class ProfessionalBookingIntegrationTest {
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
     @Autowired AttendanceRepository attendanceRepository;
     @Autowired AttendanceService attendanceService;
+    @Autowired com.ospaulos.vupth.domain.queue.service.QueueService queueService;
 
     private final Faker faker = new Faker();
 
@@ -227,10 +229,11 @@ class ProfessionalBookingIntegrationTest {
 
     @Test
     @Order(80)
-    @DisplayName("horario garantido: na entrada da fila, quem nao termina antes fica atras")
+    @DisplayName("chao duro, teto de espera: na entrada da fila, quem e da fila so fica na frente se o agendado comecar ate horario + 30")
     void guaranteedOnPromotion() throws Exception {
-        UUID shortWalkIn = walkIn("Curto");   // 30 min
-        UUID longWalkIn = walkIn("Depois");   // terminaria aos 60 min
+        UUID first = walkIn("Curto");      // termina aos 30 min
+        UUID second = walkIn("Medio");     // termina aos 60 min: agendado (40) comeca as 60, dentro de 40 + 30
+        UUID third = walkIn("Depois");     // terminaria aos 90: passaria do teto (70), fica atras
         UUID id = booked(confirmed(body("Marcado", OffsetDateTime.now().plusMinutes(40))));
 
         attendanceService.promoteIntention(id).orElseThrow();
@@ -239,7 +242,38 @@ class ProfessionalBookingIntegrationTest {
                 .findWaitingQueueByProfessionalAndEstablishment(UUID.fromString(professionalId),
                         UUID.fromString(establishmentId))
                 .stream().map(Attendance::getId).toList();
-        assertEquals(List.of(shortWalkIn, id, longWalkIn), queue);
+        assertEquals(List.of(first, second, id, third), queue);
+    }
+
+    @Test
+    @Order(90)
+    @DisplayName("chao duro: o agendado nunca comeca antes da hora; atraso e 'nao chegou' so depois de horario + 10; a previsao nao antecipa")
+    void neverStartsBeforeAppointment() throws Exception {
+        tx.executeWithoutResult(s -> attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
+                        UUID.fromString(professionalId), UUID.fromString(establishmentId))
+                .forEach(a -> { a.setStatus(com.ospaulos.vupth.domain.attendance.AttendanceStatus.CANCELLED);
+                    attendanceRepository.save(a); }));
+        OffsetDateTime at = OffsetDateTime.now().plusMinutes(14).withNano(0);
+        UUID id = booked(confirmed(body("Pontual", at)));
+        attendanceService.promoteIntention(id).orElseThrow();
+        queueService.recalculateAfterQueueChange(UUID.fromString(professionalId));
+
+        // a previsao do agendado (fila vazia) e o horario dele, nao "agora"
+        Attendance promoted = attendanceRepository.findById(id).orElseThrow();
+        assertFalse(promoted.getScheduledTime().isBefore(at));
+
+        mvc.perform(patch("/attendances/" + id + "/start").header("Authorization", token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("START_BEFORE_APPOINTMENT"));
+        mvc.perform(patch("/attendances/" + id + "/late").header("Authorization", token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LATE_TOO_EARLY"));
+        String noShow = mvc.perform(get("/attendances/" + id + "/no-show-status").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.can_mark_no_show").value(false))
+                .andReturn().getResponse().getContentAsString();
+        OffsetDateTime availableAt = OffsetDateTime.parse(new JSONObject(noShow).getString("available_at"));
+        assertFalse(availableAt.isBefore(at.plusMinutes(10)));
     }
 
     private Map<String, Object> confirmed(Map<String, Object> body) {

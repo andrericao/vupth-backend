@@ -131,6 +131,11 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.SCHEDULED);
         }
 
+        // chao-duro (15/09): quem tem horario marcado nunca comeca antes dele
+        if (attendance.getDesiredTime() != null && java.time.OffsetDateTime.now().isBefore(attendance.getDesiredTime())) {
+            throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.startBeforeAppointment(attendance.getDesiredTime());
+        }
+
         if (professional.getCurrentAttendance().isPresent()) {
             log.warn("[Professional] startAttendance — professional={} already has attendance IN_PROGRESS", professionalId);
             throw new AttendanceAlreadyInProgressException(professionalId);
@@ -176,8 +181,8 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.SCHEDULED);
         }
 
-        // DEC-185: o primeiro agendado do dia so e atrasado depois de horario + 10 min (iniciar antes continua livre).
-        java.time.OffsetDateTime lateFrom = lateArrivalService.firstOfDayLateFrom(attendance, professional);
+        // DEC-185, estendida a todo agendado (PR #143): so e atrasado depois de horario + 10 min.
+        java.time.OffsetDateTime lateFrom = lateArrivalService.appointmentLateFrom(attendance);
         if (lateFrom != null && java.time.OffsetDateTime.now().isBefore(lateFrom)) {
             throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.lateTooEarly(lateFrom);
         }

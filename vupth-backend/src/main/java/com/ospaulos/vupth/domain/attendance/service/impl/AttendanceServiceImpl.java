@@ -568,7 +568,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // Entra na CAUDA da fila viva: a ordenacao da espera e por scheduledTime ASC, entao "agora"
         // posiciona a intencao promovida atras de quem ja espera = a posicao do ETA neste instante
         // (Modelo A — sem reserva de slot; o desiredTime persistido segue como registro do pretendido).
-        attendance.setScheduledTime(attendance.isBookedByProfessional() ? guaranteedSlot(attendance, now) : now);
+        attendance.setScheduledTime(attendance.getDesiredTime() != null ? guaranteedSlot(attendance, now) : now);
         Attendance saved = attendanceRepository.save(attendance);
         clientPenaltyService.chargeOnIngress(saved); // D4: multa pendente vai para este atendimento
         lockMealsAtIngress(saved, saved.getProfessional(), saved.getEstablishment());
@@ -580,9 +580,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         return java.util.Optional.of(new PromotionResult(saved.getId(), establishmentId, clientId));
     }
 
+    /** chao duro, teto de espera (15/09): o agendado pode comecar ate horario + este teto; padrao 30 min. */
+    static final int APPOINTMENT_WAIT_CAP_MINUTES = 30;
+
     /**
-     * Horario garantido (DEC-299): o agendado pelo profissional entra na fila atras de quem, pela previsao, termina antes do horario
-     * dele (e dos garantidos mais cedo); quem nao termina a tempo fica atras. Devolve o scheduledTime que o poe nessa posicao.
+     * Horario garantido (DEC-299; chao duro, teto de espera, 15/09): o agendado (pelo profissional ou pelo cliente) entra na fila
+     * atras de quem, pela previsao, termina ate horario + teto (e dos agendados mais cedo); quem passaria do teto fica atras.
+     * Devolve o scheduledTime que o poe nessa posicao. O inicio antes do horario e recusado no start.
      */
     private OffsetDateTime guaranteedSlot(Attendance booked, OffsetDateTime now) {
         Professional professional = booked.getProfessional();
@@ -593,8 +597,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         int index = 0;
         for (Attendance ahead : waiting) {
             OffsetDateTime end = cursor.plusMinutes(ahead.getEstimatedTotalMinutes());
-            boolean earlierBooking = ahead.isBookedByProfessional() && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
-            if (!earlierBooking && end.isAfter(booked.getDesiredTime())) {
+            boolean earlierBooking = ahead.getDesiredTime() != null && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
+            if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(APPOINTMENT_WAIT_CAP_MINUTES))) {
                 break;
             }
             cursor = end;

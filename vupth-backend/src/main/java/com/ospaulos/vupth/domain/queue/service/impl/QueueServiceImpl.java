@@ -310,6 +310,11 @@ public class QueueServiceImpl implements QueueService {
                 continue;
             }
 
+            // chao duro (15/09, PR #143): o agendado nunca comeca antes do horario marcado; quem vem atras conta dali
+            if (attendance.getDesiredTime() != null && currentTime.isBefore(attendance.getDesiredTime())) {
+                currentTime = attendance.getDesiredTime();
+            }
+
             OffsetDateTime oldTime = attendance.getScheduledTime();
             OffsetDateTime dropBefore = attendance.getSuddenDropAt();
             registerSuddenDrop(attendance, oldTime, currentTime, OffsetDateTime.now());

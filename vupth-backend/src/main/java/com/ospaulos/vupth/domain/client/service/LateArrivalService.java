@@ -76,8 +76,8 @@ public class LateArrivalService {
 
     /** A marcacao conta para o contador? So depois da tolerancia; sem nada gravado (atendimento antigo), conta. */
     boolean countsAsLate(Attendance attendance, Professional professional, OffsetDateTime now) {
-        OffsetDateTime firstOfDayLateFrom = firstOfDayLateFrom(attendance, professional);
-        if (firstOfDayLateFrom != null && now.isBefore(firstOfDayLateFrom)) {
+        OffsetDateTime appointmentLateFrom = appointmentLateFrom(attendance);
+        if (appointmentLateFrom != null && now.isBefore(appointmentLateFrom)) {
             return false;
         }
         OffsetDateTime communicated = communicatedTime(attendance, professional, now);
@@ -203,9 +203,9 @@ public class LateArrivalService {
         OffsetDateTime communicated = communicatedTime(attendance, professional, now);
         OffsetDateTime base = communicated != null ? communicated : attendance.getScheduledTime();
         OffsetDateTime availableAt = base.plusMinutes(noShowWaitMinutes);
-        OffsetDateTime firstOfDayLateFrom = firstOfDayLateFrom(attendance, professional);
-        if (firstOfDayLateFrom != null && firstOfDayLateFrom.isAfter(availableAt)) {
-            availableAt = firstOfDayLateFrom;
+        OffsetDateTime appointmentLateFrom = appointmentLateFrom(attendance);
+        if (appointmentLateFrom != null && appointmentLateFrom.isAfter(availableAt)) {
+            availableAt = appointmentLateFrom;
         }
         // queda-brusca-ao-ir-para-o-final (André, 08/11): enquanto o cliente adiantado esta na janela da queda brusca (DEC-128), o
         // "Nao chegou" fica bloqueado; a tolerancia conta a partir do aviso, ate o fim da janela.
@@ -216,21 +216,12 @@ public class LateArrivalService {
     }
 
     /**
-     * DEC-185: a partir de quando o PRIMEIRO agendado do dia pode ser marcado atrasado (horario agendado + 10 min); nulo para
-     * quem nao tem horario agendado ou nao e o primeiro do dia daquele profissional.
+     * DEC-185, estendida a todo agendado (PR #143, chao duro): a partir de quando quem tem horario marcado pode ser marcado
+     * atrasado ou "nao chegou" (horario + 10 min); nulo para quem nao tem horario marcado. Antes, so o primeiro do dia tinha a trava.
      */
-    public OffsetDateTime firstOfDayLateFrom(Attendance attendance, Professional professional) {
+    public OffsetDateTime appointmentLateFrom(Attendance attendance) {
         OffsetDateTime desired = attendance.getDesiredTime();
-        if (desired == null || professional == null || professional.getAttendances() == null) {
-            return null;
-        }
-        LocalDate day = BusinessClock.dateAt(desired);
-        boolean someoneEarlier = professional.getAttendances().stream()
-                .filter(a -> a != attendance && (a.getId() == null || !a.getId().equals(attendance.getId())))
-                .filter(a -> a.getDesiredTime() != null && !NOT_HOLDING_SLOT.contains(a.getStatus()))
-                .filter(a -> BusinessClock.dateAt(a.getDesiredTime()).equals(day))
-                .anyMatch(a -> a.getDesiredTime().isBefore(desired));
-        return someoneEarlier ? null : desired.plusMinutes(FIRST_OF_DAY_TOLERANCE_MINUTES);
+        return desired == null ? null : desired.plusMinutes(FIRST_OF_DAY_TOLERANCE_MINUTES);
     }
 
     /** A espera (min) depois da hora comunicada para o NAO CHEGOU valer (DEC-101: 10). */
