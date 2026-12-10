@@ -1,0 +1,16 @@
+databaseChangeLog:
+  # agendado-nunca-antes-da-hora (DEC-313, 10/12): a tolerancia do agendado, escolhida por quem agenda (cliente ou profissional).
+  # Quem e da fila so passa a frente se o agendado ainda comecar ate horario + tolerancia. Nulo = o padrao (30 min), para os
+  # agendamentos anteriores. So acrescenta.
+  - changeSet:
+      id: 090-attendance-wait-tolerance
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists: {tableName: attendance, columnName: wait_tolerance_minutes}
+      changes:
+        - addColumn:
+            tableName: attendance
+            columns:
+              - column: {name: wait_tolerance_minutes, type: INT}
