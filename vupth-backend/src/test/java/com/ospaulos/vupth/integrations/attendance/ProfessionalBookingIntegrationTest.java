@@ -272,7 +272,7 @@ class ProfessionalBookingIntegrationTest {
     void neverStartsBeforeAppointmentWithoutPresence() throws Exception {
         clearQueue();
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
-        clientBooks(client.token(), OffsetDateTime.now(ZoneOffset.UTC).plusDays(6).withHour(12).withMinute(0).withNano(0))
+        clientBooks(client.token(), OffsetDateTime.now(ZoneOffset.UTC).plusDays(8).withHour(15).withMinute(10).withSecond(0).withNano(0))
                 .andExpect(status().isCreated()); // agora ele e conhecido do profissional
         OffsetDateTime at = OffsetDateTime.now().plusMinutes(20).withNano(0);
         Map<String, Object> withApp = confirmed(body(null, at));
