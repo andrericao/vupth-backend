@@ -686,3 +686,6 @@ databaseChangeLog:
   - include:
       file: changesets/80-attendance/087-swap-offer-notice.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/089-attendance-start-code.yaml
+      relativeToChangeLogFile: true
