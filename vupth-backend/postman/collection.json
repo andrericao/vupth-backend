@@ -14260,7 +14260,8 @@
          "  const queue = r.attendancesInQueue || r.waitingList || [];",
          "  const last = queue[queue.length - 1];",
          "  if (last) pm.collectionVariables.set(\"attendance_id_remove\", last.id);",
-         "}"
+         "}",
+         "pm.test(\"DEC-313: o convidado vem com has_app=false\", () => { const q = pm.response.json().attendancesInQueue || []; pm.expect(q.length).to.be.above(0); q.filter(a => !a.clientId).forEach(a => pm.expect(a.has_app).to.eql(false)); });"
         ],
         "type": "text/javascript"
        }
