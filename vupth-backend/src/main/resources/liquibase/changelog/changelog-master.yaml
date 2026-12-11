@@ -687,5 +687,11 @@ databaseChangeLog:
       file: changesets/80-attendance/087-swap-offer-notice.yaml
       relativeToChangeLogFile: true
   - include:
+      file: changesets/80-attendance/088-attendance-booked-by-professional.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/089-attendance-start-code.yaml
+      relativeToChangeLogFile: true
+  - include:
       file: changesets/60-professional/089-professional-next-week-reminder.yaml
       relativeToChangeLogFile: true

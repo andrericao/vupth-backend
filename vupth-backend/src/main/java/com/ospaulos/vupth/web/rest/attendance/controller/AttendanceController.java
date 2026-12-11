@@ -46,6 +46,7 @@ public class AttendanceController {
     private final com.ospaulos.vupth.domain.payment.service.PaymentNotifier paymentNotifier;
     private final com.ospaulos.vupth.domain.attendance.service.NoShowHintService noShowHintService;
     private final com.ospaulos.vupth.domain.queue.service.QueueService queueService;
+    private final com.ospaulos.vupth.domain.attendance.startcode.StartCodeService startCodeService;
 
     /**
      * GET /attendances — sem {@code page}/{@code size}, a lista inteira de sempre; com um dos dois
@@ -387,13 +388,20 @@ public class AttendanceController {
     @PatchMapping("/{attendanceId}/start")
     public ResponseEntity<?> startAttendance(
             @PathVariable UUID attendanceId,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) StartBody body,
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
         log.info("ATTENDANCE CONTROLLER START {} by user={}", attendanceId, principal.getUserId());
+        // codigo-de-inicio (DEC-303): confere o codigo (ou aceita o motivo) antes de iniciar; 422 com o codigo da recusa
+        String reason = body == null ? null : body.withoutCodeReason();
+        boolean withoutCode = startCodeService.check(attendanceId, body == null ? null : body.code(), reason);
 
         // Pass principal.getUserId() directly — ProfessionalServiceImpl validates ownership.
         // Avoids triggering a lazy proxy load on attendance.getProfessional() outside a TX.
         QueueResponse response = professionalService.startAttendance(principal.getUserId(), attendanceId);
+        if (withoutCode) {
+            startCodeService.markStartedWithoutCode(attendanceId, reason);
+        }
 
         // #42: foi atendido → propostas de troca pendentes deixam de existir
         queueSwapService.expirePendingForAttendance(attendanceId);
@@ -409,6 +417,29 @@ public class AttendanceController {
         // para a tela do app trocar de estado)
 
         return ResponseEntity.ok(response);
+    }
+
+    /** Corpo opcional do inicio (DEC-303): o codigo que o cliente informou, ou o motivo de iniciar sem ele. */
+    public record StartBody(String code, @com.fasterxml.jackson.annotation.JsonProperty("without_code_reason") String withoutCodeReason) {
+    }
+
+    /** GET /attendances/{id}/start-code (DEC-303) — o codigo de 3 digitos do atendimento, so para o cliente dele. */
+    @GetMapping("/{attendanceId}/start-code")
+    public ResponseEntity<java.util.Map<String, String>> startCode(
+            @PathVariable UUID attendanceId, @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.ok(java.util.Map.of("code", startCodeService.codeFor(attendanceId, principal.getUserId())));
+    }
+
+    /** POST /attendances/{id}/start-confirmation (DEC-303) — o cliente confirma ({@code true}) ou contesta o inicio sem codigo. */
+    @PostMapping("/{attendanceId}/start-confirmation")
+    public ResponseEntity<Void> startConfirmation(
+            @PathVariable UUID attendanceId, @RequestBody StartConfirmation body,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        startCodeService.confirm(attendanceId, principal.getUserId(), body != null && Boolean.TRUE.equals(body.confirmed()));
+        return ResponseEntity.noContent().build();
+    }
+
+    public record StartConfirmation(Boolean confirmed) {
     }
 
     /**
