@@ -1,6 +1,5 @@
 package com.ospaulos.vupth.domain.terms.service;
 
-import com.ospaulos.vupth.domain.payment.service.PaymentGatewayService;
 import com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -16,26 +15,29 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * aceite-dos-termos-da-virada (DEC-323): quem leu qual versao dos termos e quando (tabela {@code user_terms_reading}, 091). O
- * texto mora no app; o Backend so guarda a leitura. A leitura e exigida de todos (cliente, dono e profissional, DEC-324) a partir
- * da ligacao do Asaas REAL; sem push nem e-mail aqui. O cliente novo aceita os termos no cadastro e ja nasce com a versao lida
- * ({@link #markReadOnSignup}). O CPF segue a parte, no {@code GET /payment-gateway} (DEC-273).
+ * leitura-dos-termos (DEC-323 a 325): quem leu qual versao dos termos e quando (tabela {@code user_terms_reading}, 091). O texto
+ * mora no app; o Backend so guarda a leitura. Vale para qualquer mudanca dos termos e para todos (cliente, dono e profissional): a
+ * pessoa precisa ler quando a versao exigida ({@code vupth.terms.required-version}, trocada por decisao do Andre) nao e a que ela
+ * leu. A virada do gateway e so a primeira troca. A versao de base ({@code vupth.terms.baseline-version}) e a que todas as contas
+ * de antes desta tabela aceitaram no cadastro: com a exigida igual a ela, ninguem precisa ler. Quem se cadastra ja nasce com a
+ * versao exigida lida ({@link #markReadOnSignup}).
  */
 @Service
 public class TermsReadingService {
 
     private final JdbcTemplate jdbc;
-    private final PaymentGatewayService gateway;
     private final String requiredVersion;
+    private final String baselineVersion;
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    public TermsReadingService(JdbcTemplate jdbc, PaymentGatewayService gateway,
-                               @Value("${vupth.terms.required-version:2026-11-15}") String requiredVersion) {
+    public TermsReadingService(JdbcTemplate jdbc,
+                               @Value("${vupth.terms.required-version:2026-11-15}") String requiredVersion,
+                               @Value("${vupth.terms.baseline-version:2026-11-15}") String baselineVersion) {
         this.jdbc = jdbc;
-        this.gateway = gateway;
-        this.requiredVersion = requiredVersion;
+        this.requiredVersion = requiredVersion.trim();
+        this.baselineVersion = baselineVersion.trim();
     }
 
     /** A versao exigida, se a pessoa precisa ler agora e quando leu esta versao ({@code null} se ainda nao leu). */
@@ -44,7 +46,7 @@ public class TermsReadingService {
     @Transactional(readOnly = true)
     public Status status(UUID userId) {
         OffsetDateTime readAt = readAt(userId, requiredVersion);
-        boolean required = readAt == null && gatewayTurned();
+        boolean required = readAt == null && !requiredVersion.equals(baselineVersion);
         return new Status(requiredVersion, required, readAt);
     }
 
@@ -78,10 +80,5 @@ public class TermsReadingService {
         List<Timestamp> rows = jdbc.queryForList(
                 "SELECT read_at FROM user_terms_reading WHERE user_id = ? AND version = ?", Timestamp.class, userId, version);
         return rows.isEmpty() ? null : rows.get(0).toInstant().atOffset(ZoneOffset.UTC);
-    }
-
-    /** A virada: o Asaas REAL ligado (o aviso de 7 dias aberto ou vencido). No sandbox ou desligado, ninguem precisa ler. */
-    private boolean gatewayTurned() {
-        return gateway.cpfLockStartsAt() != null;
     }
 }

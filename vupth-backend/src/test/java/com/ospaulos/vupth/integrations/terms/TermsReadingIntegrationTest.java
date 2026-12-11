@@ -3,41 +3,37 @@ package com.ospaulos.vupth.integrations.terms;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.javafaker.Faker;
 import com.ospaulos.vupth.VupthApplication;
-import com.ospaulos.vupth.domain.payment.service.PaymentGatewayService;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.time.OffsetDateTime;
-
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * aceite-dos-termos-da-virada (DEC-323): o dono (mesmo sem atender) e o profissional leem os termos depois da virada do gateway;
- * o cliente tambem (DEC-324); quem se cadastra nasce lido. Versao velha: 409 TERMS_VERSION_OUTDATED. Ler de novo nao muda a data.
+ * leitura-dos-termos (DEC-323 a 325): com uma versao exigida nova, toda conta antiga (dono que nao atende, profissional, cliente)
+ * precisa ler; quem se cadastra nasce lido. Versao velha: 409 TERMS_VERSION_OUTDATED. Ler de novo nao muda a data.
  */
 @SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@TestPropertySource(properties = {"vupth.terms.required-version=2026-12-11", "vupth.terms.baseline-version=2026-11-15"})
 class TermsReadingIntegrationTest {
 
-    private static final String VERSION = "2026-11-15";
+    private static final String VERSION = "2026-12-11";
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
-    @SpyBean PaymentGatewayService gateway;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private final Faker faker = new Faker();
@@ -57,7 +53,6 @@ class TermsReadingIntegrationTest {
     @Test
     @DisplayName("virada: o dono antigo (sem leitura) precisa ler; o Li grava a data uma vez e o required cai")
     void ownerReadsAfterTurn() throws Exception {
-        doReturn(OffsetDateTime.now().plusDays(7)).when(gateway).cpfLockStartsAt();
         var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         TestUserUtils.becomeOwner(mvc, mapper, faker, owner.token());
         jdbc.update("DELETE FROM user_terms_reading WHERE user_id = ?", java.util.UUID.fromString(owner.id()));
@@ -87,7 +82,6 @@ class TermsReadingIntegrationTest {
     @Test
     @DisplayName("cadastro (DEC-324): a conta nasce com a versao atual lida; na virada, quem se cadastrou nao precisa ler")
     void signupBornRead() throws Exception {
-        doReturn(OffsetDateTime.now().plusDays(7)).when(gateway).cpfLockStartsAt();
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
 
         mvc.perform(get("/profile/me/terms-reading").header("Authorization", client.token()))
@@ -99,7 +93,6 @@ class TermsReadingIntegrationTest {
     @Test
     @DisplayName("virada (DEC-324): o cliente antigo, sem leitura, tambem precisa ler")
     void oldClientMustRead() throws Exception {
-        doReturn(OffsetDateTime.now().plusDays(7)).when(gateway).cpfLockStartsAt();
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         jdbc.update("DELETE FROM user_terms_reading WHERE user_id = ?", java.util.UUID.fromString(client.id()));
 
