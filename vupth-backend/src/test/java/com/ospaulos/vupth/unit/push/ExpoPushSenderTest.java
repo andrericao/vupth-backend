@@ -147,6 +147,7 @@ class ExpoPushSenderTest {
             "CUT_REFUSED, CIENCIA",
             "CUT_EXPIRED, CIENCIA",
             "ATTENDANCE_FINISHED, CIENCIA",
+            "SWAP_OFFER_CREATED, TROCA",
             "VACANCY_OPEN, VAGA",
             "AGENDA_RELEASE_PROMPT, LIBERAR_AGENDA",
             "PRICE_POLICY, CIENCIA",

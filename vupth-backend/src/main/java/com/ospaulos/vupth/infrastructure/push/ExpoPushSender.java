@@ -90,7 +90,7 @@ public class ExpoPushSender implements PushSender {
      * Botao so onde a notificacao pede resposta (DEC-320 a 322, categoria-no-push). Os que so abriam uma tela
      * ("Ver minha vez", "Ver atendimento", "Avaliar") sairam: caem na regra geral (CIENCIA), que o Client apagou
      * (o toque no corpo faz o mesmo) e o Partner mantem com o OK. Vinculo, encaixe e politica de precos ficam na
-     * CIENCIA, sem botao de aceite (DEC-322). Vaga aberta: "Quero" (VAGA, Client). Lembrete da agenda: "Liberar"
+     * CIENCIA, sem botao de aceite (DEC-322). Oferta de troca: Trocar / Recusar (TROCA, Client; o push leva o offerId). Vaga aberta: "Quero" (VAGA, Client). Lembrete da agenda: "Liberar"
      * (LIBERAR_AGENDA, Partner). O CUT_REQUESTED vai ao Partner com ACEITAR_RECUSAR (push-com-acoes).
      */
     static final Map<String, String> CATEGORY_BY_TYPE = Map.ofEntries(
@@ -99,6 +99,7 @@ public class ExpoPushSender implements PushSender {
             Map.entry("OWNERSHIP_TRANSFER_REQUESTED", CUT_REQUEST_CATEGORY_ID),
             Map.entry("SWAP_REQUESTED", SWAP_CATEGORY_ID),
             Map.entry("EARLIER_TURN_OFFERED", EARLIER_TURN_CATEGORY_ID),
+            Map.entry("SWAP_OFFER_CREATED", "TROCA"),
             Map.entry("VACANCY_OPEN", "VAGA"),
             Map.entry("AGENDA_RELEASE_PROMPT", "LIBERAR_AGENDA"),
             Map.entry("PAYMENT_PENDING", "PAGAR"),
