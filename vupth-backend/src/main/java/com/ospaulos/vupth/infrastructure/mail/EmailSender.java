@@ -25,4 +25,13 @@ public interface EmailSender {
      * best-effort.
      */
     void send(String toEmail, String subject, String body);
+
+    /** Um arquivo anexo (o comprovante da contestacao, DEC-304). */
+    record Attachment(String fileName, String contentType, byte[] content) {
+    }
+
+    /** O mesmo e-mail de texto, com anexo opcional ({@code null} = sem anexo). Quem nao manda anexo (no-op) ignora. */
+    default void sendWithAttachment(String toEmail, String subject, String body, Attachment attachment) {
+        send(toEmail, subject, body);
+    }
 }

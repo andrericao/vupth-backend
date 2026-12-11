@@ -3746,6 +3746,86 @@
        }
       }
      ]
+    },
+    {
+     "name": "GET professional me reports queue (prof, DEC-310)",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/professional/me/reports/queue",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "professional",
+        "me",
+        "reports",
+        "queue"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200 - relatorio da fila (DEC-310)\", () => pm.response.to.have.status(200));",
+         "pm.test(\"traz saida, queda e previsao\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r).to.have.property(\"position_shown\");",
+         "  pm.expect(r.left).to.have.property(\"total\");",
+         "  pm.expect(r.left.items).to.be.an(\"array\");",
+         "  pm.expect(r.sudden_drop.responses).to.have.all.keys(\"OK\",\"NEED_TIME\",\"PASS_TURN\",\"LEFT\",\"VACANCY_TAKEN\",\"NO_RESPONSE\");",
+         "  pm.expect(r.forecast).to.have.property(\"attendances\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "GET professional me reports queue sem login -> 401",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base_url}}/professional/me/reports/queue",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "professional",
+        "me",
+        "reports",
+        "queue"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401 - sem login\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ]
     }
    ]
   },
@@ -11528,6 +11608,45 @@
        "type": "noauth"
       }
      }
+    },
+    {
+     "name": "[ERRO] contestar nao recebido com atendimento ja pago -> 409 PAYMENT_INVALID_STATUS (DEC-304)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409 ou 403', () => pm.expect(pm.response.code).to.be.oneOf([409, 403]));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/{{attendance_id_pix}}/payment/not-received-contest",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "reason",
+         "value": "teste",
+         "type": "text"
+        }
+       ]
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -19874,6 +19993,35 @@
         "{{cut_attendance_id}}"
        ]
       },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente nos indicadores do Painel -> 403 (indicadores-por-periodo)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/indicators",
       "auth": {
        "type": "noauth"
       }

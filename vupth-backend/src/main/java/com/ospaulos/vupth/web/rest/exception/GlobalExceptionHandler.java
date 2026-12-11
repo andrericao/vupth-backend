@@ -237,6 +237,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMaxUploadSize(
             org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpServletRequest req) {
         log.warn("[400] MaxUploadSize | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        if (req.getRequestURI() != null && req.getRequestURI().endsWith("/not-received-contest")) {
+            return build(HttpStatus.UNPROCESSABLE_ENTITY, "O anexo passa de 10 MB.", "PAYMENT_RECEIPT_INVALID");
+        }
         return build(HttpStatus.BAD_REQUEST, "A foto passa de 2 MB.", "INVALID_PROFILE_PHOTO");
     }
 
@@ -330,6 +333,13 @@ public class GlobalExceptionHandler {
             IntentionOutsideBusinessHoursException ex, HttpServletRequest req) {
         log.warn("[422] IntentionOutsideBusinessHours | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "INTENTION_OUTSIDE_BUSINESS_HOURS");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidReceipt(
+            com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException ex, HttpServletRequest req) {
+        log.warn("[422] InvalidReceipt | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "PAYMENT_RECEIPT_INVALID");
     }
 
     @ExceptionHandler(IntentionHorizonExceededException.class)
