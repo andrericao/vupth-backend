@@ -52,8 +52,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class AppFeatureIntegrationTest {
 
-    private static final String SPLIT = "asaas_split";
-    private static final String FEE = "profissional_paga_taxa";
+    /**
+     * asaas-um-botao-so (DEC-331): asaas_split e profissional_paga_taxa sairam de Recursos (seguem o botao do Asaas). As regras do
+     * motor (lista, porcentagem, perfil, regiao, dependencia, artigo) sao testadas com um par so do teste, criado e apagado aqui.
+     */
+    private static final String SPLIT = "teste_pai";
+    private static final String FEE = "teste_filho";
+
+    @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway;
+
+    @org.junit.jupiter.api.BeforeEach
+    void testKeys() {
+        jdbc.update("INSERT INTO app_feature (feature_key, description) VALUES (?, 'teste') ON CONFLICT DO NOTHING", SPLIT);
+        jdbc.update("INSERT INTO app_feature (feature_key, description, depends_on, article_path) VALUES (?, 'teste', ?, 'recursos/teste-filho') "
+                + "ON CONFLICT DO NOTHING", FEE, SPLIT);
+    }
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
@@ -70,6 +83,7 @@ class AppFeatureIntegrationTest {
     @AfterEach
     void clean() {
         jdbc.update("DELETE FROM app_feature_history");
+        jdbc.update("DELETE FROM app_feature WHERE feature_key IN (?, ?)", FEE, SPLIT);
         jdbc.update("DELETE FROM professional_fee_notice");
         jdbc.update("DELETE FROM app_setting WHERE setting_key LIKE 'asaas.fee.%'");
         attendanceRepository.deleteAll();
@@ -188,8 +202,10 @@ class AppFeatureIntegrationTest {
                 .andExpect(jsonPath("$.show").value(false))
                 .andExpect(jsonPath("$.fees_active").value(false));
 
-        change(admin, SPLIT, rule(true, 100, "", "", "")).andExpect(status().isOk());
-        change(admin, FEE, rule(true, 100, "", "", "")).andExpect(status().isOk());
+        // DEC-331: o botao do Asaas ligado (a cobranca de verdade nao sai no teste)
+        org.mockito.Mockito.doNothing().when(gateway).ensureCharge(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doReturn(true).when(gateway).connected();
+        org.mockito.Mockito.doReturn(OffsetDateTime.now()).when(gateway).stateChangedAt();
         mvc.perform(get("/professional/me/fee-notice").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.show").value(false))
                 .andExpect(jsonPath("$.fees_active").value(true));
@@ -239,7 +255,8 @@ class AppFeatureIntegrationTest {
                 .andExpect(jsonPath("$.cuts[0].receives").value(30.00));
 
         // desligou: depois do proximo corte o modal volta
-        change(admin, FEE, rule(false, 100, "", "", "")).andExpect(status().isOk());
+        org.mockito.Mockito.doReturn(false).when(gateway).connected();
+        org.mockito.Mockito.doReturn(OffsetDateTime.now()).when(gateway).stateChangedAt();
 
         // desligada, ele recebe o total, com ou sem cupom: o cliente paga R$ 22,90 e o app cobre R$ 10,00
         mvc.perform(get("/attendances/{id}/payment", attendanceId).header("Authorization", pro.token()))
@@ -275,7 +292,7 @@ class AppFeatureIntegrationTest {
     }
 
     @Test
-    @DisplayName("artigo: oculto com a chave desligada, PARTIAL ligada para alguem, ALL ligada para todos; publico; a dependencia manda; asaas_split nao tem artigo")
+    @DisplayName("artigo: oculto com a chave desligada, PARTIAL ligada para alguem, ALL ligada para todos; publico; a dependencia manda")
     void articles() throws Exception {
         String admin = adminWithTotp().token();
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
@@ -292,7 +309,7 @@ class AppFeatureIntegrationTest {
         mvc.perform(get("/features/articles"))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].key").value(FEE))
-                .andExpect(jsonPath("$[0].article_path").value("recursos/profissional-paga-taxa"))
+                .andExpect(jsonPath("$[0].article_path").value("recursos/teste-filho"))
                 .andExpect(jsonPath("$[0].profiles[0]").value("PROFESSIONAL"))
                 .andExpect(jsonPath("$[0].release").value("PARTIAL"));
 
@@ -303,6 +320,32 @@ class AppFeatureIntegrationTest {
         mvc.perform(get("/features/articles")).andExpect(jsonPath("$[0].release").value("PARTIAL"));
         change(admin, FEE, rule(false, 100, "", "", "")).andExpect(status().isOk());
         mvc.perform(get("/features/articles")).andExpect(jsonPath("$", empty()));
+    }
+
+    @Test
+    @DisplayName("DEC-331: asaas_split e profissional_paga_taxa seguem o botao do Asaas; fora de Recursos; mudar da 404")
+    void followAsaasButton() throws Exception {
+        String admin = adminWithTotp().token();
+        String other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        jdbc.update("UPDATE app_feature SET enabled = TRUE, percent = 100 WHERE feature_key IN ('asaas_split', 'profissional_paga_taxa')");
+
+        // a regra gravada nao vale mais: desligado o Asaas, nada
+        mine(other).andExpect(jsonPath("$.enabled", empty()));
+        mvc.perform(get("/features/articles")).andExpect(jsonPath("$", empty()));
+        mvc.perform(get("/admin/app-features").header("Authorization", admin))
+                .andExpect(jsonPath("$[?(@.key=='asaas_split')]", empty()))
+                .andExpect(jsonPath("$[?(@.key=='profissional_paga_taxa')]", empty()));
+        change(admin, "profissional_paga_taxa", rule(true, 100, "", "", ""))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("APP_FEATURE_NOT_FOUND"));
+
+        // ligado: as duas valem para todos, e o artigo da taxa aparece para o profissional
+        org.mockito.Mockito.doReturn(true).when(gateway).connected();
+        mine(other).andExpect(jsonPath("$.enabled", containsInAnyOrder("asaas_split", "profissional_paga_taxa")));
+        mvc.perform(get("/features/articles"))
+                .andExpect(jsonPath("$[?(@.key=='profissional_paga_taxa')].release").value(contains("ALL")))
+                .andExpect(jsonPath("$[?(@.key=='profissional_paga_taxa')].profiles[0]").value(contains("PROFESSIONAL")));
+        org.mockito.Mockito.doReturn(false).when(gateway).connected();
     }
 
     @Test

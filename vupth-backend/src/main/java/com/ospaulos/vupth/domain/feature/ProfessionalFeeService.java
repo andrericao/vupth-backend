@@ -12,10 +12,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
-import java.util.Comparator;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 /**
  * chave-profissional-paga-taxa (Andre, 06/11): as taxas do corte em campos separados e o modal unico. Desligada, a taxa e calculada e
@@ -27,7 +24,6 @@ import java.util.stream.Stream;
 public class ProfessionalFeeService {
 
     private final AppFeatureService features;
-    private final AppFeatureRepository featureRepository;
     private final AppSettingService settings;
     private final JdbcTemplate jdbc;
 
@@ -113,9 +109,11 @@ public class ProfessionalFeeService {
                 """, professionalId, active(professionalId));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway;
+
+    /** DEC-331: a taxa segue o botao do Asaas; a mudanca e a da ligacao (ou do fim do aviso de 7 dias, no REAL). */
     private OffsetDateTime lastChange() {
-        return Stream.of(AppFeatureService.PROFESSIONAL_PAYS_FEE, AppFeatureService.ASAAS_SPLIT)
-                .map(k -> featureRepository.findById(k).map(AppFeature::getUpdatedAt).orElse(null))
-                .filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+        return gateway == null ? null : gateway.stateChangedAt();
     }
 }

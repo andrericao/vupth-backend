@@ -67,6 +67,19 @@ public class PaymentGatewayService {
         return opened == null ? null : opened.plusDays(NOTICE_DAYS);
     }
 
+    /**
+     * asaas-um-botao-so (DEC-331): quando o pagamento pelo Asaas passou a valer ou deixou de valer (o modal das taxas compara com o
+     * ultimo corte). Ligado: no REAL, o fim do aviso de 7 dias; no sandbox, a hora em que ligou. Desligado: a hora em que desligou.
+     */
+    public java.time.OffsetDateTime stateChangedAt() {
+        java.time.OffsetDateTime toggled = settings.updatedAt(AppSettingService.ASAAS_CONNECTED);
+        if (connected()) {
+            java.time.OffsetDateTime changes = changesAt();
+            return changes != null ? changes : toggled;
+        }
+        return toggled;
+    }
+
     /** O aviso aberto agora (ligado no REAL e o prazo de 7 dias ainda nao acabou), para o banner dos apps. */
     public java.util.Optional<Notice> notice() {
         java.time.OffsetDateTime changes = changesAt();
