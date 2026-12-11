@@ -87,10 +87,11 @@ public class ExpoPushSender implements PushSender {
     static final String SUDDEN_DROP_CATEGORY_ID = "OK_MAIS_TEMPO";
 
     /**
-     * Categorias do Client (push-categorias-do-client, DEC-43; o Client registrou em 7b5276bf): "Ver minha
-     * vez" leva a fila, "Ver atendimento" leva ao atendimento. Os outros tipos seguem a regra geral (CIENCIA
-     * ou, nos de decisao, nenhuma). O CUT_REQUESTED vai ao Partner com ACEITAR_RECUSAR (push-com-acoes). O
-     * ATTENDANCE_FINISHED leva o botao "Avaliar" (categoria-avaliar, notificacao-avaliar do Client).
+     * Botao so onde a notificacao pede resposta (DEC-320 a 322, categoria-no-push). Os que so abriam uma tela
+     * ("Ver minha vez", "Ver atendimento", "Avaliar") sairam: caem na regra geral (CIENCIA), que o Client apagou
+     * (o toque no corpo faz o mesmo) e o Partner mantem com o OK. Vinculo, encaixe e politica de precos ficam na
+     * CIENCIA, sem botao de aceite (DEC-322). Vaga aberta: "Quero" (VAGA, Client). Lembrete da agenda: "Liberar"
+     * (LIBERAR_AGENDA, Partner). O CUT_REQUESTED vai ao Partner com ACEITAR_RECUSAR (push-com-acoes).
      */
     static final Map<String, String> CATEGORY_BY_TYPE = Map.ofEntries(
             Map.entry("CLOSING_PROMPT", CLOSING_CATEGORY_ID),
@@ -98,13 +99,8 @@ public class ExpoPushSender implements PushSender {
             Map.entry("OWNERSHIP_TRANSFER_REQUESTED", CUT_REQUEST_CATEGORY_ID),
             Map.entry("SWAP_REQUESTED", SWAP_CATEGORY_ID),
             Map.entry("EARLIER_TURN_OFFERED", EARLIER_TURN_CATEGORY_ID),
-            Map.entry("QUEUE_NEXT_IN_LINE", "VER_FILA"),
-            Map.entry("ATTENDANCE_PROMOTED", "VER_FILA"),
-            Map.entry("ATTENDANCE_CANCELLED", "VER_ATENDIMENTO"),
-            Map.entry("CUT_ACCEPTED", "VER_ATENDIMENTO"),
-            Map.entry("CUT_REFUSED", "VER_ATENDIMENTO"),
-            Map.entry("CUT_EXPIRED", "VER_ATENDIMENTO"),
-            Map.entry("ATTENDANCE_FINISHED", "AVALIAR"),
+            Map.entry("VACANCY_OPEN", "VAGA"),
+            Map.entry("AGENDA_RELEASE_PROMPT", "LIBERAR_AGENDA"),
             Map.entry("PAYMENT_PENDING", "PAGAR"),
             Map.entry("PAYMENT_REFUSED", "PAGAR"),
             Map.entry("PAYMENT_CLAIMED", PAYMENT_CLAIM_CATEGORY_ID),
