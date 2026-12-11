@@ -1,0 +1,21 @@
+databaseChangeLog:
+  # agenda-pelo-profissional (DEC-299, 04/12): o profissional agenda cliente em data futura. So acrescenta:
+  # booked_by_professional marca o horario garantido (bloqueia o mesmo horario no app do cliente) e
+  # guest_phone guarda o telefone opcional de quem nao tem app.
+  - changeSet:
+      id: 088-attendance-booked-by-professional
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists: {tableName: attendance, columnName: booked_by_professional}
+      changes:
+        - addColumn:
+            tableName: attendance
+            columns:
+              - column:
+                  name: booked_by_professional
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints: {nullable: false}
+              - column: {name: guest_phone, type: VARCHAR(20)}
