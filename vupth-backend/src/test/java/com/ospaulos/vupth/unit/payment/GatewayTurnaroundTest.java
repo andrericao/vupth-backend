@@ -105,23 +105,54 @@ class GatewayTurnaroundTest {
     }
 
     @Test
-    @DisplayName("o portao do CPF: exige so quando a virada valeu; com CPF passa; sem CPF 422 ACCOUNT_INCOMPLETE")
+    @DisplayName("o portao do CPF (DEC-327): exige so depois do prazo da pessoa (leitura + 7 dias); com CPF passa; sem CPF 422")
     void cpfGate() {
         UserRepository users = mock(UserRepository.class);
         UUID withCpf = UUID.randomUUID();
-        UUID without = UUID.randomUUID();
+        UUID fresh = UUID.randomUUID();
+        UUID late = UUID.randomUUID();
+        UUID unread = UUID.randomUUID();
         BaseUser a = new BaseUser();
+        a.setId(withCpf);
         a.setCpf("52998224725");
-        BaseUser b = new BaseUser();
+        BaseUser f = new BaseUser();
+        f.setId(fresh);
+        BaseUser l = new BaseUser();
+        l.setId(late);
+        BaseUser u = new BaseUser();
+        u.setId(unread);
         when(users.findById(withCpf)).thenReturn(Optional.of(a));
-        when(users.findById(without)).thenReturn(Optional.of(b));
+        when(users.findById(fresh)).thenReturn(Optional.of(f));
+        when(users.findById(late)).thenReturn(Optional.of(l));
+        when(users.findById(unread)).thenReturn(Optional.of(u));
+        com.ospaulos.vupth.domain.terms.service.TermsReadingService terms =
+                mock(com.ospaulos.vupth.domain.terms.service.TermsReadingService.class);
+        when(terms.readAtOfRequired(org.mockito.ArgumentMatchers.anyCollection())).thenAnswer(inv -> {
+            java.util.Map<UUID, OffsetDateTime> m = new java.util.HashMap<>();
+            for (Object id : (java.util.Collection<?>) inv.getArgument(0)) {
+                if (fresh.equals(id)) m.put(fresh, OffsetDateTime.now().minusDays(2));
+                if (late.equals(id)) m.put(late, OffsetDateTime.now().minusDays(9));
+                if (withCpf.equals(id)) m.put(withCpf, OffsetDateTime.now().minusDays(9));
+            }
+            return m;
+        });
+        var lock = new com.ospaulos.vupth.domain.payment.service.CpfLock(
+                gateway(REAL, true, OffsetDateTime.now().minusDays(30).toString()), users,
+                mock(com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository.class),
+                mock(com.ospaulos.vupth.domain.owner.repository.OwnerRepository.class), terms);
+        AccountCompleteGate gate = new AccountCompleteGate(lock, users);
 
-        AccountCompleteGate waiting = new AccountCompleteGate(gateway(REAL, true, OffsetDateTime.now().minusDays(2).toString()), users);
-        assertThatCode(() -> waiting.assertComplete(without)).as("dentro do prazo ainda abre").doesNotThrowAnyException();
+        assertThatCode(() -> gate.assertComplete(fresh)).as("leu ha 2 dias: dentro do prazo, abre").doesNotThrowAnyException();
+        assertThatCode(() -> gate.assertComplete(unread)).as("nao leu: sem prazo, sem trava").doesNotThrowAnyException();
+        assertThatCode(() -> gate.assertComplete(withCpf)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> gate.assertComplete(late)).isInstanceOf(AccountIncompleteException.class);
 
-        AccountCompleteGate live = new AccountCompleteGate(gateway(REAL, true, OffsetDateTime.now().minusDays(9).toString()), users);
-        assertThatCode(() -> live.assertComplete(withCpf)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> live.assertComplete(without)).isInstanceOf(AccountIncompleteException.class);
+        var off = new com.ospaulos.vupth.domain.payment.service.CpfLock(
+                gateway(REAL, false, OffsetDateTime.now().minusDays(30).toString()), users,
+                mock(com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository.class),
+                mock(com.ospaulos.vupth.domain.owner.repository.OwnerRepository.class), terms);
+        assertThatCode(() -> new AccountCompleteGate(off, users).assertComplete(late))
+                .as("Asaas desligado: ninguem trava").doesNotThrowAnyException();
     }
 
     @Test
