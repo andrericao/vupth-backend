@@ -173,6 +173,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/establishment/mine").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional/me/reports").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/professional/me/reports/queue").hasRole("PROFESSIONAL") // DEC-310
                         .requestMatchers("/professional/me/fee-notice/**").hasRole("PROFESSIONAL") // chave-profissional-paga-taxa
                         .requestMatchers(HttpMethod.GET, "/professional/me").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/establishment/*/affiliations").hasRole("OWNER")
@@ -227,6 +228,7 @@ public class SecurityConfig {
                         // pagamento-pix (10/10): a parte certa (cliente, profissional ou dono) e checada no PaymentService
                         .requestMatchers(HttpMethod.GET, "/attendances/*/payment").authenticated()
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/claim").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/payment/not-received-contest").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/confirm").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers(HttpMethod.GET, "/clients/me/pending-payments").hasRole("CLIENT")
                         .requestMatchers("/clients/me/penalties/**").hasRole("CLIENT")
