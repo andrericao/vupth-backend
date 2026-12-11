@@ -1,0 +1,26 @@
+databaseChangeLog:
+  # aceite-dos-termos-da-virada (DEC-323, 11/12): quem leu qual versao dos termos e quando. Uma linha por usuario e versao;
+  # vale para o dono que nao atende (por isso nao e o professional_price_ack, que e por profissional). So acrescenta. A conta
+  # excluida e anonimizada (a linha fica); o CASCADE so serve a limpeza dos testes e das lojas de teste.
+  - changeSet:
+      id: 091-user-terms-reading
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: user_terms_reading
+      changes:
+        - createTable:
+            tableName: user_terms_reading
+            columns:
+              - column: {name: user_id, type: UUID, constraints: {primaryKey: true, primaryKeyName: pk_user_terms_reading, nullable: false}}
+              - column: {name: version, type: VARCHAR(32), constraints: {primaryKey: true, primaryKeyName: pk_user_terms_reading, nullable: false}}
+              - column: {name: read_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+        - addForeignKeyConstraint:
+            baseTableName: user_terms_reading
+            baseColumnNames: user_id
+            constraintName: fk_user_terms_reading_base_user
+            referencedTableName: base_user
+            referencedColumnNames: id
+            onDelete: CASCADE
