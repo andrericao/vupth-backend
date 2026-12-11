@@ -226,6 +226,7 @@ public class SecurityConfig {
                         // pagamento-pix (10/10): a parte certa (cliente, profissional ou dono) e checada no PaymentService
                         .requestMatchers(HttpMethod.GET, "/attendances/*/payment").authenticated()
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/claim").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/payment/not-received-contest").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/confirm").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers(HttpMethod.GET, "/clients/me/pending-payments").hasRole("CLIENT")
                         .requestMatchers("/clients/me/penalties/**").hasRole("CLIENT")
