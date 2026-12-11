@@ -30,6 +30,7 @@ public class RegisterUseCase {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailAvailabilitySpecification emailAvailabilitySpecification;
+    private final com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 
     public UserRegisterResponse executeRegister(UserRegisterRequest request){
 
@@ -48,6 +49,8 @@ public class RegisterUseCase {
         user.addClientProfile();
 
         var userSaved = userRepository.save(user);
+        // DEC-324: quem se cadastra aceita os termos ali; nasce com a versao atual lida
+        termsReading.markReadOnSignup(userSaved.getId());
 
         log.info("EXECUTE REGISTER USECASE USER - ROLES " + userSaved.getRoles());
 
