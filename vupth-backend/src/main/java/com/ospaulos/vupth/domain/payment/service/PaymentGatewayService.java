@@ -154,7 +154,10 @@ public class PaymentGatewayService {
                 || amount == null || amount.compareTo(MIN_CHARGE) < 0) {
             return;
         }
-        if (!properties.sandbox()) {
+        // BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro
+        String clientCpf = attendance.getClient().getBaseUser() == null ? null : attendance.getClient().getBaseUser().getCpf();
+        boolean realWithCpf = properties.realTest() && clientCpf != null && !clientCpf.isBlank();
+        if (!properties.sandbox() && !realWithCpf) {
             // o real precisa do CPF do cliente, que o app ainda nao guarda: segue o fluxo de sempre ate o Andre decidir (Solicitadas)
             log.info("[Gateway] modo real sem CPF do cliente — fica o fluxo de sempre (attendance={})", attendance.getId());
             return;
@@ -162,7 +165,8 @@ public class PaymentGatewayService {
         try {
             // o cliente do Asaas e a pessoa logada: o e-mail e o nome do cadastro, sem pedir nada (o Asaas exige o e-mail do titular do cartao)
             AsaasClient.Customer customer = client.ensureCustomer(new AsaasClient.Party(
-                    "vupth-user-" + attendance.getClient().getId(), displayName(attendance), attendance.getClient().getEmail()), null);
+                    "vupth-user-" + attendance.getClient().getId(), displayName(attendance), attendance.getClient().getEmail()),
+                    properties.sandbox() ? null : clientCpf.replaceAll("\\D", ""));
             List<AsaasClient.Split> splits = splitsFor(attendance, amount);
             AsaasClient.Charge charge = client.createCharge(customer.id(), amount, "PIX", attendance.getId().toString(),
                     "VUPTH - atendimento", splits);
