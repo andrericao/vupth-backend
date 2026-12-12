@@ -338,9 +338,18 @@ class SwapOfferInQueueIntegrationTest {
         Q c = enqueue(); // idx 2
         Mockito.clearInvocations(pushPublisher);
 
-        createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+        String offerId = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
 
         assertThat(pushedTypesFor(UUID.fromString(a.clientId()))).as("A (frente) avisado").contains("SWAP_OFFER_CREATED");
+        // DEC-321 (BAK-17): o push leva o offerId, para o "Trocar" da notificacao aceitar dali
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> data = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(pushPublisher, Mockito.atLeastOnce()).notifyUser(
+                Mockito.eq(UUID.fromString(a.clientId())), Mockito.anyString(), Mockito.anyString(), data.capture());
+        assertThat(data.getAllValues()).anySatisfy(m -> {
+            assertThat(m.get("type")).isEqualTo("SWAP_OFFER_CREATED");
+            assertThat(m.get("offerId")).isEqualTo(offerId);
+        });
         assertNoPush(c.clientId());
         assertNoPush(b.clientId());
     }

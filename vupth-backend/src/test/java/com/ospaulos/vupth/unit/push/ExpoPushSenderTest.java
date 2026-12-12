@@ -140,13 +140,19 @@ class ExpoPushSenderTest {
 
     @org.junit.jupiter.params.ParameterizedTest(name = "{0} -> {1}")
     @org.junit.jupiter.params.provider.CsvSource({
-            "QUEUE_NEXT_IN_LINE, VER_FILA",
-            "ATTENDANCE_PROMOTED, VER_FILA",
-            "ATTENDANCE_CANCELLED, VER_ATENDIMENTO",
-            "CUT_ACCEPTED, VER_ATENDIMENTO",
-            "CUT_REFUSED, VER_ATENDIMENTO",
-            "CUT_EXPIRED, VER_ATENDIMENTO",
-            "ATTENDANCE_FINISHED, AVALIAR",
+            "QUEUE_NEXT_IN_LINE, CIENCIA",
+            "ATTENDANCE_PROMOTED, CIENCIA",
+            "ATTENDANCE_CANCELLED, CIENCIA",
+            "CUT_ACCEPTED, CIENCIA",
+            "CUT_REFUSED, CIENCIA",
+            "CUT_EXPIRED, CIENCIA",
+            "ATTENDANCE_FINISHED, CIENCIA",
+            "SWAP_OFFER_CREATED, TROCA",
+            "VACANCY_OPEN, VAGA",
+            "AGENDA_RELEASE_PROMPT, LIBERAR_AGENDA",
+            "PRICE_POLICY, CIENCIA",
+            "AFFILIATION_REQUESTED, CIENCIA",
+            "FIT_IN_REQUESTED, CIENCIA",
             "PAYMENT_PENDING, PAGAR",
             "OWNERSHIP_TRANSFER_REQUESTED, ACEITAR_RECUSAR",
             "PAYMENT_CLAIMED, CONFIRMAR_RECUSAR",
@@ -155,7 +161,7 @@ class ExpoPushSenderTest {
             "NO_SHOW_REMOVED, CIENCIA",
             "ATTENDANCE_STARTED, CIENCIA"
     })
-    @DisplayName("Push do Client sai com a categoria do tipo (push-categorias-do-client, DEC-43)")
+    @DisplayName("Push sai com a categoria do tipo; botao so onde pede resposta (DEC-43, DEC-320 a 322)")
     void clientCategories(String type, String category) throws IOException {
         AtomicReference<String> body = new AtomicReference<>();
         var sender = senderReplying(200, """
