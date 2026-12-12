@@ -7886,7 +7886,8 @@
          "pm.test(\"Status 409 - nao fecha com fila ativa\", () => pm.response.to.have.status(409));",
          "pm.test(\"code ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES\", () => {",
          "  pm.expect(pm.response.json().code).to.equal(\"ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES\");",
-         "});"
+         "});",
+         "pm.test(\"mensagem para o dono\", () => pm.expect(pm.response.json().message).to.equal(\"Não é possível fechar o estabelecimento com clientes na fila.\"));"
         ],
         "type": "text/javascript"
        }
