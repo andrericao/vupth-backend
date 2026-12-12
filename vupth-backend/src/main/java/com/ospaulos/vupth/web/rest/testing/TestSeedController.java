@@ -45,6 +45,8 @@ public class TestSeedController {
     private final com.ospaulos.vupth.domain.serviceItem.repository.ServiceItemRepository serviceItems;
     private final com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository attendances;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.ospaulos.vupth.domain.user.repository.UserRepository users;
+    private final com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 
     /** Teto por chamada: volume para medir, sem derrubar o staging. */
     static final int MAX_SEED = 2000;
@@ -108,6 +110,34 @@ public class TestSeedController {
         attendances.saveAll(batch);
         log.info("[TestSeed] {} cortes finalizados de teste nos ultimos {} dias para o professional={}", n, span, pro.getId());
         return ResponseEntity.status(HttpStatus.CREATED).body(new SeededAttendances(n, span));
+    }
+
+    public record ClearedTermsReading(@JsonProperty("user_id") UUID userId,
+                                      @JsonProperty("removed") int removed,
+                                      @JsonProperty("required") boolean required) {}
+
+    /**
+     * rota-de-teste-dos-termos (DEC-350): apaga a leitura dos termos de uma conta, para o Maestro conferir a leitura obrigatoria. Sem
+     * {@code email}, a do proprio logado; com {@code email}, a dessa conta. 404 se o e-mail nao existir. A resposta diz se a conta
+     * agora precisa ler ({@code required}): com a versao exigida igual a de base, continua {@code false} e a tela nao abre.
+     */
+    @org.springframework.web.bind.annotation.DeleteMapping("/terms-reading")
+    public ResponseEntity<ClearedTermsReading> clearTermsReading(
+            @AuthenticationPrincipal UserDetailsImpl user,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String email) {
+        UUID target;
+        if (email == null || email.isBlank()) {
+            target = user.getUserId();
+        } else {
+            var found = users.findByEmail(email.trim()).orElse(null);
+            if (found == null) {
+                return ResponseEntity.notFound().build();
+            }
+            target = found.getId();
+        }
+        int removed = termsReading.clearReadings(target);
+        log.info("[TestSeed] leitura dos termos apagada ({} linhas) do user={}", removed, target);
+        return ResponseEntity.ok(new ClearedTermsReading(target, removed, termsReading.status(target).required()));
     }
 
     /**
