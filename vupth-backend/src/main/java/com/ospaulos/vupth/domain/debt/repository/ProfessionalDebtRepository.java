@@ -18,6 +18,20 @@ public interface ProfessionalDebtRepository extends JpaRepository<ProfessionalDe
             com.ospaulos.vupth.domain.debt.model.DebtOrigin origin, java.util.Collection<DebtStatus> statuses);
 
     /**
+     * historico-de-dividas (DEC-348): o que nasceu ou foi quitado no periodo, do profissional; sem o abatimento ainda nao pago
+     * (PENDING) nem o cancelado, que nao aconteceram.
+     */
+    @Query("""
+        SELECT d FROM ProfessionalDebt d
+        WHERE d.professionalId = :professionalId
+          AND d.status NOT IN (com.ospaulos.vupth.domain.debt.model.DebtStatus.PENDING, com.ospaulos.vupth.domain.debt.model.DebtStatus.CANCELED)
+          AND ((d.createdAt >= :from AND d.createdAt < :to) OR (d.settledAt >= :from AND d.settledAt < :to))
+        ORDER BY d.createdAt DESC
+        """)
+    List<ProfessionalDebt> history(@Param("professionalId") UUID professionalId, @Param("from") java.time.OffsetDateTime from,
+                                   @Param("to") java.time.OffsetDateTime to);
+
+    /**
      * abatimento-da-divida (DEC-343): o que ainda da para abater da divida real — a aberta menos o abatimento ja reservado em
      * cobrancas do Asaas que ainda nao foram pagas (PENDING, negativo).
      */

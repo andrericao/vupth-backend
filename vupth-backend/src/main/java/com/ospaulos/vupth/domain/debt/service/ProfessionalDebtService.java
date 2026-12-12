@@ -47,17 +47,47 @@ public class ProfessionalDebtService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.feature.AppFeatureService features;
 
+    /** detalhe-da-divida (DEC-347): os dados do atendimento de cada linha; opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository attendances;
+
     @Value("${vupth.debt.limit:25.00}")
     private BigDecimal limit = new BigDecimal("25.00");
 
+    /**
+     * Uma linha da divida em aberto, com o atendimento dela (detalhe-da-divida, DEC-347): servicos, cliente, data e hora, quanto e
+     * como foi pago, a parte do profissional e a taxa do app que foi para a divida; no abatimento, quando o pagamento foi confirmado.
+     */
     public record Item(
             @JsonProperty("attendance_id") UUID attendanceId,
             @JsonProperty("amount") BigDecimal amount,
             @JsonProperty("origin") DebtOrigin origin,
             @JsonProperty("status") DebtStatus status,
             @JsonProperty("simulated") boolean simulated,
-            @JsonProperty("created_at") OffsetDateTime createdAt) {
+            @JsonProperty("created_at") OffsetDateTime createdAt,
+            @JsonProperty("service_names") List<String> serviceNames,
+            @JsonProperty("client_name") String clientName,
+            @JsonProperty("attendance_at") OffsetDateTime attendanceAt,
+            @JsonProperty("paid_amount") BigDecimal paidAmount,
+            @JsonProperty("payment_method") PaymentMethod paymentMethod,
+            @JsonProperty("professional_share") BigDecimal professionalShare,
+            @JsonProperty("app_fee") BigDecimal appFee,
+            @JsonProperty("abated_at") OffsetDateTime abatedAt,
+            @JsonProperty("settled_at") OffsetDateTime settledAt) {
     }
+
+    /** historico-de-dividas (DEC-348): o periodo pedido, as linhas e o que nasceu, foi abatido e foi quitado nele. */
+    public record History(
+            @JsonProperty("date_from") java.time.LocalDate dateFrom,
+            @JsonProperty("date_to") java.time.LocalDate dateTo,
+            @JsonProperty("debt_amount") BigDecimal debtAmount,
+            @JsonProperty("abated_amount") BigDecimal abatedAmount,
+            @JsonProperty("settled_amount") BigDecimal settledAmount,
+            @JsonProperty("items") List<Item> items) {
+    }
+
+    /** O dia do historico e o de Brasilia, como o dos atendimentos. */
+    static final java.time.ZoneId ZONE = java.time.ZoneId.of("America/Sao_Paulo");
 
     /** O que o profissional ve: nada deve enquanto a divida nao for real; o simulado aparece a parte, como teste. */
     public record Debt(
@@ -139,12 +169,76 @@ public class ProfessionalDebtService {
         boolean over = open.compareTo(limit) >= 0 && open.signum() > 0;
         String pix = open.signum() > 0
                 ? appPix.copyPaste(open, "VUPTHDIVIDA" + professionalId.toString().replace("-", "")) : null;
-        List<Item> items = repository.findByProfessionalIdOrderByCreatedAtDesc(professionalId).stream()
-                .map(d -> new Item(d.getAttendanceId(), d.getAmount(), d.getOrigin(), d.getStatus(), d.isSimulated(),
-                        d.getCreatedAt()))
+        // DEC-347: so o que esta em aberto; quitada some, e saldo zerado (o abatimento pagou tudo) = lista vazia
+        List<ProfessionalDebt> rows = repository.findByProfessionalIdOrderByCreatedAtDesc(professionalId).stream()
+                .filter(d -> d.getStatus() == DebtStatus.OPEN)
+                .filter(d -> (d.isSimulated() ? simulated : open).signum() > 0)
                 .toList();
+        List<Item> items = withAttendances(rows);
         return new Debt(isReal(), open, simulated, limit, over, pix, pix != null && appPix.configured() ? appPix.holderName() : null,
                 items);
+    }
+
+    private static Item item(ProfessionalDebt d, Attendance a) {
+        boolean abatement = d.getOrigin() == DebtOrigin.ABATEMENT;
+        if (a == null) {
+            return new Item(d.getAttendanceId(), d.getAmount(), d.getOrigin(), d.getStatus(), d.isSimulated(), d.getCreatedAt(),
+                    List.of(), null, null, null, null, null, abatement ? null : d.getAmount(), null, d.getSettledAt());
+        }
+        List<String> services = a.getServiceItems() == null ? List.of() : a.getServiceItems().stream()
+                .map(s -> s.getCustomName() != null && !s.getCustomName().isBlank() ? s.getCustomName()
+                        : s.getServiceItemType() != null ? s.getServiceItemType().getDisplayName() : null)
+                .filter(java.util.Objects::nonNull).toList();
+        String client = a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName();
+        OffsetDateTime at = a.getStartTime() != null ? a.getStartTime() : a.getScheduledTime();
+        BigDecimal paid = a.getReceivedAmount() != null ? a.getReceivedAmount() : a.getAmountDue();
+        BigDecimal share = a.getProReceives() == null ? null : a.getProReceives().add(a.getFitInProfessionalShare());
+        return new Item(d.getAttendanceId(), d.getAmount(), d.getOrigin(), d.getStatus(), d.isSimulated(), d.getCreatedAt(),
+                services, client, at, paid, a.getPaymentMethod(), share, abatement ? null : d.getAmount(),
+                abatement ? a.getPaymentConfirmedAt() : null, d.getSettledAt());
+    }
+
+    private List<Item> withAttendances(List<ProfessionalDebt> rows) {
+        java.util.Map<UUID, Attendance> byId = new java.util.HashMap<>();
+        if (attendances != null && !rows.isEmpty()) {
+            attendances.findAllById(rows.stream().map(ProfessionalDebt::getAttendanceId).distinct().toList())
+                    .forEach(a -> byId.put(a.getId(), a));
+        }
+        return rows.stream().map(d -> item(d, byId.get(d.getAttendanceId()))).toList();
+    }
+
+    /**
+     * historico-de-dividas (DEC-348): nada se apaga. Dividas, abatimentos e quitacoes do periodo (dia, semana ou mes: o app manda
+     * as datas), os dias inclusos, no fuso de Brasilia. Sem datas, os ultimos 30 dias.
+     */
+    @Transactional(readOnly = true)
+    public History history(UUID professionalId, java.time.LocalDate from, java.time.LocalDate to) {
+        java.time.LocalDate end = to != null ? to : java.time.LocalDate.now(ZONE);
+        java.time.LocalDate start = from != null ? from : end.minusDays(29);
+        if (start.isAfter(end)) {
+            java.time.LocalDate t = start;
+            start = end;
+            end = t;
+        }
+        OffsetDateTime fromAt = start.atStartOfDay(ZONE).toOffsetDateTime();
+        OffsetDateTime toAt = end.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime();
+        List<ProfessionalDebt> rows = repository.history(professionalId, fromAt, toAt);
+        BigDecimal debt = BigDecimal.ZERO;
+        BigDecimal abated = BigDecimal.ZERO;
+        BigDecimal settled = BigDecimal.ZERO;
+        for (ProfessionalDebt d : rows) {
+            boolean bornHere = !d.getCreatedAt().isBefore(fromAt) && d.getCreatedAt().isBefore(toAt);
+            if (bornHere && d.getOrigin() == DebtOrigin.ABATEMENT) {
+                abated = abated.add(d.getAmount().negate());
+            } else if (bornHere) {
+                debt = debt.add(d.getAmount());
+            }
+            if (d.getStatus() == DebtStatus.SETTLED && d.getSettledAt() != null && !d.getSettledAt().isBefore(fromAt)
+                    && d.getSettledAt().isBefore(toAt)) {
+                settled = settled.add(d.getAmount());
+            }
+        }
+        return new History(start, end, debt, abated, settled, withAttendances(rows));
     }
 
     /** O Painel (ou o ADMIN, depois do Pix ao app): quita a divida real em aberto do profissional. Devolve quanto quitou. */
@@ -218,6 +312,12 @@ public class ProfessionalDebtService {
             repository.saveAll(pending);
             log.info("[Debt] abatimento {} — attendance={}", viaAsaas ? "aplicado" : "cancelado (quitado fora do Asaas)",
                     attendance.getId());
+            // DEC-347: o abatimento pagou tudo — a divida zerada vira quitada (some da lista do profissional e do Painel)
+            UUID pro = pending.get(0).getProfessionalId();
+            BigDecimal net = viaAsaas ? repository.sumOpen(pro, false) : null;
+            if (net != null && net.signum() == 0) {
+                settle(pro);
+            }
         }
     }
 
