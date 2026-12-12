@@ -187,6 +187,19 @@ class DebtIntegrationTest {
                 .andExpect(jsonPath("$.open_amount").value(0.80))
                 .andExpect(jsonPath("$.items[?(@.origin=='ABATEMENT' && @.amount==-5.0 && @.status=='OPEN')]").isNotEmpty());
 
+        // DEC-347/348: a aba traz so o pendente, com o atendimento; o historico do dia traz tudo, com os totais
+        mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
+                .andExpect(jsonPath("$.items[?(@.origin=='ABATEMENT')].abated_at").isNotEmpty())
+                .andExpect(jsonPath("$.items[?(@.origin=='ABATEMENT')].professional_share").value(30.0));
+        String today = java.time.LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo")).toString();
+        mvc.perform(get("/professional/me/debt/history").param("dateFrom", today).param("dateTo", today)
+                        .header("Authorization", ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.date_from").value(today))
+                .andExpect(jsonPath("$.debt_amount").value(5.80))
+                .andExpect(jsonPath("$.abated_amount").value(5.0))
+                .andExpect(jsonPath("$.items.length()").value(3));
+
         debtService.cancelAbatement(base);
         assertThat(debtRepository.sumOpen(pro, false)).as("estornado, a divida volta").isEqualByComparingTo("5.80");
         assertThat(debtRepository.existsByAttendanceIdAndOrigin(base.getId(),

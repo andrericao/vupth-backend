@@ -277,4 +277,132 @@ class ProfessionalDebtServiceTest {
         when(settings.flag(AppSettingService.DEBT_REAL, false)).thenReturn(true);
         assertThat(service.isReal()).isTrue();
     }
+
+    private ProfessionalDebt row(UUID attendanceId, String amount, com.ospaulos.vupth.domain.debt.model.DebtOrigin origin,
+                                 DebtStatus status, boolean simulated) {
+        ProfessionalDebt d = new ProfessionalDebt(professionalId, attendanceId, new BigDecimal(amount), origin, simulated,
+                java.time.OffsetDateTime.now());
+        d.setStatus(status);
+        return d;
+    }
+
+    @Test
+    @DisplayName("detalhe-da-divida (DEC-347): so as abertas, com servico, cliente, data, pago e forma, parte e taxa; abatimento com a data")
+    void detailedOpenItems() {
+        var outside = com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE;
+        var abat = com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT;
+        Attendance cut = attendance("32.90", "30.00", false);
+        cut.setGuestName("Joao");
+        cut.setPaymentMethod(PaymentMethod.DINHEIRO);
+        cut.setReceivedAmount(new BigDecimal("32.90"));
+        java.time.OffsetDateTime start = java.time.OffsetDateTime.parse("2026-12-10T14:30:00-03:00");
+        cut.setStartTime(start);
+        var item = mock(com.ospaulos.vupth.domain.serviceItem.model.ServiceItem.class);
+        when(item.getCustomName()).thenReturn(null);
+        when(item.getServiceItemType()).thenReturn(com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType.CORTE_MAQUINA);
+        cut.setServiceItems(new java.util.ArrayList<>(List.of(item)));
+        Attendance viaAsaas = attendance("32.90", "30.00", false);
+        java.time.OffsetDateTime confirmed = java.time.OffsetDateTime.parse("2026-12-11T10:00:00-03:00");
+        viaAsaas.setPaymentConfirmedAt(confirmed);
+
+        var attendances = mock(com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository.class);
+        ReflectionTestUtils.setField(service, "attendances", attendances);
+        when(attendances.findAllById(any())).thenReturn(List.of(cut, viaAsaas));
+        when(repository.sumOpen(professionalId, false)).thenReturn(new BigDecimal("2.90"));
+        when(repository.sumOpen(professionalId, true)).thenReturn(BigDecimal.ZERO);
+        when(repository.findByProfessionalIdOrderByCreatedAtDesc(professionalId)).thenReturn(List.of(
+                row(cut.getId(), "7.90", outside, DebtStatus.OPEN, false),
+                row(viaAsaas.getId(), "-5.00", abat, DebtStatus.OPEN, false),
+                row(UUID.randomUUID(), "2.90", outside, DebtStatus.SETTLED, false),
+                row(UUID.randomUUID(), "-5.00", abat, DebtStatus.PENDING, false),
+                row(UUID.randomUUID(), "2.90", outside, DebtStatus.OPEN, true)));
+
+        var items = service.debtOf(professionalId).items();
+        assertThat(items).hasSize(2);
+        var first = items.get(0);
+        assertThat(first.serviceNames()).containsExactly(
+                com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType.CORTE_MAQUINA.getDisplayName());
+        assertThat(first.clientName()).isEqualTo("Joao");
+        assertThat(first.attendanceAt()).isEqualTo(start);
+        assertThat(first.paidAmount()).isEqualByComparingTo("32.90");
+        assertThat(first.paymentMethod()).isEqualTo(PaymentMethod.DINHEIRO);
+        assertThat(first.professionalShare()).isEqualByComparingTo("30.00");
+        assertThat(first.appFee()).isEqualByComparingTo("7.90");
+        assertThat(first.abatedAt()).isNull();
+        var second = items.get(1);
+        assertThat(second.origin()).isEqualTo(abat);
+        assertThat(second.abatedAt()).isEqualTo(confirmed);
+        assertThat(second.appFee()).isNull();
+
+        // saldo zerado: lista vazia (abatimentos antigos tambem saem)
+        when(repository.sumOpen(professionalId, false)).thenReturn(BigDecimal.ZERO);
+        assertThat(service.debtOf(professionalId).items()).isEmpty();
+
+        // sem o atendimento carregado, a linha sai so com o que a divida sabe
+        ReflectionTestUtils.setField(service, "attendances", null);
+        when(repository.sumOpen(professionalId, false)).thenReturn(new BigDecimal("2.90"));
+        var bare = service.debtOf(professionalId).items().get(0);
+        assertThat(bare.serviceNames()).isEmpty();
+        assertThat(bare.appFee()).isEqualByComparingTo("7.90");
+    }
+
+    @Test
+    @DisplayName("o abatimento que zera a divida a quita (some da lista); o que nao zera, nao")
+    void abatementThatZeroesSettles() {
+        var abat = com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT;
+        Attendance a = attendance("32.90", "30.00", false);
+        a.setAsaasPaymentId("pay_z");
+        a.setAsaasStatus("CONFIRMED");
+        when(repository.findByAttendanceIdAndOriginAndStatusIn(a.getId(), abat, List.of(DebtStatus.PENDING)))
+                .thenReturn(List.of(pendingAbatement(a)));
+        when(repository.sumOpen(professionalId, false)).thenReturn(BigDecimal.ZERO);
+        when(repository.findByProfessionalIdAndStatusAndSimulated(professionalId, DebtStatus.OPEN, false)).thenReturn(List.of());
+        service.recordOnReceived(a, PaymentMethod.PIX);
+        verify(repository).findByProfessionalIdAndStatusAndSimulated(professionalId, DebtStatus.OPEN, false);
+
+        Attendance b = attendance("32.90", "30.00", false);
+        b.setAsaasPaymentId("pay_y");
+        b.setAsaasStatus("RECEIVED");
+        when(repository.findByAttendanceIdAndOriginAndStatusIn(b.getId(), abat, List.of(DebtStatus.PENDING)))
+                .thenReturn(List.of(pendingAbatement(b)));
+        when(repository.sumOpen(professionalId, false)).thenReturn(new BigDecimal("1.00"));
+        service.recordOnReceived(b, PaymentMethod.PIX);
+        verify(repository, org.mockito.Mockito.times(1)).findByProfessionalIdAndStatusAndSimulated(professionalId, DebtStatus.OPEN, false);
+    }
+
+    @Test
+    @DisplayName("historico-de-dividas (DEC-348): o periodo no fuso de Brasilia, dias inclusos; soma o que nasceu, foi abatido e quitado")
+    void history() {
+        var outside = com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE;
+        var abat = com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT;
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 10);
+        java.time.OffsetDateTime from = java.time.OffsetDateTime.parse("2026-12-10T00:00:00-03:00");
+        java.time.OffsetDateTime to = java.time.OffsetDateTime.parse("2026-12-11T00:00:00-03:00");
+        ProfessionalDebt born = new ProfessionalDebt(professionalId, UUID.randomUUID(), new BigDecimal("2.90"), outside, false,
+                from.plusHours(9));
+        ProfessionalDebt old = new ProfessionalDebt(professionalId, UUID.randomUUID(), new BigDecimal("7.90"), outside, false,
+                from.minusDays(3));
+        old.setStatus(DebtStatus.SETTLED);
+        old.setSettledAt(from.plusHours(20));
+        ProfessionalDebt abated = new ProfessionalDebt(professionalId, UUID.randomUUID(), new BigDecimal("-5.00"), abat, false,
+                from.plusHours(15));
+        when(repository.history(org.mockito.ArgumentMatchers.eq(professionalId), eqInstant(from), eqInstant(to))).thenReturn(List.of(abated, born, old));
+
+        var h = service.history(professionalId, day, day);
+        assertThat(h.dateFrom()).isEqualTo(day);
+        assertThat(h.debtAmount()).isEqualByComparingTo("2.90");
+        assertThat(h.abatedAmount()).isEqualByComparingTo("5.00");
+        assertThat(h.settledAmount()).isEqualByComparingTo("7.90");
+        assertThat(h.items()).hasSize(3);
+        assertThat(h.items().get(2).settledAt()).isEqualTo(old.getSettledAt());
+
+        // datas trocadas viram o periodo certo; sem datas, os ultimos 30 dias
+        assertThat(service.history(professionalId, day, day.minusDays(6)).dateFrom()).isEqualTo(day.minusDays(6));
+        var last30 = service.history(professionalId, null, null);
+        assertThat(last30.dateFrom()).isEqualTo(last30.dateTo().minusDays(29));
+    }
+
+    private java.time.OffsetDateTime eqInstant(java.time.OffsetDateTime t) {
+        return org.mockito.ArgumentMatchers.argThat(x -> x != null && x.toInstant().equals(t.toInstant()));
+    }
 }

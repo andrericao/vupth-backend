@@ -30137,6 +30137,67 @@
      "response": []
     },
     {
+     "name": "GET /professional/me/debt/history (profissional) → 200 periodo, totais e itens (historico-de-dividas, DEC-348)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"periodo pedido\", () => { pm.expect(b.date_from).to.eql(\"2026-12-01\"); pm.expect(b.date_to).to.eql(\"2026-12-07\"); });",
+         "pm.test(\"totais e itens\", () => { pm.expect(b).to.have.property(\"debt_amount\"); pm.expect(b).to.have.property(\"abated_amount\"); pm.expect(b).to.have.property(\"settled_amount\"); pm.expect(b.items).to.be.an(\"array\"); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/debt/history?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /professional/me/debt/history como cliente → 403 (historico-de-dividas)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/debt/history?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] POST /webhooks/asaas sem o token do Asaas nunca grava: 404 (desligado) ou 403 (testes-asaas-sandbox)",
      "event": [
       {
