@@ -1,6 +1,7 @@
 package com.ospaulos.vupth.api.attendance.dto.response;
 
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
+import com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.api.attendance.dto.response.AttendanceInQueueResponse.ServiceItemSummary;
 
@@ -40,9 +41,19 @@ public record IntentionResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("booked_by_professional") boolean bookedByProfessional,
         @com.fasterxml.jackson.annotation.JsonProperty("client_phone") String clientPhone,
         // DEC-313: a tolerancia do agendado (a escolhida ou o padrao de 30 min)
-        @com.fasterxml.jackson.annotation.JsonProperty("tolerance_minutes") int toleranceMinutes
+        @com.fasterxml.jackson.annotation.JsonProperty("tolerance_minutes") int toleranceMinutes,
+        // DEC-314: cancelar e de graca ate toleranceUntil; exitPenaltyValue e quanto custa cancelar agora
+        // (0.00 sem multa), as mesmas regras e nomes da saida da fila
+        OffsetDateTime toleranceUntil,
+        BigDecimal exitPenaltyValue
 ) {
     public static IntentionResponse fromEntity(Attendance attendance, OffsetDateTime estimatedStartTime) {
+        return fromEntity(attendance, estimatedStartTime, false);
+    }
+
+    /** {@code penaltyExempt}: o cliente sem atendimento finalizado (DEC-104) cancela de graca. */
+    public static IntentionResponse fromEntity(Attendance attendance, OffsetDateTime estimatedStartTime,
+                                               boolean penaltyExempt) {
         UUID clientId = attendance.getClient() != null ? attendance.getClient().getId() : null;
         String clientName = attendance.getClient() != null
                 ? attendance.getClient().getFirstName()
@@ -68,7 +79,10 @@ public record IntentionResponse(
                 attendance.isPrepayRequired(),
                 attendance.isBookedByProfessional(),
                 attendance.getGuestPhone(),
-                attendance.effectiveWaitToleranceMinutes()
+                attendance.effectiveWaitToleranceMinutes(),
+                IntentionCancelPenalty.toleranceUntil(attendance),
+                penaltyExempt ? new BigDecimal("0.00")
+                        : IntentionCancelPenalty.amount(attendance, OffsetDateTime.now())
         );
     }
 }

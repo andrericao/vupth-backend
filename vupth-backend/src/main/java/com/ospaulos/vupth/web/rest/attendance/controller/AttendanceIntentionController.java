@@ -161,16 +161,19 @@ public class AttendanceIntentionController {
     /**
      * DELETE /attendances/intentions/{id} — o cliente dono (JWT) cancela a intencao (INTENTION ->
      * CANCELLED). 204 sem corpo. Erros: 400 status invalido (ja promovido/cancelado), 403 nao-dono,
-     * 404 inexistente. Requer ROLE_CLIENT.
+     * 404 inexistente, 409 {@code EXIT_PENALTY_NOT_ACKNOWLEDGED} (DEC-211: com menos de 1h do horario o
+     * cancelamento tem multa; o corpo traz {@code exitPenaltyValue} e o app repete com
+     * {@code ?acknowledgedPenalty=<valor>}). Requer ROLE_CLIENT.
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> cancelIntention(
             @PathVariable("id") UUID id,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) java.math.BigDecimal acknowledgedPenalty,
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
-        log.info("INTENTION CONTROLLER CANCEL — client={} intention={}", principal.getUserId(), id);
+        log.info("INTENTION CONTROLLER CANCEL — client={} intention={} ack={}", principal.getUserId(), id, acknowledgedPenalty);
 
-        attendanceService.cancelIntention(id, principal.getUserId());
+        attendanceService.cancelIntention(id, principal.getUserId(), acknowledgedPenalty);
 
         // Pos-commit: se a cabeca era esta, o timer avanca pra proxima (ou fica ocioso).
         promotionScheduler.reschedule();

@@ -23724,13 +23724,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] aceitar oferta ja consumida -> 422",
+     "name": "[ERRO] aceitar oferta ja consumida -> 409 SWAP_UNAVAILABLE",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code SWAP_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"SWAP_UNAVAILABLE\"));"
         ],
         "type": "text/javascript"
        }
@@ -24416,13 +24417,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] aceitar a oferta de fora ja consumida -> 422",
+     "name": "[ERRO] aceitar a oferta de fora ja consumida -> 409 SWAP_UNAVAILABLE",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code SWAP_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"SWAP_UNAVAILABLE\"));"
         ],
         "type": "text/javascript"
        }

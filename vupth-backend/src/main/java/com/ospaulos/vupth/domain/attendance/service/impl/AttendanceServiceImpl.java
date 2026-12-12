@@ -430,8 +430,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
-    public void cancelIntention(UUID attendanceId, UUID clientId) {
-        log.info("[Intention] cancelIntention — attendanceId={} clientId={}", attendanceId, clientId);
+    public void cancelIntention(UUID attendanceId, UUID clientId, java.math.BigDecimal acknowledgedPenalty) {
+        log.info("[Intention] cancelIntention — attendanceId={} clientId={} ack={}", attendanceId, clientId, acknowledgedPenalty);
 
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
                 .orElseThrow(() -> new AttendanceNotFoundException(attendanceId));
@@ -443,12 +443,47 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.INTENTION);
         }
 
+        // DEC-211: perto do horario, cancelar cobra como sair da fila (antes de mudar o status: sem o
+        // "Sim" a excecao desfaz tudo).
+        registerIntentionCancelPenaltyIfApplicable(attendance, acknowledgedPenalty);
+
         // INTENTION vive fora da fila viva — cancelar nao mexe em fila/broadcast (auto-limpante: a
         // futura re-busca da promocao simplesmente nao encontra mais este id).
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         attendanceRepository.save(attendance);
         log.info("[Intention] cancelIntention — cancelled id={}", attendanceId);
+    }
+
+    /**
+     * Multa ao cancelar o agendamento (DEC-211 e DEC-314, CLI-30): as regras da saida da fila, com a regua
+     * no horario do agendamento ({@link com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty}).
+     * Isento o primeiro atendimento (DEC-104). Registrada como {@code LATE_CANCEL}, cobrada no proximo
+     * atendimento.
+     */
+    private void registerIntentionCancelPenaltyIfApplicable(Attendance attendance,
+                                                            java.math.BigDecimal acknowledgedPenalty) {
+        Client client = attendance.getClient();
+        if (client == null || firstAttendanceExemption.applies(client.getId())) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        java.math.BigDecimal amount = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.amount(attendance, now);
+        if (amount.signum() == 0) {
+            return;
+        }
+        int remaining = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.remainingMinutes(attendance, now);
+        if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
+            throw new com.ospaulos.vupth.domain.attendance.exception.ExitPenaltyNotAcknowledgedException(
+                    amount, acknowledgedPenalty);
+        }
+        var event = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent(
+                client, com.ospaulos.vupth.domain.client.model.PenaltyType.LATE_CANCEL,
+                attendance.getId(), remaining, amount);
+        event.setAcknowledgedAt(now);
+        penaltyEventRepository.save(event);
+        log.info("[Intention] multa ao cancelar: client={} attendance={} faltavam={}min valor={}",
+                client.getId(), attendance.getId(), remaining, amount);
     }
 
     @Override
@@ -525,8 +560,10 @@ public class AttendanceServiceImpl implements AttendanceService {
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public IntentionAgendaResponse getClientAgenda(UUID clientId) {
         List<Attendance> intentions = attendanceRepository.findIntentionsByClient(clientId);
+        // DEC-314: o cliente sem atendimento finalizado cancela de graca (DEC-104) — o valor vem 0.00
+        boolean penaltyExempt = !intentions.isEmpty() && firstAttendanceExemption.applies(clientId);
         List<IntentionResponse> items = intentions.stream()
-                .map(a -> IntentionResponse.fromEntity(a, a.getScheduledTime()))
+                .map(a -> IntentionResponse.fromEntity(a, a.getScheduledTime(), penaltyExempt))
                 .collect(Collectors.toList());
 
         // Um frame por profissional distinto entre os agendamentos (o front casa por professionalId).
