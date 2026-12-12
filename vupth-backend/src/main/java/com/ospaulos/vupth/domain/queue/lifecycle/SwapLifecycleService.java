@@ -5,7 +5,6 @@ import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
 import com.ospaulos.vupth.domain.queue.offer.SwapOfferStatus;
-import com.ospaulos.vupth.domain.queue.service.ClientWaitCalculator;
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.domain.queue.offer.model.SwapOffer;
 import com.ospaulos.vupth.domain.queue.offer.repository.SwapOfferRepository;
@@ -23,7 +22,6 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
@@ -32,15 +30,16 @@ import java.util.UUID;
  * inicio previsto do servico de quem pediu, e some para todos quando morre.
  *
  * <ul>
- *   <li><b>Prazo:</b> acompanha a previsao de quem pediu ({@link ClientWaitCalculator}); em zero ou menos, morre.
+ *   <li><b>Sem prazo</b> (DEC-294, 02/12): o pedido de dentro da fila vive ate acontecer algo com quem pediu, tambem
+ *       com o profissional livre (sai o "em zero, morre" da DEC-282).
  *       Conferido na varredura (a cada minuto) e no aceite.</li>
  *   <li><b>Antes, se quem pediu:</b> cancela, comeca a ser atendido, sai da fila, e removido, nao comparece ou muda
  *       de vez (adiar, ir para o fim) — os ganchos {@code expire...ForAttendance} dos controllers; a varredura e a rede.</li>
  *   <li><b>Aceito:</b> morre; e se quem aceitou tambem tinha um pedido ativo, o dele morre ({@link #closeOwnRequestsOf}).</li>
  *   <li><b>Mudar o servico nao encerra:</b> quem ve o pedido e recalculado pela duracao (ate 10 min, D14) ao listar e no aceite.</li>
  *   <li><b>So o atendimento de quem pediu e acompanhado.</b> Fechar a loja ou a fila nao encerra pedido.</li>
- *   <li><b>De fora da fila:</b> fica ate alguem aceitar, a pessoa cancelar ou entrar na fila; morre no fechamento do
- *       dia (a virada do dia no fuso da loja).</li>
+ *   <li><b>De fora da fila (DEC-289):</b> morre na espera escolhida (30, 60 ou 120 min), no fechamento do dia (a
+ *       virada no fuso da loja), se for aceito, cancelado ou se a pessoa entrar na fila.</li>
  * </ul>
  * Cada encerramento manda {@code SWAP_OFFER_CLOSED} / {@code SWAP_REQUEST_CLOSED} (com {@code swapId}) pelo
  * WebSocket a quem via o pedido, para a tela tira-lo; sem push.
@@ -59,7 +58,6 @@ public class SwapLifecycleService {
     private final QueueSwapRequestRepository swapRequestRepository;
     private final AttendanceRepository attendanceRepository;
     private final QueueWebSocketPublisher publisher;
-    private final ClientWaitCalculator clientWaitCalculator;
 
     // ─────────────────────────────────────────────────────────────
     // Varredura (o agendador chama a cada minuto)
@@ -151,6 +149,10 @@ public class SwapLifecycleService {
                         offer.getRequesterClient().getId(), offer.getProfessional().getId(), WAITING)) {
             return Reason.JOINED_QUEUE;
         }
+        // DEC-289: a espera que quem pediu escolheu (30, 60 ou 120 min)
+        if (offer.getExpiresAt() != null && !now.isBefore(offer.getExpiresAt())) {
+            return Reason.TIME_UP;
+        }
         if (offer.getCreatedAt() != null && dayClosed(offer.getCreatedAt(), now)) {
             return Reason.DAY_CLOSED;
         }
@@ -162,13 +164,12 @@ public class SwapLifecycleService {
         return requesterCloseReason(swap.getProposer(), now);
     }
 
-    /** Quem pediu deixou de esperar, ou a previsao do inicio do servico dele chegou a zero. */
+    /** Quem pediu deixou de esperar (DEC-294: sem prazo pela previsao). */
     Reason requesterCloseReason(Attendance requester, OffsetDateTime now) {
         if (requester == null || !WAITING.contains(requester.getStatus())) {
             return Reason.LEFT_QUEUE;
         }
-        OptionalInt wait = clientWaitCalculator.clientWaitMinutes(requester, now);
-        return wait.isPresent() && wait.getAsInt() <= 0 ? Reason.TIME_UP : null;
+        return null;
     }
 
     /** O pedido de fora da fila morre no fechamento do dia: a data dele, no fuso da loja, ja passou. */

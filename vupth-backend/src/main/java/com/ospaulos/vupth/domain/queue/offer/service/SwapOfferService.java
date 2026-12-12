@@ -37,6 +37,15 @@ public interface SwapOfferService {
     void cancel(UUID offerId, UUID requesterClientId);
 
     /**
+     * DEC-294 (7): quem recebe recusa o pedido — deixa de ve-lo (o pedido segue aberto aos outros); quem pediu recebe
+     * {@code SWAP_OFFER_REFUSED} (WebSocket e push) uma vez por pedido.
+     */
+    void refuse(UUID offerId, UUID callerClientId);
+
+    /** DEC-294 (4): o app mostrou o pedido a quem recebe — ele sai das ondas de push. Idempotente. */
+    void markSeen(UUID offerId, UUID callerClientId);
+
+    /**
      * Expira por evento: ao sair da fila (atendido/cancelado), as ofertas OPEN cujo solicitante e o
      * atendimento viram EXPIRED. Idempotente e tolerante (nao lanca). NAO expira por fechamento.
      */

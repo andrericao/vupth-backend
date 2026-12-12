@@ -13,5 +13,7 @@ public enum CutRequestStatus {
     PENDING,
     ACCEPTED,
     REFUSED,
-    EXPIRED
+    EXPIRED,
+    /** O cliente desistiu antes da resposta (DEC-302): sem multa. */
+    CANCELLED
 }

@@ -7886,7 +7886,8 @@
          "pm.test(\"Status 409 - nao fecha com fila ativa\", () => pm.response.to.have.status(409));",
          "pm.test(\"code ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES\", () => {",
          "  pm.expect(pm.response.json().code).to.equal(\"ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES\");",
-         "});"
+         "});",
+         "pm.test(\"mensagem para o dono\", () => pm.expect(pm.response.json().message).to.equal(\"Não é possível fechar o estabelecimento com clientes na fila.\"));"
         ],
         "type": "text/javascript"
        }
@@ -20263,6 +20264,147 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "cliente ve os pedidos aguardando -> 200 lista (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('lista', () => pm.expect(pm.response.json()).to.be.an('array'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests/mine",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] /cut-requests/mine sem token -> 401 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/cut-requests/mine",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente cancela pedido inexistente -> 404 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests/00000000-0000-0000-0000-000000000000/cancel",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional le o aviso diario da agenda -> 200 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('campos', () => { const j = pm.response.json(); pm.expect(j).to.have.property('pending_soon'); pm.expect(j).to.have.property('next_week_reminder'); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente le o aviso diario da agenda -> 403 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -20587,6 +20729,269 @@
        }
       ],
       "url": "{{base_url}}/attendances/intentions/{{agenda_intention_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "08p - agenda pelo profissional (DEC-299)",
+   "item": [
+    {
+     "name": "profissional agenda sem app -> 201",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// 60 dias a frente as 10:00 de Brasilia: alem dos 30 do cliente, dentro dos 90 do profissional.",
+         "const d = new Date(); d.setUTCDate(d.getUTCDate() + 60); d.setUTCHours(13, 0, 0, 0);",
+         "pm.collectionVariables.set('booking_desired', d.toISOString());"
+        ]
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if (pm.response.code === 201) {",
+         "  const r = pm.response.json();",
+         "  pm.collectionVariables.set('booking_id', r.id);",
+         "  pm.test('marcado pelo profissional', () => pm.expect(r.booked_by_professional).to.equal(true));",
+         "  pm.test('telefone', () => pm.expect(r.client_phone).to.equal('11999990000'));",
+         "}",
+         "pm.test(\"DEC-313: tolerancia escolhida volta na resposta\", () => pm.expect(pm.response.json().tolerance_minutes).to.eql(45));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\",\"confirm_conflict\":true,\"tolerance_minutes\":45}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] mesmo horario -> 409 AGENDA_CONFLICT",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code AGENDA_CONFLICT', () => pm.expect(pm.response.json().code).to.equal('AGENDA_CONFLICT'));",
+         "pm.test('lista o conflito', () => pm.expect(pm.response.json().conflicts.map(c => c.type)).to.include('APPOINTMENT'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] sem nome -> 422 BOOKING_CLIENT_NAME_REQUIRED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code BOOKING_CLIENT_NAME_REQUIRED', () => pm.expect(pm.response.json().code).to.equal('BOOKING_CLIENT_NAME_REQUIRED'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente nao agenda pela rota do profissional -> 403",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "sugestao de nomes -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('traz o nome usado', () => pm.expect(pm.response.json().map(c => c.client_name)).to.include('Cliente do caderno'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/clients",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional cancela o que marcou -> 204",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 204', () => pm.response.to.have.status(204));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/{{booking_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cancelar de novo -> 409 BOOKING_NOT_CANCELLABLE",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code BOOKING_NOT_CANCELLABLE', () => pm.expect(pm.response.json().code).to.equal('BOOKING_NOT_CANCELLABLE'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/{{booking_id}}",
       "auth": {
        "type": "noauth"
       }
@@ -23684,6 +24089,162 @@
      "response": []
     },
     {
+     "name": "B ve a oferta de A sem os ids de quem pediu (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"anonima: sem requesterClientId e mine=false\", () => {",
+         "  const o = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"so_offer_id2\"));",
+         "  pm.expect(o).to.exist;",
+         "  pm.expect(o.requesterClientId).to.eql(null);",
+         "  pm.expect(o.requesterAttendanceId).to.eql(null);",
+         "  pm.expect(o.mine).to.eql(false);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers?professionalId={{so_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B marca a oferta como vista -> 204 (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/seen",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B recusa a oferta de A -> 204 (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/refuse",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "apos recusar, B nao ve mais a oferta",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"a oferta recusada sumiu\", () => {",
+         "  pm.expect(pm.response.json().map(o => o.id)).to.not.include(pm.collectionVariables.get(\"so_offer_id2\"));",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers?professionalId={{so_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] A recusa a PROPRIA oferta -> 422",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"codigo fixo\", () => pm.expect(pm.response.json().code).to.eql(\"QUEUE_SWAP_OFFER_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/refuse",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] B tenta cancelar oferta de A -> 403",
      "event": [
       {
@@ -24095,7 +24656,7 @@
      "response": []
     },
     {
-     "name": "C publica oferta de FORA da fila -> 201 OPEN (fatia 2)",
+     "name": "C publica oferta de FORA da fila (espera 60 min) -> 201 OPEN (fatia 2, DEC-289)",
      "event": [
       {
        "listen": "test",
@@ -24109,7 +24670,11 @@
          "  pm.test(\"sem atendimento (posicao implicita = fim)\", () => pm.expect(o.requesterAttendanceId).to.be.null);",
          "  pm.test(\"atendimento resultante so nasce no aceite\", () => pm.expect(o.resultingAttendanceId).to.be.null);",
          "  pm.test(\"carrega os servicos escolhidos\", () => pm.expect(o.serviceItemIds).to.have.lengthOf(1));",
-         "}"
+         "}",
+         "if(pm.response.code===201) pm.test(\"DEC-289: expiresAt = criado + 60 min\", () => {",
+         "  const o = pm.response.json();",
+         "  pm.expect(new Date(o.expiresAt) - new Date(o.createdAt)).to.equal(60 * 60 * 1000);",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -24134,7 +24699,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professionalId\":\"{{so_prof_id}}\",\"serviceItemIds\":[\"{{so_service_item_id}}\"],\"direction\":\"EARLIER\"}"
+       "raw": "{\"professionalId\":\"{{so_prof_id}}\",\"serviceItemIds\":[\"{{so_service_item_id}}\"],\"direction\":\"EARLIER\",\"waitMinutes\":60}"
       }
      },
      "response": []

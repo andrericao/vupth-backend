@@ -98,11 +98,14 @@ public class ManageProfessionalHoursUseCase {
      * um dia fora do horario da loja derruba o lote (422). abrir-dia-sem-semana: {@code dates} funciona sem a semana montada, e o
      * dia abre sem disponibilizar a agenda ({@code agenda_released=false}); {@code repeat_default} precisa da semana (422).
      */
+    /** DEC-302: o profissional libera ate quando quiser; o teto de um ano so protege contra pedido sem fim. */
+    static final int OPEN_DAYS_MAX = 366;
+
     @Transactional
     public BusinessHoursResponse openDays(UUID professionalId, com.ospaulos.vupth.api.professional.dto.request.OpenDaysRequest request) {
         log.info("[ProfessionalHours] openDays — professional={}", professionalId);
         LocalDate today = BusinessClock.today();
-        int max = com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse.MAX_DAYS;
+        int max = OPEN_DAYS_MAX; // DEC-302: sem o limite de 1 mes da DEC-130
         java.util.Map<LocalDate, DayHours> toOpen = new java.util.TreeMap<>();
         if (request != null && request.dates() != null) {
             for (var d : request.dates()) {
