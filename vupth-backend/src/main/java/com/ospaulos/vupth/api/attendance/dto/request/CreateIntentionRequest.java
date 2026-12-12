@@ -20,13 +20,16 @@ public record CreateIntentionRequest(
         @NotNull OffsetDateTime desiredTime,
         // cupom-ativado-em-configuracoes: o cupom ativado que o cliente escolheu usar neste corte (um so; opcional)
         @com.fasterxml.jackson.annotation.JsonProperty("coupon_campaign_id") @com.fasterxml.jackson.annotation.JsonAlias("couponCampaignId")
-        UUID couponCampaignId
+        UUID couponCampaignId,
+        // DEC-313: a tolerancia do agendado em minutos (0 a 180); nula = o padrao, 30
+        @com.fasterxml.jackson.annotation.JsonProperty("tolerance_minutes")
+        @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(180) Integer toleranceMinutes
 ) {
     @com.fasterxml.jackson.annotation.JsonCreator
     public CreateIntentionRequest {
     }
 
     public CreateIntentionRequest(UUID professionalId, List<UUID> serviceItemIds, OffsetDateTime desiredTime) {
-        this(professionalId, serviceItemIds, desiredTime, null);
+        this(professionalId, serviceItemIds, desiredTime, null, null);
     }
 }

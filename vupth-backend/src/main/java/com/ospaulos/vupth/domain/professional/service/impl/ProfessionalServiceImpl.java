@@ -112,7 +112,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
 
     @Override
     @Transactional
-    public QueueResponse startAttendance(UUID professionalId, UUID attendanceId) {
+    public QueueResponse startAttendance(UUID professionalId, UUID attendanceId, boolean clientAtShop) {
         log.info("[Professional] startAttendance — professional={} attendance={}",
                 professionalId, attendanceId);
 
@@ -129,6 +129,12 @@ public class ProfessionalServiceImpl implements ProfessionalService {
         if (attendance.getStatus() != AttendanceStatus.SCHEDULED
                 && attendance.getStatus() != AttendanceStatus.LATE) {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.SCHEDULED);
+        }
+
+        // DEC-313: o agendado nao comeca antes da hora, salvo com o cliente na loja (codigo de inicio, DEC-303) ou cliente sem app
+        if (attendance.getDesiredTime() != null && java.time.OffsetDateTime.now().isBefore(attendance.getDesiredTime())
+                && attendance.getClient() != null && !clientAtShop) {
+            throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.startBeforeAppointment(attendance.getDesiredTime());
         }
 
         if (professional.getCurrentAttendance().isPresent()) {

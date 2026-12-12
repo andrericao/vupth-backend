@@ -85,10 +85,58 @@ public class AttendanceCutRequestController {
     @PatchMapping("/{id}/accept")
     public ResponseEntity<CutRequestResponse> accept(
             @PathVariable UUID id,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) AcceptBody body,
             @AuthenticationPrincipal UserDetailsImpl principal) {
         log.info("CUT-REQUEST CONTROLLER ACCEPT — id={} professional={}", id, principal.getUserId());
-        CutRequestResponse response = cutRequestService.acceptCutRequest(id, principal.getUserId());
+        UUID professionalId = principal.getUserId();
+        // DEC-302: aceitar um pedido de dia sem agenda libera o dia, e os outros pedidos daquele dia entram juntos, menos os
+        // recusados no corpo (refuse_ids). Cada um na sua transacao: um que nao couber nao desfaz o aceite; ele vence com aviso.
+        List<UUID> sameDay = cutRequestService.acceptPreview(id, professionalId).stream()
+                .map(CutRequestResponse::id).filter(other -> !other.equals(id)).toList();
+        java.util.Set<UUID> refused = body == null || body.refuseIds() == null ? java.util.Set.of() : java.util.Set.copyOf(body.refuseIds());
+        CutRequestResponse response = cutRequestService.acceptCutRequest(id, professionalId, false);
+        for (UUID other : sameDay) {
+            try {
+                if (refused.contains(other)) {
+                    cutRequestService.refuseCutRequest(other, professionalId);
+                } else {
+                    cutRequestService.acceptCutRequest(other, professionalId, false);
+                }
+            } catch (RuntimeException e) {
+                log.warn("CUT-REQUEST CONTROLLER ACCEPT — pedido {} do mesmo dia nao entrou: {}", other, e.getMessage());
+            }
+        }
+        cutRequestService.expireRequestsForOpenedDays(professionalId);
         expiryScheduler.reschedule(); // a cabeca pode ter mudado (este saiu de PENDING) -> reaponta o timer
+        return ResponseEntity.ok(response);
+    }
+
+    /** Corpo opcional do aceite (DEC-302): os pedidos do mesmo dia que o profissional recusa ao liberar o dia. */
+    public record AcceptBody(@com.fasterxml.jackson.annotation.JsonProperty("refuse_ids") List<UUID> refuseIds) {
+    }
+
+    /**
+     * GET /attendances/cut-requests/{id}/accept-preview (DEC-302) — antes de confirmar o aceite de um pedido de dia sem agenda:
+     * quem entra junto (o proprio pedido primeiro e os outros do mesmo dia, pelo horario). Requer PROFESSIONAL.
+     */
+    @GetMapping("/{id}/accept-preview")
+    public ResponseEntity<List<CutRequestResponse>> acceptPreview(
+            @PathVariable UUID id, @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.ok(cutRequestService.acceptPreview(id, principal.getUserId()));
+    }
+
+    /** GET /attendances/cut-requests/mine (DEC-302) — os pedidos pendentes do cliente logado ("aguardando"). Requer CLIENT. */
+    @GetMapping("/mine")
+    public ResponseEntity<List<CutRequestResponse>> mine(@AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.ok(cutRequestService.listPendingForClient(principal.getUserId()));
+    }
+
+    /** PATCH /attendances/cut-requests/{id}/cancel (DEC-302) — o cliente desiste do pedido pendente, sem multa. Requer CLIENT. */
+    @PatchMapping("/{id}/cancel")
+    public ResponseEntity<CutRequestResponse> cancel(
+            @PathVariable UUID id, @AuthenticationPrincipal UserDetailsImpl principal) {
+        CutRequestResponse response = cutRequestService.cancelByClient(id, principal.getUserId());
+        expiryScheduler.reschedule();
         return ResponseEntity.ok(response);
     }
 

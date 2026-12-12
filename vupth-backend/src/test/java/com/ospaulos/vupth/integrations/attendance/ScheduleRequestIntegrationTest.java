@@ -126,7 +126,7 @@ class ScheduleRequestIntegrationTest {
 
     @Test
     @Order(2)
-    @DisplayName("aceitar abre o dia na agenda do profissional, vira o agendamento (INTENTION) e vence os outros pedidos desse dia")
+    @DisplayName("aceitar abre o dia na agenda do profissional, vira o agendamento (INTENTION) e os outros pedidos desse dia entram juntos (DEC-302)")
     void acceptOpensTheDay() throws Exception {
         String first = request(clientToken, target, 10);
         String second = request(otherClientToken, target, 15);
@@ -143,7 +143,7 @@ class ScheduleRequestIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.upcoming[?(@.date=='" + target + "')].closed").value(hasItem(false)));
         assertThat(cutRequestRepository.findById(UUID.fromString(second)).orElseThrow().getStatus())
-                .isEqualTo(CutRequestStatus.EXPIRED);
+                .isEqualTo(CutRequestStatus.ACCEPTED);
     }
 
     @Test

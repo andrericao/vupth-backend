@@ -335,6 +335,47 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "INTENTION_OUTSIDE_BUSINESS_HOURS");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException.class)
+    public ResponseEntity<ErrorResponse> handleAgendaSlotTaken(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaSlotTaken | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_SLOT_TAKEN");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.BookingClientNameRequiredException.class)
+    public ResponseEntity<ErrorResponse> handleBookingClientNameRequired(
+            com.ospaulos.vupth.domain.attendance.exception.BookingClientNameRequiredException ex, HttpServletRequest req) {
+        log.warn("[422] BookingClientNameRequired | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "BOOKING_CLIENT_NAME_REQUIRED");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.BookingClientNotKnownException.class)
+    public ResponseEntity<ErrorResponse> handleBookingClientNotKnown(
+            com.ospaulos.vupth.domain.attendance.exception.BookingClientNotKnownException ex, HttpServletRequest req) {
+        log.warn("[422] BookingClientNotKnown | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "BOOKING_CLIENT_NOT_KNOWN");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.BookingNotCancellableException.class)
+    public ResponseEntity<ErrorResponse> handleBookingNotCancellable(
+            com.ospaulos.vupth.domain.attendance.exception.BookingNotCancellableException ex, HttpServletRequest req) {
+        log.warn("[409] BookingNotCancellable | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "BOOKING_NOT_CANCELLABLE");
+    }
+
+    /** agenda-pelo-profissional (DEC-299): o aviso do conflito com a lista; o app pergunta e reenvia com confirm_conflict. */
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaConflictException.class)
+    public ResponseEntity<AgendaConflictResponse> handleAgendaConflict(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaConflictException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaConflict | {} {}", req.getMethod(), req.getRequestURI());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new AgendaConflictResponse(HttpStatus.CONFLICT.value(),
+                ex.getMessage(), "AGENDA_CONFLICT", OffsetDateTime.now(), ex.getConflicts()));
+    }
+
+    public record AgendaConflictResponse(int status, String message, String code, OffsetDateTime timestamp,
+            java.util.List<com.ospaulos.vupth.domain.attendance.exception.AgendaConflictException.Conflict> conflicts) {
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException.class)
     public ResponseEntity<ErrorResponse> handleInvalidReceipt(
             com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException ex, HttpServletRequest req) {
@@ -375,6 +416,13 @@ public class GlobalExceptionHandler {
             com.ospaulos.vupth.domain.attendance.exception.CutRequestNotPendingException ex, HttpServletRequest req) {
         log.warn("[409] CutRequestNotPending | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
         return build(HttpStatus.CONFLICT, ex.getMessage(), "CUT_REQUEST_NOT_PENDING");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException.class)
+    public ResponseEntity<ErrorResponse> handleAgendaSlotRequested(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaSlotRequested | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_SLOT_REQUESTED");
     }
 
     @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestExpiredException.class)

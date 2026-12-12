@@ -9,7 +9,6 @@ import com.ospaulos.vupth.domain.establishment.exception.EstablishmentAccessDeni
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.queue.exception.ClientNotInQueueException;
-import com.ospaulos.vupth.domain.queue.swap.service.QueueSwapService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +30,8 @@ class SuddenDropServiceTest {
 
     private final AttendanceRepository attendances = mock(AttendanceRepository.class);
     private final EarlierTurnService earlier = mock(EarlierTurnService.class);
-    private final QueueSwapService swaps = mock(QueueSwapService.class);
+    private final com.ospaulos.vupth.domain.queue.offer.service.SwapOfferService swaps =
+            mock(com.ospaulos.vupth.domain.queue.offer.service.SwapOfferService.class);
     private final SuddenDropService service = new SuddenDropService(attendances, earlier, swaps,
             org.mockito.Mockito.mock(com.ospaulos.vupth.domain.queue.vacancy.service.VacancyService.class));
     private final UUID clientId = UUID.randomUUID();
@@ -83,12 +83,12 @@ class SuddenDropServiceTest {
     }
 
     @Test
-    @DisplayName("preciso de mais tempo: as 4 opcoes enquanto a janela esta aberta; depois dela, recusa")
+    @DisplayName("preciso de mais tempo: as 3 opcoes (DEC-294: sem o passar a vez) enquanto a janela esta aberta; depois dela, recusa")
     void needMoreTime() {
         Attendance a = attendance(true);
         SuddenDropService.Options options = service.needMoreTime(a.getId(), clientId);
         assertThat(options.options()).extracting(SuddenDropService.Option::action)
-                .containsExactly("SWAP", "PASS_TURN", "LEAVE_QUEUE", "MOVE_TO_END");
+                .containsExactly("SWAP", "LEAVE_QUEUE", "MOVE_TO_END");
         assertThat(options.windowUntil()).isAfter(OffsetDateTime.now());
 
         Attendance expired = attendance(false);
@@ -97,13 +97,14 @@ class SuddenDropServiceTest {
     }
 
     @Test
-    @DisplayName("passar a vez: propoe a troca com o proximo da fila; sem proximo, recusa")
+    @DisplayName("passar a vez (app antigo, DEC-294): cria o pedido de troca aberto para adiar; sem ninguem atras, recusa")
     void passTurn() {
         Attendance a = attendance(true);
         Attendance next = attendance(false);
         when(attendances.findWaitingQueueByProfessionalAndEstablishment(any(), any())).thenReturn(List.of(a, next));
         service.passTurn(a.getId(), clientId);
-        verify(swaps).propose(a.getId(), next.getId(), clientId);
+        verify(swaps).create(new com.ospaulos.vupth.api.queue.offer.dto.request.SwapOfferCreateRequest(
+                a.getId(), null, null, com.ospaulos.vupth.domain.queue.offer.SwapOfferDirection.LATER), clientId);
 
         Attendance last = attendance(true);
         when(attendances.findWaitingQueueByProfessionalAndEstablishment(any(), any())).thenReturn(List.of(last));

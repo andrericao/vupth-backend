@@ -54,6 +54,12 @@ public class AppSettingService {
         return decimal(SERVICE_MIN_PRICE, SERVICE_MIN_PRICE_DEFAULT);
     }
 
+    /** Quando o valor foi gravado pela ultima vez; {@code null} se nunca foi. */
+    @Transactional(readOnly = true)
+    public OffsetDateTime updatedAt(String key) {
+        return repository.findById(key).map(AppSetting::getUpdatedAt).orElse(null);
+    }
+
     @Transactional(readOnly = true)
     public String text(String key) {
         return repository.findById(key).map(AppSetting::getValue).orElse(null);

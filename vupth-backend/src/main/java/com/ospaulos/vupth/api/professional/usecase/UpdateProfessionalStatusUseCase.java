@@ -81,7 +81,7 @@ public class UpdateProfessionalStatusUseCase {
 
         if (target == ProfessionalStatus.OFF
                 && attendanceRepository.existsByProfessional_IdAndStatusIn(userId, ACTIVE_STATUSES)) {
-            throw new ProfessionalHasActiveAttendancesException(userId);
+            throw ProfessionalHasActiveAttendancesException.goingOff();
         }
 
         // Decisao do Andre (09/09): ir para Fora FECHA a fila, e voltar NAO a reabre — quem fechou
