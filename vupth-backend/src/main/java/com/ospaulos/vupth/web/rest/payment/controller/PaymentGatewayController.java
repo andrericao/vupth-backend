@@ -27,11 +27,12 @@ public class PaymentGatewayController {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(@JsonProperty("connected") boolean connected, @JsonProperty("mode") String mode,
                         @JsonProperty("notice") Notice notice,
-                        // DEC-273: a trava do CPF ja vale (Asaas REAL e o prazo de 7 dias vencido)
+                        // DEC-273 e DEC-327: a trava do CPF ja vale para o usuario logado (o prazo dele venceu); sem login, false
                         @JsonProperty("cpf_required") Boolean cpfRequired,
                         // DEC-273: o usuario logado recebe dinheiro (dono ou profissional) e esta sem CPF; null sem login ou cliente
                         @JsonProperty("cpf_pending") Boolean cpfPending,
-                        // DEC-273: a 00:00 (fuso da loja, enviada com Z) em que a trava comeca; null sem o Asaas REAL ligado.
+                        // DEC-327: a 00:00 (fuso da loja, enviada com Z) do 7o dia depois da leitura dos termos pelo usuario logado;
+                        // null sem login, sem o Asaas REAL ligado ou sem a leitura.
                         // O Partner mostra o aviso ao abrir a loja ou a fila, com este prazo, e so abre depois do "Ciente".
                         @JsonProperty("cpf_deadline") java.time.OffsetDateTime cpfDeadline) {
         public State(boolean connected, String mode) {
@@ -59,8 +60,10 @@ public class PaymentGatewayController {
         var notice = gateway.notice().map(n -> new Notice(n.openedAt(), n.changesAt())).orElse(null);
         Boolean pending = user != null && cpfLock != null && cpfLock.pending(user.getUserId()) ? Boolean.TRUE
                 : (user != null && cpfLock != null ? Boolean.FALSE : null);
+        java.time.OffsetDateTime deadline = user != null && cpfLock != null ? cpfLock.deadline(user.getUserId()) : null;
+        boolean required = deadline != null && !java.time.OffsetDateTime.now().isBefore(deadline);
         return ResponseEntity.ok(new State(connected, connected ? gateway.mode() : null, notice,
-                gateway.cpfRequired(), pending, utc(gateway.cpfLockStartsAt())));
+                required, pending, utc(deadline)));
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)

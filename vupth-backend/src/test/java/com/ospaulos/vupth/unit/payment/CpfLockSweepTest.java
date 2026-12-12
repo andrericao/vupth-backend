@@ -6,8 +6,8 @@ import com.ospaulos.vupth.domain.attendance.service.AttendanceService;
 import com.ospaulos.vupth.domain.client.model.Client;
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.owner.model.Owner;
+import com.ospaulos.vupth.domain.payment.service.CpfLock;
 import com.ospaulos.vupth.domain.payment.service.CpfLockSweep;
-import com.ospaulos.vupth.domain.payment.service.PaymentGatewayService;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.setting.AppSettingService;
 import com.ospaulos.vupth.domain.user.model.BaseUser;
@@ -34,12 +34,12 @@ import static org.mockito.Mockito.when;
 /** DEC-273: com a trava valendo, de manha os agendados do dia da loja ou do profissional sem CPF sao avisados e cancelados sem multa. */
 class CpfLockSweepTest {
 
-    private final PaymentGatewayService gateway = mock(PaymentGatewayService.class);
+    private final CpfLock cpfLock = mock(CpfLock.class);
     private final AppSettingService settings = mock(AppSettingService.class);
     private final AttendanceRepository attendances = mock(AttendanceRepository.class);
     private final AttendanceService attendanceService = mock(AttendanceService.class);
     private final PushNotificationPublisher push = mock(PushNotificationPublisher.class);
-    private final CpfLockSweep sweep = new CpfLockSweep(gateway, settings, attendances, attendanceService, push);
+    private final CpfLockSweep sweep = new CpfLockSweep(cpfLock, settings, attendances, attendanceService, push);
     private final java.time.ZonedDateTime morning = java.time.ZonedDateTime.now(
             com.ospaulos.vupth.domain.shared.BusinessClock.zone()).withHour(8).withMinute(0);
     private final OffsetDateTime dayStart = morning.toLocalDate().atStartOfDay(morning.getZone()).toOffsetDateTime();
@@ -53,6 +53,14 @@ class CpfLockSweepTest {
 
     private Attendance intention(String ownerCpf, String proCpf) {
         return intention(ownerCpf, proCpf, dayStart.plusHours(15));
+    }
+
+    /** DEC-327: o CpfLock decide pelo prazo de cada pessoa; aqui, sem CPF = prazo vencido. */
+    private Attendance locked(String ownerCpf, String proCpf, OffsetDateTime at) {
+        Attendance a = intention(ownerCpf, proCpf, at);
+        when(cpfLock.storeLocked(a.getEstablishment())).thenReturn(ownerCpf == null);
+        when(cpfLock.professionalLocked(a.getProfessional())).thenReturn(proCpf == null);
+        return a;
     }
 
     private static Attendance intention(String ownerCpf, String proCpf, OffsetDateTime at) {
@@ -80,11 +88,11 @@ class CpfLockSweepTest {
     @Test
     @DisplayName("de manha: loja e profissional sem CPF avisados e cancelados com o motivo certo; quem tem CPF e o de amanha ficam")
     void cancelsLockedOnly() {
-        when(gateway.cpfRequired()).thenReturn(true);
-        Attendance store = intention(null, "52998224725");
-        Attendance pro = intention("52998224725", null);
-        Attendance ok = intention("52998224725", "52998224725");
-        Attendance tomorrow = intention(null, null, dayStart.plusDays(1).plusHours(10));
+        when(cpfLock.active()).thenReturn(true);
+        Attendance store = locked(null, "52998224725", dayStart.plusHours(15));
+        Attendance pro = locked("52998224725", null, dayStart.plusHours(15));
+        Attendance ok = locked("52998224725", "52998224725", dayStart.plusHours(15));
+        Attendance tomorrow = locked(null, null, dayStart.plusDays(1).plusHours(10));
         when(attendances.findIntentionsFrom(dayStart)).thenReturn(List.of(store, pro, ok, tomorrow));
 
         assertThat(sweep.sweepIfDue(morning)).isEqualTo(2);
@@ -103,14 +111,14 @@ class CpfLockSweepTest {
     @Test
     @DisplayName("dia ja avisado, antes das 7h ou trava sem valer: nada")
     void notDue() {
-        when(gateway.cpfRequired()).thenReturn(true);
+        when(cpfLock.active()).thenReturn(true);
         when(settings.text("cpf.lock.swept_day")).thenReturn(morning.toLocalDate().toString());
         assertThat(sweep.sweepIfDue(morning)).isZero();
 
         when(settings.text("cpf.lock.swept_day")).thenReturn(null);
         assertThat(sweep.sweepIfDue(morning.withHour(6))).isZero();
 
-        when(gateway.cpfRequired()).thenReturn(false);
+        when(cpfLock.active()).thenReturn(false);
         assertThat(sweep.sweepIfDue(morning)).isZero();
 
         verify(attendanceService, never()).cancelIntentionWithoutFine(any());

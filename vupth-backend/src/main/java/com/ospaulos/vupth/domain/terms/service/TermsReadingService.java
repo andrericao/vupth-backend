@@ -76,6 +76,25 @@ public class TermsReadingService {
                 """, userId, requiredVersion, Timestamp.from(OffsetDateTime.now().toInstant()));
     }
 
+    /** Quando cada pessoa leu a versao exigida (DEC-327: o prazo do CPF conta dai); quem nao leu fica fora do mapa. */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, OffsetDateTime> readAtOfRequired(java.util.Collection<UUID> userIds) {
+        java.util.Map<UUID, OffsetDateTime> out = new java.util.HashMap<>();
+        if (userIds == null || userIds.isEmpty()) {
+            return out;
+        }
+        UUID[] ids = userIds.stream().filter(java.util.Objects::nonNull).distinct().toArray(UUID[]::new);
+        jdbc.query(con -> {
+            var ps = con.prepareStatement("SELECT user_id, read_at FROM user_terms_reading WHERE version = ? AND user_id = ANY (?)");
+            ps.setString(1, requiredVersion);
+            ps.setArray(2, con.createArrayOf("uuid", ids));
+            return ps;
+        }, rs -> {
+            out.put(rs.getObject("user_id", UUID.class), rs.getTimestamp("read_at").toInstant().atOffset(ZoneOffset.UTC));
+        });
+        return out;
+    }
+
     private OffsetDateTime readAt(UUID userId, String version) {
         List<Timestamp> rows = jdbc.queryForList(
                 "SELECT read_at FROM user_terms_reading WHERE user_id = ? AND version = ?", Timestamp.class, userId, version);
