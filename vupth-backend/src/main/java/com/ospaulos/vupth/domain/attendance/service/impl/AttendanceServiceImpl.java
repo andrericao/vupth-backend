@@ -340,7 +340,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     @org.springframework.transaction.annotation.Transactional
     public IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
-                                             OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId) {
+                                             OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId,
+                                             Integer toleranceMinutes) {
         log.info("[Intention] createIntention — professionalId={} clientId={} desiredTime={}",
                 professionalId, clientId, desiredTime);
         com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, professionalId);
@@ -374,6 +375,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setServiceItems(serviceItems);
         attendance.setStatus(AttendanceStatus.INTENTION);
         attendance.setDesiredTime(desiredTime);
+        attendance.setWaitToleranceMinutes(toleranceMinutes); // DEC-313: nula = o padrao
         // scheduledTime e NOT NULL — guarda o slot estimado. Enquanto INTENTION o atendimento NAO
         // aparece na fila viva (as queries filtram por status IN SCHEDULED/LATE/...), so serve para
         // ordenar a agenda e o encaixe da estimativa.
@@ -418,6 +420,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         attendance.setDesiredTime(desiredTime);
         attendance.setScheduledTime(estimatedStart);
+        attendance.setBookedByProfessional(false); // o cliente mudou o horario: deixa de ser o garantido pelo profissional
         Attendance saved = attendanceRepository.save(attendance);
         initializeLazyAssociations(saved);
         log.info("[Intention] updateIntention — updated id={} desiredTime={} estimatedStart={}",
@@ -604,7 +607,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // Entra na CAUDA da fila viva: a ordenacao da espera e por scheduledTime ASC, entao "agora"
         // posiciona a intencao promovida atras de quem ja espera = a posicao do ETA neste instante
         // (Modelo A — sem reserva de slot; o desiredTime persistido segue como registro do pretendido).
-        attendance.setScheduledTime(now);
+        attendance.setScheduledTime(attendance.getDesiredTime() != null ? guaranteedSlot(attendance, now) : now);
         Attendance saved = attendanceRepository.save(attendance);
         clientPenaltyService.chargeOnIngress(saved); // D4: multa pendente vai para este atendimento
         lockMealsAtIngress(saved, saved.getProfessional(), saved.getEstablishment());
@@ -614,6 +617,38 @@ public class AttendanceServiceImpl implements AttendanceService {
         log.info("[Intention] promoteIntention — id={} INTENTION->SCHEDULED scheduledTime={} desiredTime={}",
                 saved.getId(), now, saved.getDesiredTime());
         return java.util.Optional.of(new PromotionResult(saved.getId(), establishmentId, clientId));
+    }
+
+    /**
+     * Horario garantido (DEC-299, DEC-313): o agendado (pelo profissional ou pelo cliente) entra na fila atras de quem, pela previsao,
+     * termina ate horario + tolerancia (a escolhida por quem agendou, padrao 30; e dos agendados mais cedo); quem passaria dela fica
+     * atras. Devolve o scheduledTime que o poe nessa posicao. O inicio antes do horario so com o cliente na loja (no start).
+     */
+    private OffsetDateTime guaranteedSlot(Attendance booked, OffsetDateTime now) {
+        Professional professional = booked.getProfessional();
+        List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
+                professional.getId(), booked.getEstablishment().getId());
+        OffsetDateTime cursor = now.plusMinutes(
+                professional.getCurrentAttendance().map(Attendance::getRemainingMinutes).orElse(0));
+        int index = 0;
+        for (Attendance ahead : waiting) {
+            OffsetDateTime end = cursor.plusMinutes(ahead.getEstimatedTotalMinutes());
+            boolean earlierBooking = ahead.getDesiredTime() != null && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
+            if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(booked.effectiveWaitToleranceMinutes()))) {
+                break;
+            }
+            cursor = end;
+            index++;
+        }
+        if (index == waiting.size()) {
+            return now;
+        }
+        OffsetDateTime next = waiting.get(index).getScheduledTime();
+        if (index == 0) {
+            return next.minusSeconds(1);
+        }
+        OffsetDateTime previous = waiting.get(index - 1).getScheduledTime();
+        return previous.plus(java.time.Duration.between(previous, next).dividedBy(2));
     }
 
     /**
@@ -671,6 +706,14 @@ public class AttendanceServiceImpl implements AttendanceService {
         // profissional (excluindo a propria no edit) — quem pede horarios proximos recebe estimativas
         // SEQUENCIAIS (17:00 e 17:30) — SEM reservar posicao na fila viva (walk-ins seguem livres).
         List<Attendance> otherIntentions = attendanceRepository.findIntentionsByProfessional(professional.getId());
+        // agenda-pelo-profissional (DEC-299): o horario marcado pelo profissional bloqueia o mesmo horario no app do cliente
+        OffsetDateTime desiredEnd = desiredTime.plusMinutes(duration);
+        if (otherIntentions.stream()
+                .filter(a -> a.isBookedByProfessional() && !a.getId().equals(excludeIntentionId))
+                .anyMatch(a -> a.getScheduledTime().isBefore(desiredEnd)
+                        && desiredTime.isBefore(a.getScheduledTime().plusMinutes(a.getEstimatedTotalMinutes())))) {
+            throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException();
+        }
         List<QueueUtils.AgendaSlot> reserved = otherIntentions.stream()
                 .filter(a -> excludeIntentionId == null || !a.getId().equals(excludeIntentionId))
                 .map(a -> new QueueUtils.AgendaSlot(

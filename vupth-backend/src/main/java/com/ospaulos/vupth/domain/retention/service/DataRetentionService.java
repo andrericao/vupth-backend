@@ -34,7 +34,8 @@ public class DataRetentionService {
     /** Texto aleatorio, parecido com um ID, igual ao da exclusao de conta (DEC-219): sem tabela de correspondencia. */
     static final String ANONYMIZE_ATTENDANCES = """
             UPDATE attendance a
-               SET guest_name = substr(md5(random()::text || clock_timestamp()::text), 1, 12)
+               SET guest_name = substr(md5(random()::text || clock_timestamp()::text), 1, 12),
+                   guest_phone = NULL
              WHERE a.guest_name IS NOT NULL
                AND a.created_at < ?
                AND a.guest_name !~ '^[0-9a-f]{12}$'
