@@ -38,6 +38,20 @@ public class AppFeatureService {
 
     public static final String ASAAS_SPLIT = "asaas_split";
     public static final String PROFESSIONAL_PAYS_FEE = "profissional_paga_taxa";
+    /**
+     * asaas-um-botao-so (DEC-331): as duas seguem o botao do Asaas (Configuracoes, {@link PaymentGatewayService#connected()}): ligado,
+     * o Asaas divide a cobranca e o profissional paga a taxa; desligado, nada disso. Sairam de Recursos: a regra gravada nao vale mais,
+     * a lista do Painel nao as mostra e mudar da 404. Quem le a chave ({@link #isEnabled}) segue igual.
+     */
+    public static final java.util.Set<String> FOLLOW_ASAAS = java.util.Set.of(ASAAS_SPLIT, PROFESSIONAL_PAYS_FEE);
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway;
+
+    private boolean asaasOn() {
+        return gateway != null && gateway.connected();
+    }
+
     /** encaixe-diluido (DEC-190): desligada, nenhum endpoint do encaixe funciona. */
     public static final String FIT_IN = "encaixe";
 
@@ -61,12 +75,16 @@ public class AppFeatureService {
             return List.of();
         }
         Map<String, AppFeature> all = features.findAll().stream().collect(Collectors.toMap(AppFeature::getKey, Function.identity()));
-        return all.values().stream().filter(f -> appliesTo(f, all, user)).map(AppFeature::getKey).sorted().toList();
+        java.util.stream.Stream<String> ruled = all.values().stream()
+                .filter(f -> !FOLLOW_ASAAS.contains(f.getKey()) && appliesTo(f, all, user)).map(AppFeature::getKey);
+        java.util.stream.Stream<String> asaas = asaasOn() ? FOLLOW_ASAAS.stream() : java.util.stream.Stream.empty();
+        return java.util.stream.Stream.concat(ruled, asaas).sorted().toList();
     }
 
     @Transactional(readOnly = true)
     public List<AppFeatureResponse> list() {
-        return features.findAll().stream().sorted(Comparator.comparing(AppFeature::getKey)).map(AppFeatureResponse::of).toList();
+        return features.findAll().stream().filter(f -> !FOLLOW_ASAAS.contains(f.getKey()))
+                .sorted(Comparator.comparing(AppFeature::getKey)).map(AppFeatureResponse::of).toList();
     }
 
     /**
@@ -109,11 +127,14 @@ public class AppFeatureService {
     @Transactional(readOnly = true)
     public List<AppFeatureArticleResponse> articles() {
         Map<String, AppFeature> all = features.findAll().stream().collect(Collectors.toMap(AppFeature::getKey, Function.identity()));
+        boolean asaas = asaasOn();
         return all.values().stream()
-                .filter(f -> f.getArticlePath() != null && reachesSomeone(f, all))
+                .filter(f -> f.getArticlePath() != null
+                        && (FOLLOW_ASAAS.contains(f.getKey()) ? asaas : reachesSomeone(f, all)))
                 .sorted(Comparator.comparing(AppFeature::getKey))
-                .map(f -> new AppFeatureArticleResponse(f.getKey(), f.getArticlePath(), f.profileList(),
-                        reachesEveryone(f, all) ? "ALL" : "PARTIAL"))
+                .map(f -> new AppFeatureArticleResponse(f.getKey(), f.getArticlePath(),
+                        FOLLOW_ASAAS.contains(f.getKey()) ? List.of("PROFESSIONAL") : f.profileList(),
+                        FOLLOW_ASAAS.contains(f.getKey()) || reachesEveryone(f, all) ? "ALL" : "PARTIAL"))
                 .toList();
     }
 
@@ -183,6 +204,9 @@ public class AppFeatureService {
     }
 
     private AppFeature load(String key) {
+        if (FOLLOW_ASAAS.contains(key)) {
+            throw new AppFeatureNotFoundException(key); // DEC-331: saiu de Recursos; segue o botao do Asaas
+        }
         return features.findById(key).orElseThrow(() -> new AppFeatureNotFoundException(key));
     }
 

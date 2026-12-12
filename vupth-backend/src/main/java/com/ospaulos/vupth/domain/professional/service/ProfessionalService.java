@@ -14,7 +14,15 @@ public interface ProfessionalService {
 
     public QueueResponse getProfessionalQueue(UUID professionalId, UUID establishmentId);
 
-    public QueueResponse startAttendance(UUID professionalId, UUID attendanceId);
+    default QueueResponse startAttendance(UUID professionalId, UUID attendanceId) {
+        return startAttendance(professionalId, attendanceId, false);
+    }
+
+    /**
+     * @param clientAtShop o cliente provou que esta na loja com o codigo de inicio (DEC-303): o agendado pode comecar antes da hora
+     *                     (DEC-313)
+     */
+    QueueResponse startAttendance(UUID professionalId, UUID attendanceId, boolean clientAtShop);
 
     /**
      * Marca um cliente que nao chegou como LATE (item #19): ele cai uma posicao na fila

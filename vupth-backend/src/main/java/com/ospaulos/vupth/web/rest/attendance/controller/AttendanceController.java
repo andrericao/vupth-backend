@@ -396,7 +396,9 @@ public class AttendanceController {
 
         // Pass principal.getUserId() directly — ProfessionalServiceImpl validates ownership.
         // Avoids triggering a lazy proxy load on attendance.getProfessional() outside a TX.
-        QueueResponse response = professionalService.startAttendance(principal.getUserId(), attendanceId);
+        // DEC-313: o codigo conferido prova que o cliente esta na loja; o agendado pode comecar antes da hora
+        boolean clientAtShop = !withoutCode && body != null && body.code() != null && !body.code().isBlank();
+        QueueResponse response = professionalService.startAttendance(principal.getUserId(), attendanceId, clientAtShop);
         if (withoutCode) {
             startCodeService.markStartedWithoutCode(attendanceId, reason);
         }
@@ -684,9 +686,9 @@ public class AttendanceController {
         return ResponseEntity.ok(suddenDropService.needMoreTime(attendanceId, principal.getUserId()));
     }
 
-    /** DEC-128 "passar a vez": propoe a troca com o proximo da fila; sem o aceite dele, nada muda. */
+    /** DEC-128 "passar a vez" (app antigo; DEC-294): cria o pedido de troca aberto para adiar. */
     @PostMapping("/{attendanceId}/sudden-drop/pass-turn")
-    public ResponseEntity<com.ospaulos.vupth.api.queue.swap.dto.response.SwapRequestResponse> suddenDropPassTurn(
+    public ResponseEntity<com.ospaulos.vupth.api.queue.offer.dto.response.SwapOfferResponse> suddenDropPassTurn(
             @PathVariable UUID attendanceId, @AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(suddenDropService.passTurn(attendanceId, principal.getUserId()));

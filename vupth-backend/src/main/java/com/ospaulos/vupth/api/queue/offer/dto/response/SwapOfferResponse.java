@@ -16,6 +16,9 @@ import java.util.UUID;
  * que QUEM ACEITA passa a ter. Pedido de dentro da fila: a previsao atual do solicitante (a vaga dele).
  * Pedido de fora da fila: o fim da fila (quem aceita cede a vaga e vai para o fim). Previsao, nao
  * promessa: a fila anda. {@code null} quando a oferta nao esta mais aberta ou nao ha como estimar.</p>
+ *
+ * <p>{@code expiresAt} (DEC-289): ate quando o pedido de fora da fila vale (a espera escolhida); nulo no
+ * pedido de dentro da fila e no de fora sem espera.</p>
  */
 public record SwapOfferResponse(
         UUID id,
@@ -29,7 +32,10 @@ public record SwapOfferResponse(
         UUID resultingAttendanceId,
         OffsetDateTime createdAt,
         OffsetDateTime respondedAt,
-        OffsetDateTime offeredTime
+        OffsetDateTime offeredTime,
+        OffsetDateTime expiresAt,
+        boolean mine,
+        Integer arrivalNoticeMinutes
 ) {
     /** Sem fila em maos: dentro da fila, a previsao do solicitante; de fora, sem horario. */
     public static SwapOfferResponse from(SwapOffer o) {
@@ -40,12 +46,18 @@ public record SwapOfferResponse(
     }
 
     public static SwapOfferResponse from(SwapOffer o, OffsetDateTime offeredTime) {
+        return from(o, offeredTime, true, null);
+    }
+
+    /** {@code mine=false}: a visao de quem recebe, sem os ids de quem pediu (DEC-294). */
+    public static SwapOfferResponse from(SwapOffer o, OffsetDateTime offeredTime, boolean mine,
+                                         Integer arrivalNoticeMinutes) {
         return new SwapOfferResponse(
                 o.getId(),
                 o.getStatus(),
                 o.getDirection(),
-                o.getRequesterClient() != null ? o.getRequesterClient().getId() : null,
-                o.getRequesterAttendance() != null ? o.getRequesterAttendance().getId() : null,
+                mine && o.getRequesterClient() != null ? o.getRequesterClient().getId() : null,
+                mine && o.getRequesterAttendance() != null ? o.getRequesterAttendance().getId() : null,
                 o.getProfessional() != null ? o.getProfessional().getId() : null,
                 o.getEstablishment() != null ? o.getEstablishment().getId() : null,
                 o.getServiceItems() == null ? List.of()
@@ -53,7 +65,10 @@ public record SwapOfferResponse(
                 o.getResultingAttendance() != null ? o.getResultingAttendance().getId() : null,
                 o.getCreatedAt(),
                 o.getRespondedAt(),
-                offeredTime
+                offeredTime,
+                o.getExpiresAt(),
+                mine,
+                mine ? null : arrivalNoticeMinutes
         );
     }
 }

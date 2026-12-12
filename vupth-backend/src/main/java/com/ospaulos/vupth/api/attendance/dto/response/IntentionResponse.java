@@ -37,6 +37,11 @@ public record IntentionResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount,
         // tres-faltas-pagar-adiantado: o cliente tem tres ocorrencias; o profissional confirma o recebimento (antes, na hora ou depois)
         @com.fasterxml.jackson.annotation.JsonProperty("prepay_required") boolean prepayRequired,
+        // agenda-pelo-profissional (DEC-299): horario marcado pelo profissional e o telefone de quem nao tem app
+        @com.fasterxml.jackson.annotation.JsonProperty("booked_by_professional") boolean bookedByProfessional,
+        @com.fasterxml.jackson.annotation.JsonProperty("client_phone") String clientPhone,
+        // DEC-313: a tolerancia do agendado (a escolhida ou o padrao de 30 min)
+        @com.fasterxml.jackson.annotation.JsonProperty("tolerance_minutes") int toleranceMinutes,
         // DEC-314: cancelar e de graca ate toleranceUntil; exitPenaltyValue e quanto custa cancelar agora
         // (0.00 sem multa), as mesmas regras e nomes da saida da fila
         OffsetDateTime toleranceUntil,
@@ -72,6 +77,9 @@ public record IntentionResponse(
                 estimatedStartTime,
                 attendance.getDiscount(),
                 attendance.isPrepayRequired(),
+                attendance.isBookedByProfessional(),
+                attendance.getGuestPhone(),
+                attendance.effectiveWaitToleranceMinutes(),
                 IntentionCancelPenalty.toleranceUntil(attendance),
                 penaltyExempt ? new BigDecimal("0.00")
                         : IntentionCancelPenalty.amount(attendance, OffsetDateTime.now())

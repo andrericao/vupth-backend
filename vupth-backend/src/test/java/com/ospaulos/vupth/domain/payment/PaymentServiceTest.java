@@ -310,6 +310,32 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("modal-com-gateway (DEC-337): com a cobranca do gateway, o cliente ve so o Pix dela; o profissional segue vendo o dele")
+    void gatewayHidesProfessionalPixForClient() {
+        withPixKey();
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setAsaasPaymentId("pay_1");
+        a.setAsaasMode("SANDBOX");
+        a.setAsaasStatus("PENDING");
+        a.setAsaasPixPayload("000201ASAAS");
+
+        PaymentResponse forClient = service.getPayment(a.getId(), clientId);
+        assertThat(forClient.gateway()).isNotNull();
+        assertThat(forClient.gateway().pixCopyPaste()).isEqualTo("000201ASAAS");
+        assertThat(forClient.pixCopyPaste()).isNull();
+        assertThat(forClient.pixKey()).isNull();
+        assertThat(forClient.holderName()).isNull();
+        assertThat(forClient.pixOwner()).isNull();
+
+        PaymentResponse forPro = service.getPayment(a.getId(), professionalId);
+        assertThat(forPro.pixCopyPaste()).contains("beto@mail.com");
+        assertThat(forPro.pixOwner()).isEqualTo("PROFESSIONAL");
+
+        a.setAsaasPixPayload(null); // cobranca sem o QR: o Pix do profissional volta, como na DEC-129
+        assertThat(service.getPayment(a.getId(), clientId).pixCopyPaste()).contains("beto@mail.com");
+    }
+
+    @Test
     @DisplayName("GET sem chave: so o valor; cancelado pendente ou antigo da 409; inexistente 404")
     void getPaymentWithoutKey() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);

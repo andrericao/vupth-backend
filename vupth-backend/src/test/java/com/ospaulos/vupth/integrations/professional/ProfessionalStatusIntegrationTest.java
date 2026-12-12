@@ -134,7 +134,8 @@ class ProfessionalStatusIntegrationTest {
 
         patchStatus(profToken, "OFF")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PROFESSIONAL_HAS_ACTIVE_ATTENDANCES"));
+                .andExpect(jsonPath("$.code").value("PROFESSIONAL_HAS_ACTIVE_ATTENDANCES"))
+                .andExpect(jsonPath("$.message").value("Não é possível ficar indisponível com clientes na fila."));
     }
 
     @Test

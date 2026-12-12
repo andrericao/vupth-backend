@@ -38,6 +38,7 @@ import java.util.UUID;
 public class AttendanceIntentionController {
 
     private final AttendanceService attendanceService;
+    private final com.ospaulos.vupth.domain.attendance.service.ProfessionalBookingService bookingService;
     private final IntentionPromotionScheduler promotionScheduler;
     private final com.ospaulos.vupth.domain.payment.service.PaymentService paymentService;
     private final com.ospaulos.vupth.domain.client.service.ClientPenaltyService clientPenaltyService;
@@ -63,7 +64,7 @@ public class AttendanceIntentionController {
 
         IntentionResponse response = attendanceService.createIntention(
                 request.professionalId(), request.serviceItemIds(), request.desiredTime(), principal.getUserId(),
-                request.couponCampaignId());
+                request.couponCampaignId(), request.toleranceMinutes());
 
         // Pos-commit: a cabeca/timer de promocao se recalculam (a nova intencao pode ser a proxima a promover).
         promotionScheduler.reschedule();
@@ -80,6 +81,35 @@ public class AttendanceIntentionController {
             @AuthenticationPrincipal UserDetailsImpl principal) {
         log.info("INTENTION CONTROLLER AGENDA (professional) — professional={}", principal.getUserId());
         return ResponseEntity.ok(attendanceService.getProfessionalAgenda(principal.getUserId()));
+    }
+
+    /**
+     * POST /attendances/intentions/professional/me — agenda-pelo-profissional (DEC-299): o profissional agenda um cliente, com ou sem
+     * app, ate 90 dias. 409 AGENDA_CONFLICT com a lista dos conflitos; reenviar com {@code confirm_conflict} marca assim mesmo.
+     */
+    @PostMapping("/professional/me")
+    public ResponseEntity<IntentionResponse> bookByProfessional(
+            @RequestBody @Valid com.ospaulos.vupth.api.attendance.dto.request.ProfessionalBookingRequest request,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        IntentionResponse response = bookingService.create(principal.getUserId(), request);
+        promotionScheduler.reschedule();
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /** O profissional cancela um horario que ele marcou e que ainda nao entrou na fila. */
+    @DeleteMapping("/professional/me/{id}")
+    public ResponseEntity<Void> cancelByProfessional(@PathVariable("id") UUID id,
+                                                     @AuthenticationPrincipal UserDetailsImpl principal) {
+        bookingService.cancel(principal.getUserId(), id);
+        promotionScheduler.reschedule();
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Sugestao de nomes: os clientes que o proprio profissional ja atendeu ou agendou. */
+    @GetMapping("/professional/me/clients")
+    public ResponseEntity<java.util.List<com.ospaulos.vupth.api.attendance.dto.response.BookableClientResponse>> knownClients(
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.ok(bookingService.knownClients(principal.getUserId()));
     }
 
     /**
