@@ -7,14 +7,21 @@ on:
     paths-ignore:
       - '**/*.md'
       - '**/docs/**'
-  # ci-mais-rapido (BAK-13, DEC-206, 14/11): sem o gatilho pull_request. O PR dev -> main rodava o mvn
-  # de novo sobre o mesmo codigo que o push da dev acabara de rodar (2 rodadas por commit). O repositorio
-  # privado nao tem protecao de branch (plano gratuito): nenhum check obrigatorio dependia dele.
+  # fluxo-pr-por-item (DEC-276, 01/12): cada item vai por branch e PR para a dev, com merge por squash.
+  # O CI completo (mvn verify) roda no PR; o merge so sai com ele verde. No push da dev, depois do squash,
+  # fica so o que o PR nao faz: deploy no staging, Newman, Swagger e o rollback. O PR dev -> main (do
+  # Andre) nao entra aqui: o push da main ja roda o mvn antes do deploy de PROD (ci-mais-rapido, DEC-206).
+  pull_request:
+    branches: [ dev ]
+    paths-ignore:
+      - '**/*.md'
+      - '**/docs/**'
 
 # Um push na fila por branch; nunca cancela o que ja esta rodando (deploy/rollback pela metade).
+# No PR nao ha deploy: um commit novo na branch cancela a rodada velha do mesmo PR.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Necessario para empurrar as tags `homolog-last-good` / `prod-last-good`
 # (marcam o ultimo commit que passou em cada ambiente, usados no rollback).
@@ -34,34 +41,38 @@ jobs:
   # =========================
   # 🧪 TESTES LOCAIS (MAVEN)
   # =========================
-  # ci-mais-rapido (BAK-13): so no push da main, antes do deploy de PROD. Na dev o mvn verify ja rodou no
-  # PC (testar.sh, DEC-97: o Backend testa antes de cada push); aqui ele so repetia 6 a 10 min pagos.
+  # Roda no PR para a dev (DEC-276: o check que libera o merge) e no push da main, antes do deploy de PROD.
+  # No push da dev nao roda: o mesmo codigo ja passou no PR (ci-mais-rapido, BAK-13).
   # O staging continua provado pelo Newman pos-deploy (test-homolog), que so o CI faz.
   test:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Cushion. Com reuseForks=true (cache de contexto do Spring) a suite roda em poucos
     # minutos; o teto largo protege a 1a validacao e o crescimento futuro sem mascarar hang
     # real (se algo travar de verdade, ainda falha aqui em vez de silenciosamente).
     timeout-minutes: 30
 
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: vupth_db_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: vupth_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
+    # teste-igual-ao-github (DEC-286): o banco e o fuso vem de vupth-backend/scripts/teste.env, a mesma definicao do
+    # testar.sh do PC (imagem, max_connections e UTC). Sem o bloco services: ele nao aceita o -c max_connections.
     steps:
       - uses: actions/checkout@v7
+
+      - name: Definicao do teste (scripts/teste.env)
+        run: grep -E '^[A-Z_]+=' scripts/teste.env >> "$GITHUB_ENV"
+        working-directory: vupth-backend
+
+      - name: Banco de teste
+        run: |
+          docker run -d --name vupth_postgres_test -p 5432:5432 \
+            -e POSTGRES_DB="$TESTE_PG_DB" -e POSTGRES_USER="$TESTE_PG_USER" -e POSTGRES_PASSWORD="$TESTE_PG_PASSWORD" \
+            -e TZ="$TESTE_TZ" -e PGTZ="$TESTE_TZ" \
+            "$TESTE_PG_IMAGE" -c max_connections="$TESTE_PG_MAX_CONNECTIONS" -c timezone="$TESTE_TZ"
+          for _ in $(seq 1 30); do
+            docker exec vupth_postgres_test pg_isready -h 127.0.0.1 -U "$TESTE_PG_USER" -d "$TESTE_PG_DB" && exit 0
+            sleep 2
+          done
+          docker logs vupth_postgres_test
+          exit 1
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -79,7 +90,7 @@ jobs:
 
       # verify = mvn test + o jacoco:check (minimo de cobertura com catraca, DEC-7)
       - name: Run tests
-        run: mvn verify
+        run: TZ="$TESTE_TZ" mvn verify
         working-directory: vupth-backend
 
 

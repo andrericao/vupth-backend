@@ -41,10 +41,15 @@ public class CpfLock {
         return user != null && user.getCpf() != null && !user.getCpf().isBlank();
     }
 
-    /** Recebe dinheiro (dono ou profissional) e esta sem CPF. Cliente nunca fica pendente. */
+    /**
+     * Recebe dinheiro (dono ou profissional) e esta sem CPF, com o Asaas REAL ligado (prazo correndo ou vencido). Sem o Asaas REAL
+     * ligado (desligado, sandbox ou sem o dia da conexao) ninguem fica pendente: so ele pede o CPF (DEC-273, cpf-sem-asaas-ligado).
+     * Assim, pendente sempre vem com o {@code cpf_deadline}.
+     */
     @Transactional(readOnly = true)
     public boolean pending(UUID userId) {
-        if (userId == null || !(professionals.existsById(userId) || owners.existsById(userId))) {
+        if (userId == null || gateway.cpfLockStartsAt() == null
+                || !(professionals.existsById(userId) || owners.existsById(userId))) {
             return false;
         }
         return users.findById(userId).map(u -> !hasCpf(u)).orElse(false);

@@ -153,8 +153,12 @@ public interface AttendanceService {
      * cliente dono (por JWT). So enquanto {@code status = INTENTION} (400 {@code ATTENDANCE_INVALID_STATUS}
      * se ja promovido/cancelado); 403 se nao for o dono. Como a INTENTION esta fora da fila viva, o
      * cancelamento nao mexe em fila/broadcast.
+     *
+     * <p>DEC-211 (multa-ao-cancelar-agendamento): cancelar com menos de 1h do horario cobra como a saida
+     * da fila (R$ 3,00; com 30 min ou menos, R$ 5,00). {@code acknowledgedPenalty} e o "Sim" do aviso:
+     * sem ele, ou menor que o valor de agora, 409 {@code EXIT_PENALTY_NOT_ACKNOWLEDGED} com o valor certo.
      */
-    public void cancelIntention(UUID attendanceId, UUID clientId);
+    public void cancelIntention(UUID attendanceId, UUID clientId, java.math.BigDecimal acknowledgedPenalty);
 
     /** DEC-273: o sistema cancela o agendamento, sem multa (loja ou profissional travado pelo CPF). */
     void cancelIntentionWithoutFine(com.ospaulos.vupth.domain.attendance.model.Attendance attendance);

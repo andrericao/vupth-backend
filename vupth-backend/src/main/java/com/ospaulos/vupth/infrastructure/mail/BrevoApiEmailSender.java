@@ -84,15 +84,24 @@ public class BrevoApiEmailSender implements EmailSender {
 
     @Override
     public void send(String toEmail, String subject, String body) {
+        sendWithAttachment(toEmail, subject, body, null);
+    }
+
+    @Override
+    public void sendWithAttachment(String toEmail, String subject, String body, Attachment attachment) {
         if (ReservedEmailDomains.isReserved(toEmail)) {
             log.info("[MAIL:brevo] '{}' nao enviado para {}: dominio reservado de teste", subject, LogMask.email(toEmail));
             return;
         }
-        Map<String, Object> payload = Map.of(
+        Map<String, Object> payload = new java.util.HashMap<>(Map.of(
                 "sender", Map.of("email", from, "name", fromName),
                 "to", List.of(Map.of("email", toEmail)),
                 "subject", subject,
-                "textContent", body);
+                "textContent", body));
+        if (attachment != null) {
+            payload.put("attachment", List.of(Map.of("name", attachment.fileName(),
+                    "content", java.util.Base64.getEncoder().encodeToString(attachment.content()))));
+        }
         try {
             BrevoSendResponse response = restClient.post()
                     .uri(url)

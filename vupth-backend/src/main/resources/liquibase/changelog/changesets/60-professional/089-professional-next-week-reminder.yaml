@@ -1,0 +1,19 @@
+databaseChangeLog:
+  # agenda-liberada-e-solicitacao (DEC-302, 09/12): o profissional pode deixar de ver o lembrete de liberar a agenda da
+  # semana seguinte ("nao ver mais"). So acrescenta: coluna com default false.
+  - changeSet:
+      id: 089-professional-next-week-reminder-hidden
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists: {tableName: professional, columnName: next_week_reminder_hidden}
+      changes:
+        - addColumn:
+            tableName: professional
+            columns:
+              - column:
+                  name: next_week_reminder_hidden
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints: {nullable: false}
