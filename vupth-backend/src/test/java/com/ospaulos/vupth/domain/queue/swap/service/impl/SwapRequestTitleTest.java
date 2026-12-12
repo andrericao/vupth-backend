@@ -17,7 +17,7 @@ class SwapRequestTitleTest {
 
     private final ClientWaitCalculator calculator = mock(ClientWaitCalculator.class);
     private final QueueSwapServiceImpl service =
-            new QueueSwapServiceImpl(null, null, null, null, null, null, calculator);
+            new QueueSwapServiceImpl(null, null, null, null, null, null, calculator, null);
 
     @Test
     @DisplayName("com estimativa: a vez de quem pediu, no fuso da loja (UTC 17:00 = 14:00 em Brasilia)")
