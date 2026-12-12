@@ -41,6 +41,29 @@ public class QueueSwapServiceImpl implements QueueSwapService {
     private final QueueService queueService;
     private final QueueWebSocketPublisher publisher;
     private final com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher pushPublisher;
+    private final com.ospaulos.vupth.domain.queue.service.ClientWaitCalculator clientWaitCalculator;
+    private final com.ospaulos.vupth.domain.queue.lifecycle.SwapLifecycleService swapLifecycle;
+
+    private static final java.time.format.DateTimeFormatter HH_MM = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+    static final String SWAP_REQUEST_TITLE_FALLBACK = "Pedido de troca de posição";
+
+    /**
+     * convite-de-troca-com-horario (DEC-281): o titulo do push e "Trocar e ser atendido as HH:MM?", sem nome.
+     * HH:MM = quando quem recebe sera atendido se aceitar = a vez de quem pediu (a regra de duracao garante
+     * servicos compativeis), no fuso da loja. Sem estimativa, o titulo de antes.
+     */
+    String swapRequestTitle(Attendance proposer, OffsetDateTime now) {
+        java.util.OptionalInt wait = clientWaitCalculator.clientWaitMinutes(proposer, now);
+        if (wait.isEmpty()) {
+            return SWAP_REQUEST_TITLE_FALLBACK;
+        }
+        return swapRequestTitle(now.plusMinutes(wait.getAsInt()));
+    }
+
+    static String swapRequestTitle(OffsetDateTime servedAt) {
+        return "Trocar e ser atendido às "
+                + servedAt.atZoneSameInstant(com.ospaulos.vupth.domain.shared.BusinessClock.zone()).format(HH_MM) + "?";
+    }
 
     @Override
     public SwapRequestResponse propose(UUID proposerAttendanceId, UUID targetAttendanceId, UUID requesterClientId) {
@@ -83,7 +106,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
                     "SWAP_REQUESTED", proposer.getId(),
                     proposer.getEstablishment() != null ? proposer.getEstablishment().getId() : null,
                     "Um cliente pediu para trocar de posição com você na fila."));
-            pushPublisher.notifyUser(target.getClient().getId(), "Pedido de troca de posição",
+            pushPublisher.notifyUser(target.getClient().getId(), swapRequestTitle(proposer, OffsetDateTime.now()),
                     "Um cliente pediu para trocar de posição com você na fila.",
                     java.util.Map.of("type", "SWAP_REQUESTED", "attendanceId", proposer.getId().toString(),
                             "swapRequestId", String.valueOf(swap.getId())));
@@ -100,9 +123,8 @@ public class QueueSwapServiceImpl implements QueueSwapService {
         QueueSwapRequest swap = swapRepository.findByIdEager(swapRequestId)
                 .orElseThrow(() -> new SwapRequestNotFoundException(swapRequestId));
 
-        if (swap.getStatus() != SwapRequestStatus.PENDING) {
-            throw new SwapNotAllowedException("Esta proposta de troca não está mais pendente.");
-        }
+        // ciclo-do-pedido-de-troca (DEC-282): encerrada (ou que deixou de valer agora) -> 409 SWAP_UNAVAILABLE
+        swapLifecycle.assertRequestStillValid(swap, OffsetDateTime.now());
 
         Attendance proposer = swap.getProposer();
         Attendance target = swap.getTarget();
@@ -146,6 +168,8 @@ public class QueueSwapServiceImpl implements QueueSwapService {
             publisher.broadcastQueue(proposer.getEstablishment().getId());
         }
         notifyProposer(proposer, target, "SWAP_ACCEPTED", "Sua proposta de troca foi aceita.");
+        // DEC-282: quem aceitou mudou de vez — se tinha um pedido ativo, o dele morre
+        swapLifecycle.closeOwnRequestsOf(target.getId(), swap.getId());
 
         log.info("[Swap] respond — proposta {} ACCEPTED, posicoes trocadas", swapRequestId);
         return SwapRequestResponse.from(swap);
@@ -156,6 +180,9 @@ public class QueueSwapServiceImpl implements QueueSwapService {
     public List<SwapRequestResponse> listPendingForClient(UUID clientId) {
         return swapRepository.findByStatusInvolvingClient(clientId, SwapRequestStatus.PENDING)
                 .stream()
+                // DEC-282: mudar o servico nao encerra o pedido; quem o recebe so o ve com duracao compativel (D14)
+                .filter(s -> isProposer(s, clientId) || SwapDurationRule.compatible(
+                        s.getProposer().getEstimatedTotalMinutes(), s.getTarget().getEstimatedTotalMinutes()))
                 .map(SwapRequestResponse::from)
                 .toList();
     }
@@ -172,8 +199,13 @@ public class QueueSwapServiceImpl implements QueueSwapService {
             swap.setRespondedAt(OffsetDateTime.now());
         }
         swapRepository.saveAll(pending);
+        pending.forEach(swapLifecycle::announceRequestClosed);
         log.info("[Swap] expirePendingForAttendance — atendimento {} saiu da fila, {} proposta(s) CANCELLED",
                 attendanceId, pending.size());
+    }
+
+    private static boolean isProposer(QueueSwapRequest swap, UUID clientId) {
+        return swap.getProposer().getClient() != null && swap.getProposer().getClient().getId().equals(clientId);
     }
 
     // ─────────────────────────────────────────────────────────────

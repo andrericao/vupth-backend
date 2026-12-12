@@ -435,7 +435,7 @@ class SwapOfferInQueueIntegrationTest {
     }
 
     @Test @Order(34)
-    @DisplayName("Aceitar oferta ja consumida -> 422 (nao mais OPEN)")
+    @DisplayName("Aceitar oferta ja consumida -> 409 SWAP_UNAVAILABLE (DEC-282)")
     void accept_notOpen_422() throws Exception {
         Q a = enqueue(); // idx 0
         Q b = enqueue(); // idx 1
@@ -444,7 +444,7 @@ class SwapOfferInQueueIntegrationTest {
         assertThat(accept(a.token(), offer).getResponse().getStatus()).isEqualTo(200);
         // segunda tentativa (por A de novo) -> ja ACCEPTED
         MvcResult r = accept(a.token(), offer);
-        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
     }
 
     // ── Cancelar / listar minhas ──────────────────────────────────
