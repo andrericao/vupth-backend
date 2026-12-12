@@ -74,7 +74,7 @@ public class CouponCreditService {
     public void credit(UUID attendanceId) {
         Attendance a = attendanceRepository.findByIdEager(attendanceId).orElse(null);
         if (a == null || a.getStatus() != AttendanceStatus.FINISHED || a.getCouponCampaignId() == null
-                || a.getDiscount() == null || a.getDiscount().signum() <= 0 || a.isTest()
+                || a.getDiscount() == null || a.getDiscount().signum() <= 0 || a.isTest() || a.benefitsOnHold()
                 || creditRepository.existsByAttendanceId(attendanceId)) {
             return;
         }

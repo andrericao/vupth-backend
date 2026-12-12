@@ -214,6 +214,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/attendances/intentions/client/me").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/intentions").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/cut-requests").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.GET, "/attendances/*/start-code").hasRole("CLIENT") // DEC-303
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/start-confirmation").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/accept").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/refuse").hasRole("PROFESSIONAL")
                         // Intencao de atendimento (#4, fatia 3): dono edita/cancela a propria intencao

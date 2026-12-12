@@ -20029,6 +20029,87 @@
      "response": []
     },
     {
+     "name": "[ERRO] codigo de inicio sem token -> 401 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/00000000-0000-0000-0000-000000000000/start-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente codigo de inicio de atendimento inexistente -> 404 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/00000000-0000-0000-0000-000000000000/start-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente no relatorio de inicio sem codigo do Painel -> 403 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/start-without-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "cliente ve os pedidos aguardando -> 200 lista (DEC-302)",
      "event": [
       {

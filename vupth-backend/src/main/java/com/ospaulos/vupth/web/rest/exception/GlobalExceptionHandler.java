@@ -363,6 +363,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "PROFESSIONAL_AGENDA_FULL");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.startcode.StartCodeException.class)
+    public ResponseEntity<ErrorResponse> handleStartCode(
+            com.ospaulos.vupth.domain.attendance.startcode.StartCodeException ex, HttpServletRequest req) {
+        log.warn("[422] StartCode {} | {} {}", ex.code(), req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), ex.code());
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestNotPendingException.class)
     public ResponseEntity<ErrorResponse> handleCutRequestNotPending(
             com.ospaulos.vupth.domain.attendance.exception.CutRequestNotPendingException ex, HttpServletRequest req) {
