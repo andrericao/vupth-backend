@@ -154,8 +154,9 @@ public class PaymentGatewayService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.finance.repository.FinanceAccountRepository financeAccounts;
 
-    /** abatimento-da-divida (DEC-343); opcional nos testes de unidade. */
+    /** abatimento-da-divida (DEC-343); opcional nos testes de unidade. Lazy: divida → recursos → gateway fecharia um ciclo. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
     private com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService debtService;
 
     private BigDecimal pixFee() {
