@@ -709,28 +709,6 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         return sb.toString();
     }
 
-    private static final java.time.format.DateTimeFormatter HH_MM = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
-
-    /**
-     * DEC-292 (Andre, 02/12): o aviso a quem esta na fila sobre um pedido de fora da fila. HH:MM = o horario em que
-     * quem aceita seria atendido (o fim da fila); N = o que falta do prazo escolhido. Nao diz que vai para o fim.
-     * Sem horario estimavel, sai o "para HH:MM"; sem prazo (app antigo, vale ate o fim do dia), sai o "Vale por".
-     */
-    static String outOfQueueNotice(OffsetDateTime servedAt, OffsetDateTime expiresAt, OffsetDateTime now) {
-        StringBuilder sb = new StringBuilder("Solicitação de troca registrada. Gostaria de adiar seu atendimento");
-        if (servedAt != null) {
-            sb.append(" para ").append(servedAt.atZoneSameInstant(
-                    com.ospaulos.vupth.domain.shared.BusinessClock.zone()).format(HH_MM));
-        }
-        sb.append('?');
-        if (expiresAt != null) {
-            long seconds = java.time.Duration.between(now, expiresAt).getSeconds();
-            long minutes = Math.max(1, (seconds + 59) / 60); // arredonda para cima: 30 min recem-criado = "30"
-            sb.append(" Vale por ").append(minutes).append(minutes == 1 ? " minuto." : " minutos.");
-        }
-        return sb.toString();
-    }
-
     /**
      * Avisa um dos lados da troca (solicitante ou quem aceitou) no seu canal pessoal + push.
      * O {@code attendanceId} enviado e o do PROPRIO destinatario, para o app dele recarregar a posicao.
