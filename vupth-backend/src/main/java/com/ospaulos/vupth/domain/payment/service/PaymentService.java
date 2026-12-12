@@ -631,7 +631,9 @@ public class PaymentService {
             shownPenalties = ZERO;
             amount = shownServices;
         }
-        BaseUser keyOwner = pixKeyOwner(attendance);
+        // modal-com-gateway (DEC-337): com a cobranca do gateway, o cliente ve so o Pix dela; o do profissional ou da loja some
+        boolean gatewayForClient = forClient && attendance.getAsaasPaymentId() != null && attendance.getAsaasPixPayload() != null;
+        BaseUser keyOwner = gatewayForClient ? null : pixKeyOwner(attendance);
         String copyPaste = null;
         if (keyOwner != null) {
             // SPLIT_PIX: o Pix do profissional leva so o servico (a multa vai por outro Pix, ao app); fase de testes: o total
