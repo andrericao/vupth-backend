@@ -119,6 +119,22 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.contest(attendanceId, principal.getUserId(), body == null ? null : body.reason()));
     }
 
+    /**
+     * contestar-nao-recebi (DEC-304): formulario do cliente ({@code reason} e {@code file} opcionais, multipart ate 3 MB). Vai por
+     * e-mail ao VUPTH e o cliente deixa de ser bloqueado por este atendimento. 409 se nao esta pendente ou ja foi contestado.
+     */
+    @PostMapping(value = "/attendances/{attendanceId}/payment/not-received-contest", consumes = "multipart/form-data")
+    public ResponseEntity<PaymentResponse> contestNotReceived(
+            @PathVariable UUID attendanceId,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false) org.springframework.web.multipart.MultipartFile file,
+            @AuthenticationPrincipal UserDetailsImpl principal) throws java.io.IOException {
+        log.info("PAYMENT CONTROLLER NOT-RECEIVED-CONTEST {} by client={}", attendanceId, principal.getUserId());
+        return ResponseEntity.ok(paymentService.contestNotReceived(attendanceId, principal.getUserId(), reason,
+                file == null ? null : file.getBytes(), file == null ? null : file.getOriginalFilename(),
+                file == null ? null : file.getContentType()));
+    }
+
     @GetMapping("/clients/me/pending-payments")
     public ResponseEntity<PendingPaymentsResponse> pendingOfClient(@AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.ok(paymentService.pendingOfClient(principal.getUserId()));

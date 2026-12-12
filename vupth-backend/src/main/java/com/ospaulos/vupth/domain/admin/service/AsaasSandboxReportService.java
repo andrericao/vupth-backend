@@ -123,7 +123,7 @@ public class AsaasSandboxReportService {
         return new Line(paymentId, reference, billing, last.getStatus(), names, value, net, real,
                 attendance.getProReceives(), twoPercent, rounding, penalty, charged, leftover, appNet,
                 differenceCents != null && differenceCents != 0
-                        ? "O valor cobrado não é o corte, menos o cupom, mais a multa do atendimento." : null,
+                        ? "O valor cobrado não é o atendimento, menos o cupom, mais a multa do atendimento." : null,
                 service, discount, bonus, differenceCents);
     }
 

@@ -58,6 +58,33 @@ public class SmtpEmailSender implements EmailSender {
     }
 
     @Override
+    public void sendWithAttachment(String toEmail, String subject, String body, Attachment attachment) {
+        if (attachment == null) {
+            send(toEmail, subject, body);
+            return;
+        }
+        if (ReservedEmailDomains.isReserved(toEmail)) {
+            log.info("[MAIL:smtp] '{}' nao enviado para {}: dominio reservado de teste", subject, LogMask.email(toEmail));
+            return;
+        }
+        try {
+            var message = mailSender.createMimeMessage();
+            var helper = new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(from);
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(body);
+            helper.addAttachment(attachment.fileName(),
+                    new org.springframework.core.io.ByteArrayResource(attachment.content()), attachment.contentType());
+            mailSender.send(message);
+            log.info("[MAIL:smtp] '{}' enviado para {} com anexo", subject, LogMask.email(toEmail));
+        } catch (MailException | jakarta.mail.MessagingException e) {
+            log.error("[MAIL:smtp] falha ao enviar '{}' para {}: {}", subject, LogMask.email(toEmail), e.getMessage());
+            throw new EmailDeliveryException("Falha ao enviar e-mail", e);
+        }
+    }
+
+    @Override
     public void send(String toEmail, String subject, String body) {
         if (ReservedEmailDomains.isReserved(toEmail)) {
             log.info("[MAIL:smtp] '{}' nao enviado para {}: dominio reservado de teste", subject, LogMask.email(toEmail));

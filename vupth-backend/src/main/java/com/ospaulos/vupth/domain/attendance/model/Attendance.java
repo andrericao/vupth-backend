@@ -343,6 +343,30 @@ public class Attendance implements Serializable {
     @Column(name = "test", nullable = false)
     private boolean test;
 
+    /** codigo-de-inicio (DEC-303): o codigo de 3 digitos que o cliente informa ao profissional. Nulo ate o app do cliente pedir. */
+    @Column(name = "start_code", length = 3)
+    private String startCode;
+
+    /** Tentativas erradas do codigo; no teto, so o "Iniciar sem codigo". */
+    @Column(name = "start_code_attempts", nullable = false)
+    private int startCodeAttempts;
+
+    /** O profissional iniciou sem o codigo, com motivo (DEC-303). */
+    @Column(name = "started_without_code", nullable = false)
+    private boolean startedWithoutCode;
+
+    @Column(name = "start_without_code_reason", length = 300)
+    private String startWithoutCodeReason;
+
+    /** A resposta do cliente ao inicio sem codigo: nulo = nao respondeu; false = contestou. */
+    @Column(name = "start_client_confirmed")
+    private Boolean startClientConfirmed;
+
+    /** DEC-303: iniciado sem codigo e sem a confirmacao do cliente, o corte nao rende cupom, bonificacao nem premio. */
+    public boolean benefitsOnHold() {
+        return startedWithoutCode && !Boolean.TRUE.equals(startClientConfirmed);
+    }
+
     /** A rodada de teste (test_run) a que este atendimento pertence; nulo fora de teste. */
     @Column(name = "test_run_id")
     private UUID testRunId;

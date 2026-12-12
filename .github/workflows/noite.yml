@@ -1,0 +1,136 @@
+name: Noite
+
+# testes-da-noite (BAK-17, DEC-293, André 02/12): a suite inteira na dev, toda noite, sozinha.
+# - mvn verify completo (test + jacoco:check, DEC-7) e o Newman completo (fumaca essencial + colecao), o mesmo que o
+#   testar.sh roda no PC, num backend local (docker compose dev), sem tocar no staging.
+# - No PR o mvn continua completo, como hoje (testar.sh no PC antes do push): so a noite e nova.
+# - Nao roda se a dev nao mudou desde a ultima noite verde (marca em cache pela sha da dev).
+# - O log vai no artifact noite-<run_id> (noite.log); o ../vupth-docs/tools/resultado-da-noite.sh le esta rodada de
+#   manha e escreve a falha na aba do Backend.
+#
+# Atencao: o GitHub so dispara o `schedule` com este arquivo na branch padrao (main). Ate o André levar a dev para a
+# main, a noite so roda a mao (workflow_dispatch).
+on:
+  schedule:
+    # 03h de Brasilia.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: noite
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  suite-completa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: vupth-backend
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+
+      # No `schedule`, o github.sha e o da main; a marca usa o da dev que veio no checkout.
+      - name: Sha da dev
+        id: dev
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Ja passou nesta sha?
+        id: marca
+        uses: actions/cache/restore@v6
+        with:
+          path: vupth-backend/.noite-verde
+          key: noite-verde-${{ steps.dev.outputs.sha }}
+          lookup-only: true
+
+      - if: steps.marca.outputs.cache-hit == 'true'
+        run: echo "A dev nao mudou desde a ultima noite verde; nada a rodar."
+
+      # O mesmo banco do testar.sh (dados do application-test.properties, max_connections=300).
+      - name: Banco de teste
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: |
+          docker run -d --name vupth_postgres_test \
+            -e POSTGRES_DB=vupth_db_test -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=vupth_test \
+            -p 5432:5432 postgres:16-alpine -c max_connections=300
+          for _ in $(seq 1 30); do
+            docker exec vupth_postgres_test pg_isready -h 127.0.0.1 -U postgres -d vupth_db_test && exit 0
+            sleep 2
+          done
+          echo "::error::o banco de teste nao respondeu em 60 s"; exit 1
+
+      - name: Set up JDK 21
+        if: steps.marca.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Restore JWT keys
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p src/main/resources/keys
+          echo "${{ secrets.JWT_PRIVATE_KEY_B64 }}" | base64 -d > src/main/resources/keys/private.key
+          echo "${{ secrets.JWT_PUBLIC_KEY_B64 }}"  | base64 -d > src/main/resources/keys/public.key
+
+      - name: mvn verify (suite inteira)
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: |
+          echo "=== mvn verify — dev ${{ steps.dev.outputs.sha }} ===" | tee noite.log
+          mvn -B clean verify 2>&1 | tee -a noite.log
+
+      # O backend local do testar.sh: a imagem do Dockerfile (com as chaves restauradas acima) e o postgres do dev.
+      - name: Backend local (docker compose dev)
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: |
+          docker compose -f docker-compose.dev.yml up -d --build backend 2>&1 | tee -a noite.log
+          for _ in $(seq 1 60); do
+            curl -fs http://localhost:8080/actuator/health | grep -q '"UP"' && exit 0
+            sleep 5
+          done
+          { echo "backend_dev nao ficou UP em 5 min"; docker logs --tail 200 vupth_backend_dev 2>&1; } | tee -a noite.log
+          exit 1
+
+      - name: Instala o Newman
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: npm install -g newman
+
+      - name: Newman — fumaca (essencial)
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: |
+          echo "=== newman essencial ===" | tee -a noite.log
+          timeout 300 newman run postman/essencial.collection.json --env-var "base_url=http://localhost:8080" \
+            --reporters cli 2>&1 | tee -a noite.log
+
+      - name: Newman — colecao completa
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: |
+          echo "=== newman colecao ===" | tee -a noite.log
+          newman run postman/collection.json --env-var "base_url=http://localhost:8080" \
+            --reporters cli 2>&1 | tee -a noite.log
+
+      - name: Log da rodada
+        if: always() && steps.marca.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: noite-${{ github.run_id }}
+          path: vupth-backend/noite.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Marca a noite verde
+        if: steps.marca.outputs.cache-hit != 'true'
+        run: mkdir -p .noite-verde && echo "${{ steps.dev.outputs.sha }}" > .noite-verde/sha
+
+      - if: steps.marca.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: vupth-backend/.noite-verde
+          key: noite-verde-${{ steps.dev.outputs.sha }}

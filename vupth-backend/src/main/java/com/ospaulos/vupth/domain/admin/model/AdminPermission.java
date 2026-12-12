@@ -21,7 +21,7 @@ public enum AdminPermission {
         if (path == null) {
             return null;
         }
-        if (path.startsWith("/admin/overview") || path.startsWith("/admin/series")) {
+        if (path.startsWith("/admin/overview") || path.startsWith("/admin/series") || path.startsWith("/admin/indicators")) {
             return OVERVIEW;
         }
         if (path.startsWith("/admin/users-admin") || path.startsWith("/admin/invitations")) {

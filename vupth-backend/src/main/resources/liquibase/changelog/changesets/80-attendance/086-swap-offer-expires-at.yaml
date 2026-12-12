@@ -1,0 +1,15 @@
+databaseChangeLog:
+  # pedido-de-fora-da-fila (DEC-289, 01/12): quem pede de fora da fila informa quanto espera (30, 60 ou 120 min).
+  # O pedido morre nesse prazo. So acrescenta: a coluna e nula para o pedido de dentro da fila e para os antigos.
+  - changeSet:
+      id: 086-swap-offer-expires-at
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists: {tableName: swap_offer, columnName: expires_at}
+      changes:
+        - addColumn:
+            tableName: swap_offer
+            columns:
+              - column: {name: expires_at, type: "TIMESTAMP WITH TIME ZONE"}
