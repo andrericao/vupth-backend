@@ -9,9 +9,20 @@ import java.util.UUID;
  *
  * Ativo = atendimento em {@code SCHEDULED}, {@code LATE}, {@code IN_PROGRESS} ou {@code PAUSED}.
  * Mapeada para HTTP 409 com code ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES.
+ *
+ * <p>mensagem-fechar-loja-com-fila (01/12): a mensagem e a que o app mostra ao dono.</p>
  */
 public class EstablishmentHasActiveAttendancesException extends RuntimeException {
+    public static final String MESSAGE = "Não é possível fechar o estabelecimento com clientes na fila.";
+
+    private final UUID establishmentId;
+
     public EstablishmentHasActiveAttendancesException(UUID id) {
-        super("Establishment " + id + " não pode fechar: há atendimento ativo ou fila de espera.");
+        super(MESSAGE);
+        this.establishmentId = id;
+    }
+
+    public UUID getEstablishmentId() {
+        return establishmentId;
     }
 }

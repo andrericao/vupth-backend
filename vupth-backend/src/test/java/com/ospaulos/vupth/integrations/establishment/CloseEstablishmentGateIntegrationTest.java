@@ -125,7 +125,8 @@ class CloseEstablishmentGateIntegrationTest {
                         .header("Authorization", ownerToken)
                         .content("{\"openStatus\":\"CLOSED\"}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES"));
+                .andExpect(jsonPath("$.code").value("ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES"))
+                .andExpect(jsonPath("$.message").value("Não é possível fechar o estabelecimento com clientes na fila."));
 
         // não mudou de status: continua OPEN
         assertThat(establishmentRepository.findById(UUID.fromString(establishmentId)).orElseThrow()
