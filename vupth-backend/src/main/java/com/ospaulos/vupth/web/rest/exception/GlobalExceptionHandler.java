@@ -1130,6 +1130,15 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), "APP_FEATURE_NOT_FOUND");
     }
 
+    /** aceite-dos-termos-da-virada (DEC-323): o app mandou o "Li" de uma versao velha dos termos. */
+    @ExceptionHandler(com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.class)
+    public ResponseEntity<ErrorResponse> handleTermsVersionOutdated(
+            com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException ex, HttpServletRequest req) {
+        log.warn("[409] {} | {} {}", com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.CODE, req.getMethod(),
+                req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.CODE);
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.referral.exception.ReferralException.class)
     public ResponseEntity<ErrorResponse> handleReferral(
             com.ospaulos.vupth.domain.referral.exception.ReferralException ex, HttpServletRequest req) {
