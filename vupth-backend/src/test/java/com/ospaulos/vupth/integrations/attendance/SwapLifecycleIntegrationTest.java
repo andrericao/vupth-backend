@@ -312,8 +312,8 @@ class SwapLifecycleIntegrationTest {
     }
 
     @Test @Order(7)
-    @DisplayName("prazo: vive ate o inicio previsto de quem pediu; em zero, a varredura encerra")
-    void timeUpAtRequesterStart() throws Exception {
+    @DisplayName("DEC-294: sem prazo — com a previsao em zero (profissional livre) o pedido segue vivo")
+    void noTimeUpAtRequesterStart() throws Exception {
         clearQueue();
         Q y = enqueue();
         Q x = enqueue();
@@ -330,10 +330,8 @@ class SwapLifecycleIntegrationTest {
         attendanceRepository.save(ahead);
 
         lifecycle.sweep(OffsetDateTime.now());
-        assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
-        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.CANCELLED);
-        assertThat(closedSentTo(x.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
-        assertThat(closedSentTo(x.clientId(), "SWAP_REQUEST_CLOSED", swap)).isTrue();
+        assertThat(offerStatus(offer)).as("x e o primeiro, previsao zero: segue vivo").isEqualTo(SwapOfferStatus.OPEN);
+        assertThat(requestStatus(swap)).isEqualTo(SwapRequestStatus.PENDING);
     }
 
     @Test @Order(8)

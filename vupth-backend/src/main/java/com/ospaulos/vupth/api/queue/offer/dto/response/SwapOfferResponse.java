@@ -33,7 +33,9 @@ public record SwapOfferResponse(
         OffsetDateTime createdAt,
         OffsetDateTime respondedAt,
         OffsetDateTime offeredTime,
-        OffsetDateTime expiresAt
+        OffsetDateTime expiresAt,
+        boolean mine,
+        Integer arrivalNoticeMinutes
 ) {
     /** Sem fila em maos: dentro da fila, a previsao do solicitante; de fora, sem horario. */
     public static SwapOfferResponse from(SwapOffer o) {
@@ -44,12 +46,18 @@ public record SwapOfferResponse(
     }
 
     public static SwapOfferResponse from(SwapOffer o, OffsetDateTime offeredTime) {
+        return from(o, offeredTime, true, null);
+    }
+
+    /** {@code mine=false}: a visao de quem recebe, sem os ids de quem pediu (DEC-294). */
+    public static SwapOfferResponse from(SwapOffer o, OffsetDateTime offeredTime, boolean mine,
+                                         Integer arrivalNoticeMinutes) {
         return new SwapOfferResponse(
                 o.getId(),
                 o.getStatus(),
                 o.getDirection(),
-                o.getRequesterClient() != null ? o.getRequesterClient().getId() : null,
-                o.getRequesterAttendance() != null ? o.getRequesterAttendance().getId() : null,
+                mine && o.getRequesterClient() != null ? o.getRequesterClient().getId() : null,
+                mine && o.getRequesterAttendance() != null ? o.getRequesterAttendance().getId() : null,
                 o.getProfessional() != null ? o.getProfessional().getId() : null,
                 o.getEstablishment() != null ? o.getEstablishment().getId() : null,
                 o.getServiceItems() == null ? List.of()
@@ -58,7 +66,9 @@ public record SwapOfferResponse(
                 o.getCreatedAt(),
                 o.getRespondedAt(),
                 offeredTime,
-                o.getExpiresAt()
+                o.getExpiresAt(),
+                mine,
+                mine ? null : arrivalNoticeMinutes
         );
     }
 }

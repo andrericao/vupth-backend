@@ -684,9 +684,9 @@ public class AttendanceController {
         return ResponseEntity.ok(suddenDropService.needMoreTime(attendanceId, principal.getUserId()));
     }
 
-    /** DEC-128 "passar a vez": propoe a troca com o proximo da fila; sem o aceite dele, nada muda. */
+    /** DEC-128 "passar a vez" (app antigo; DEC-294): cria o pedido de troca aberto para adiar. */
     @PostMapping("/{attendanceId}/sudden-drop/pass-turn")
-    public ResponseEntity<com.ospaulos.vupth.api.queue.swap.dto.response.SwapRequestResponse> suddenDropPassTurn(
+    public ResponseEntity<com.ospaulos.vupth.api.queue.offer.dto.response.SwapOfferResponse> suddenDropPassTurn(
             @PathVariable UUID attendanceId, @AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(suddenDropService.passTurn(attendanceId, principal.getUserId()));

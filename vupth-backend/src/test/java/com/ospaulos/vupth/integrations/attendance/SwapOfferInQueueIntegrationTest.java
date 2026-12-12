@@ -69,6 +69,7 @@ class SwapOfferInQueueIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired ServiceItemRepository serviceItemRepository;
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
+    @Autowired com.ospaulos.vupth.domain.queue.offer.service.SwapOfferWaveService waves;
 
     /** Mockado para conferir que o accept avisa os DOIS lados (o WS pessoal segue o mesmo caminho). */
     @MockBean PushNotificationPublisher pushPublisher;
@@ -279,28 +280,29 @@ class SwapOfferInQueueIntegrationTest {
     }
 
     @Test @Order(15)
-    @DisplayName("pedido-de-troca-traz-horario: offeredTime = previsao do solicitante (criar, /me e lista)")
+    @DisplayName("pedido-de-troca-traz-horario: offeredTime = inicio previsto do solicitante (criar, /me e lista; DEC-294)")
     void offeredTime_isRequesterSlot() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
         MvcResult r = createInQueue(b.token(), b.id(), SwapOfferDirection.EARLIER);
         assertThat(r.getResponse().getStatus()).isEqualTo(201);
         String offer = new JSONObject(r.getResponse().getContentAsString()).getString("id");
-        OffsetDateTime bSlot = attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().getScheduledTime();
+        // b espera o atendimento de a (30 min): a previsao, nao a chave de ordem da fila
+        OffsetDateTime bSlot = OffsetDateTime.now().plusMinutes(30);
 
         OffsetDateTime created = OffsetDateTime.parse(
                 new JSONObject(r.getResponse().getContentAsString()).getString("offeredTime"));
-        assertThat(created.toInstant()).isEqualTo(bSlot.toInstant());
+        assertThat(created.toInstant()).isCloseTo(bSlot.toInstant(), org.assertj.core.api.Assertions.within(2, java.time.temporal.ChronoUnit.MINUTES));
 
         JSONArray mine = new JSONArray(mvc.perform(get("/swap-offers/me").header("Authorization", b.token()))
                 .andReturn().getResponse().getContentAsString());
         assertThat(OffsetDateTime.parse(mine.getJSONObject(0).getString("offeredTime")).toInstant())
-                .isEqualTo(bSlot.toInstant());
+                .isCloseTo(bSlot.toInstant(), org.assertj.core.api.Assertions.within(2, java.time.temporal.ChronoUnit.MINUTES));
 
         JSONArray acceptable = listAcceptable(a.token());
         assertThat(listContains(acceptable, offer)).isTrue();
         assertThat(OffsetDateTime.parse(acceptable.getJSONObject(0).getString("offeredTime")).toInstant())
-                .isEqualTo(bSlot.toInstant());
+                .isCloseTo(bSlot.toInstant(), org.assertj.core.api.Assertions.within(2, java.time.temporal.ChronoUnit.MINUTES));
     }
 
     // ── Listar (elegibilidade por posicao/direcao) ────────────────
@@ -339,6 +341,7 @@ class SwapOfferInQueueIntegrationTest {
         Mockito.clearInvocations(pushPublisher);
 
         String offerId = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
+        waves.fireWave(UUID.fromString(offerId), 0, "msg"); // DEC-294: o push sai na onda
 
         assertThat(pushedTypesFor(UUID.fromString(a.clientId()))).as("A (frente) avisado").contains("SWAP_OFFER_CREATED");
         // DEC-321 (BAK-17): o push leva o offerId, para o "Trocar" da notificacao aceitar dali
@@ -362,7 +365,8 @@ class SwapOfferInQueueIntegrationTest {
         Q c = enqueue(); // idx 2
         Mockito.clearInvocations(pushPublisher);
 
-        createInQueueId(b.token(), b.id(), SwapOfferDirection.LATER);
+        String id = createInQueueId(b.token(), b.id(), SwapOfferDirection.LATER);
+        waves.fireWave(UUID.fromString(id), 0, "msg"); // DEC-294: o push sai na onda
 
         assertThat(pushedTypesFor(UUID.fromString(c.clientId()))).as("C (atras) avisado").contains("SWAP_OFFER_CREATED");
         assertNoPush(a.clientId());
@@ -452,10 +456,11 @@ class SwapOfferInQueueIntegrationTest {
     // ── D14: duracao compativel (ate 10 min de diferenca) ─────────
 
     @Test @Order(35)
-    @DisplayName("D14: 30 min x 2h -> a oferta nao aparece na lista e o aceite da 422 QUEUE_SWAP_DURATION_INCOMPATIBLE")
+    @DisplayName("D14: 30 min x 2h, fora do vizinho -> a oferta nao aparece na lista e o aceite da 422 QUEUE_SWAP_DURATION_INCOMPATIBLE")
     void accept_incompatibleDuration_422() throws Exception {
         Q a = enqueue();                     // idx 0, 30 min
-        Q b = enqueue(longServiceItemIds);   // idx 1, 120 min
+        Q m = enqueue();                     // idx 1 (DEC-294: o vizinho troca com qualquer duracao)
+        Q b = enqueue(longServiceItemIds);   // idx 2, 120 min
 
         String offer = createInQueueId(b.token(), b.id(), SwapOfferDirection.EARLIER);
         assertThat(listContains(listAcceptable(a.token()), offer))
@@ -467,7 +472,8 @@ class SwapOfferInQueueIntegrationTest {
                 .isEqualTo("QUEUE_SWAP_DURATION_INCOMPATIBLE");
 
         assertThat(waitingIndexOf(a.id())).as("a fila nao muda").isZero();
-        assertThat(waitingIndexOf(b.id())).isEqualTo(1);
+        assertThat(waitingIndexOf(m.id())).isEqualTo(1);
+        assertThat(waitingIndexOf(b.id())).isEqualTo(2);
         assertThat(swapOfferRepository.findById(UUID.fromString(offer)).orElseThrow().getStatus())
                 .as("a oferta continua aberta").isEqualTo(SwapOfferStatus.OPEN);
     }
