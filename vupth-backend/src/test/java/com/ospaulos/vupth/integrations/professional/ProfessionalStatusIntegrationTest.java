@@ -83,6 +83,25 @@ class ProfessionalStatusIntegrationTest {
     }
 
     @Test
+    @Order(1)
+    @DisplayName("profissional-nasce-fora (DEC-344): o dono que vira profissional nasce Fora, com e sem servico, e nao aceita novos")
+    void newProfessionalStartsOff() throws Exception {
+        for (String token : new String[]{profToken, noServiceToken}) {
+            mvc.perform(get("/professional/me").header("Authorization", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.work_status").value("OFF"));
+        }
+        // a tela de filas do Partner le a lista de profissionais da loja: Fora e sem aceitar novos
+        mvc.perform(get("/establishment/" + establishmentId + "/professionals").header("Authorization", profToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].work_status").value("OFF"))
+                .andExpect(jsonPath("$[0].accepting_new").value(false));
+        mvc.perform(get("/establishment/id/" + establishmentId).header("Authorization", profToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.open_status").value(org.hamcrest.Matchers.not("OPEN")));
+    }
+
+    @Test
     @Order(10)
     @DisplayName("com servico: WORKING -> ON_BREAK -> OFF, todos 200 e refletidos no GET /me")
     void happyPath_transitions() throws Exception {
