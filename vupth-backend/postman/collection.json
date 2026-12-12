@@ -3746,6 +3746,86 @@
        }
       }
      ]
+    },
+    {
+     "name": "GET professional me reports queue (prof, DEC-310)",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/professional/me/reports/queue",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "professional",
+        "me",
+        "reports",
+        "queue"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200 - relatorio da fila (DEC-310)\", () => pm.response.to.have.status(200));",
+         "pm.test(\"traz saida, queda e previsao\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r).to.have.property(\"position_shown\");",
+         "  pm.expect(r.left).to.have.property(\"total\");",
+         "  pm.expect(r.left.items).to.be.an(\"array\");",
+         "  pm.expect(r.sudden_drop.responses).to.have.all.keys(\"OK\",\"NEED_TIME\",\"PASS_TURN\",\"LEFT\",\"VACANCY_TAKEN\",\"NO_RESPONSE\");",
+         "  pm.expect(r.forecast).to.have.property(\"attendances\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "GET professional me reports queue sem login -> 401",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base_url}}/professional/me/reports/queue",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "professional",
+        "me",
+        "reports",
+        "queue"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401 - sem login\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ]
     }
    ]
   },
@@ -11528,6 +11608,45 @@
        "type": "noauth"
       }
      }
+    },
+    {
+     "name": "[ERRO] contestar nao recebido com atendimento ja pago -> 409 PAYMENT_INVALID_STATUS (DEC-304)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409 ou 403', () => pm.expect(pm.response.code).to.be.oneOf([409, 403]));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/{{attendance_id_pix}}/payment/not-received-contest",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "reason",
+         "value": "teste",
+         "type": "text"
+        }
+       ]
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -19879,6 +19998,116 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "[ERRO] cliente nos indicadores do Painel -> 403 (indicadores-por-periodo)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/indicators",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] codigo de inicio sem token -> 401 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/00000000-0000-0000-0000-000000000000/start-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente codigo de inicio de atendimento inexistente -> 404 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/00000000-0000-0000-0000-000000000000/start-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente no relatorio de inicio sem codigo do Painel -> 403 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/start-without-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -23232,13 +23461,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] aceitar oferta ja consumida -> 422",
+     "name": "[ERRO] aceitar oferta ja consumida -> 409 SWAP_UNAVAILABLE",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code SWAP_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"SWAP_UNAVAILABLE\"));"
         ],
         "type": "text/javascript"
        }
@@ -23924,13 +24154,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] aceitar a oferta de fora ja consumida -> 422",
+     "name": "[ERRO] aceitar a oferta de fora ja consumida -> 409 SWAP_UNAVAILABLE",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code SWAP_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"SWAP_UNAVAILABLE\"));"
         ],
         "type": "text/javascript"
        }
