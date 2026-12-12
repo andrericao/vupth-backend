@@ -192,6 +192,7 @@ class AttendanceIntegrationTest {
                 .andExpect(jsonPath("$.status").value("SCHEDULED"))
                 .andExpect(jsonPath("$.establishmentId").value(establishmentId))
                 .andExpect(jsonPath("$.clientId").value(clientId))
+                .andExpect(jsonPath("$.has_app").value(true)) // DEC-313: cliente com conta
                 .andExpect(jsonPath("$.services").isArray())
                 .andDo(print())
                 .andReturn();
@@ -242,6 +243,8 @@ class AttendanceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                // DEC-313: o convidado nao tem o app
+                .andExpect(jsonPath("$.attendancesInQueue[?(@.clientName == 'John Guest')].has_app").value(false))
                 .andDo(print());
     }
 

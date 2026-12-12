@@ -1,0 +1,28 @@
+databaseChangeLog:
+  # codigo-de-inicio (DEC-303, 09/12): o codigo de 3 digitos que o cliente informa ao profissional para o atendimento comecar,
+  # as tentativas erradas, o inicio sem codigo (com motivo) e a resposta do cliente a ele. So acrescenta: colunas nulas ou com
+  # default.
+  - changeSet:
+      id: 089-attendance-start-code
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists: {tableName: attendance, columnName: start_code}
+      changes:
+        - addColumn:
+            tableName: attendance
+            columns:
+              - column: {name: start_code, type: VARCHAR(3)}
+              - column:
+                  name: start_code_attempts
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints: {nullable: false}
+              - column:
+                  name: started_without_code
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints: {nullable: false}
+              - column: {name: start_without_code_reason, type: VARCHAR(300)}
+              - column: {name: start_client_confirmed, type: BOOLEAN}

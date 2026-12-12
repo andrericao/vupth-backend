@@ -20,7 +20,9 @@ public record PendingPaymentsResponse(
             @JsonProperty("amount") BigDecimal amount,
             @JsonProperty("professional_name") String professionalName,
             @JsonProperty("establishment_name") String establishmentName,
-            @JsonProperty("finished_at") OffsetDateTime finishedAt
+            @JsonProperty("finished_at") OffsetDateTime finishedAt,
+            // contestar-nao-recebi (DEC-304): contestado nao bloqueia o cliente
+            @JsonProperty("contested") boolean contested
     ) {
     }
 }

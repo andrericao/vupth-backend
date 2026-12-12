@@ -173,6 +173,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/establishment/mine").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional/me/reports").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/professional/me/reports/queue").hasRole("PROFESSIONAL") // DEC-310
                         .requestMatchers("/professional/me/fee-notice/**").hasRole("PROFESSIONAL") // chave-profissional-paga-taxa
                         .requestMatchers(HttpMethod.GET, "/professional/me").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/establishment/*/affiliations").hasRole("OWNER")
@@ -209,6 +210,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/attendances/intentions/client/me").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/intentions").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/cut-requests").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.GET, "/attendances/*/start-code").hasRole("CLIENT") // DEC-303
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/start-confirmation").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/accept").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/refuse").hasRole("PROFESSIONAL")
                         // Intencao de atendimento (#4, fatia 3): dono edita/cancela a propria intencao
@@ -225,6 +228,7 @@ public class SecurityConfig {
                         // pagamento-pix (10/10): a parte certa (cliente, profissional ou dono) e checada no PaymentService
                         .requestMatchers(HttpMethod.GET, "/attendances/*/payment").authenticated()
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/claim").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/payment/not-received-contest").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/confirm").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers(HttpMethod.GET, "/clients/me/pending-payments").hasRole("CLIENT")
                         .requestMatchers("/clients/me/penalties/**").hasRole("CLIENT")

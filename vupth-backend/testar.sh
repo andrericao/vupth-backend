@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Teste do Andre antes do push (DEC-22 · log-do-teste): mvn verify (test + cobertura) e, verde, o newman local.
-# Na dev o CI nao roda mais o mvn (BAK-13): este script e a unica prova antes do push.
+# O CI roda o mesmo mvn verify no PR para a dev (DEC-276), com a mesma definicao (scripts/teste.env, DEC-286).
 #
 #   bash testar.sh                      # suite inteira + newman
 #   bash testar.sh -Dtest='*Establishment*'   # so as classes que casam + newman
@@ -32,6 +32,15 @@ if [[ -z "${VUPTH_TESTAR_COPIA:-}" && "${VUPTH_TESTAR_PASTA:-0}" != 1 ]]; then
   exit $rc
 fi
 LOGS="${VUPTH_TESTAR_COPIA:-$(pwd)}/.logs-teste"
+
+# teste-igual-ao-github (DEC-286): imagem e limite do banco e o fuso vem da definicao unica (scripts/teste.env), a mesma
+# do ci.yml. O PC roda em Sao Paulo; o teste roda em UTC, como as maquinas do GitHub.
+set -a
+# shellcheck source=scripts/teste.env
+. scripts/teste.env
+set +a
+export TZ="$TESTE_TZ"
+PG_ASSINATURA="$TESTE_PG_IMAGE max_connections=$TESTE_PG_MAX_CONNECTIONS TZ=$TESTE_TZ"
 mkdir -p "$LOGS"
 
 # fila-de-testes (DEC-36, 11/10): os conteineres que o script sobe saem no fim (parados e removidos), passando ou
@@ -87,18 +96,19 @@ if (( ! ESSENCIAL )); then
 banco() {
   local tmp
   tmp=$(mktemp)
-  # Container de antes do max_connections=300 (o limite so vale na criacao): recria — o banco de teste e descartavel.
+  # Container criado com outra definicao (imagem, limite ou fuso; so valem na criacao): recria — o banco de teste e descartavel.
   if docker inspect vupth_postgres_test >/dev/null 2>&1 \
-      && ! docker inspect -f '{{join .Config.Cmd " "}}' vupth_postgres_test | grep -q 'max_connections=300'; then
-    echo "Recriando o vupth_postgres_test com max_connections=300 ..."
+      && [[ "$(docker inspect -f '{{index .Config.Labels "vupth.teste"}}' vupth_postgres_test 2>/dev/null)" != "$PG_ASSINATURA" ]]; then
+    echo "Recriando o vupth_postgres_test com a definicao de scripts/teste.env ($PG_ASSINATURA) ..."
     docker rm -f vupth_postgres_test >/dev/null 2>&1
   fi
   if ! docker inspect vupth_postgres_test >/dev/null 2>&1; then
-    echo "Criando o container vupth_postgres_test (postgres:16-alpine, porta 5432) ..."
-    if ! docker run -d --name vupth_postgres_test \
+    echo "Criando o container vupth_postgres_test ($PG_ASSINATURA, porta 5432) ..."
+    if ! docker run -d --name vupth_postgres_test --label "vupth.teste=$PG_ASSINATURA" \
         -v vupth_pg_teste:/var/lib/postgresql/data \
-        -e POSTGRES_DB=vupth_db_test -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=vupth_test \
-        --restart no -p 5432:5432 postgres:16-alpine -c max_connections=300 >"$tmp" 2>&1; then
+        -e POSTGRES_DB="$TESTE_PG_DB" -e POSTGRES_USER="$TESTE_PG_USER" -e POSTGRES_PASSWORD="$TESTE_PG_PASSWORD" \
+        -e TZ="$TESTE_TZ" -e PGTZ="$TESTE_TZ" \
+        --restart no -p 5432:5432 "$TESTE_PG_IMAGE" -c max_connections="$TESTE_PG_MAX_CONNECTIONS" -c timezone="$TESTE_TZ" >"$tmp" 2>&1; then
       { echo "banco de teste: nao deu para criar o container vupth_postgres_test (a porta 5432 esta ocupada?)"; cat "$tmp"; } > "$tmp.log"
       falhou mvn "$tmp.log"
     fi

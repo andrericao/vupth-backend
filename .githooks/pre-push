@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# bloquear-push-na-main (DEC-284, 01/12): a main so recebe por PR do Andre. O git passa a cada linha da
+# entrada padrao "<ref local> <sha local> <ref remota> <sha remoto>"; qualquer destino refs/heads/main
+# recusa o push inteiro, antes de qualquer teste. Push de branch e da dev passa. O CI do GitHub nao e afetado.
+# Ativar (uma vez, na pasta do repositorio): git config core.hooksPath .githooks
+set -u
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [[ "$remote_ref" == "refs/heads/main" ]]; then
+    echo "❌ push recusado: a main só recebe por PR do André." >&2
+    exit 1
+  fi
+done
+
+exit 0

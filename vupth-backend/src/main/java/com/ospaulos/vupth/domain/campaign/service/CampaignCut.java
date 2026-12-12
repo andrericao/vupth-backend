@@ -46,7 +46,8 @@ public final class CampaignCut {
      * Corte de teste (DEC-106) nao gera repasse.
      */
     public static boolean paysProfessional(Attendance a) {
-        if (a.getCouponCampaignId() == null || a.getDiscount() == null || a.getDiscount().signum() <= 0 || a.isTest()) {
+        if (a.getCouponCampaignId() == null || a.getDiscount() == null || a.getDiscount().signum() <= 0 || a.isTest()
+                || a.benefitsOnHold()) {
             return false;
         }
         if (a.getProReceives() == null) {

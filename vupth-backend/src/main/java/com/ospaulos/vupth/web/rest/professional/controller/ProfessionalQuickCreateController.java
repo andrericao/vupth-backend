@@ -85,6 +85,7 @@ public class ProfessionalQuickCreateController {
     private final ProfessionalRepository         professionalRepository;
     private final ServiceItemRepository          serviceItemRepository;
     private final ReportService                  reportService;
+    private final com.ospaulos.vupth.domain.report.service.impl.QueueReportService queueReportService;
     private final QueueWebSocketPublisher        queuePublisher;
     private final PushNotificationPublisher      pushPublisher;
     private final com.ospaulos.vupth.domain.establishment.service.EstablishmentAutoCloseScheduler autoCloseScheduler;
@@ -294,6 +295,21 @@ public class ProfessionalQuickCreateController {
         ProfessionalReportResponse response =
                 reportService.getProfessionalReport(principal.getUserId(), dateFrom, dateTo);
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * GET /professional/me/reports/queue?dateFrom=&dateTo= — dados-da-fila-no-relatorio (DEC-310): a saida da fila, a resposta
+     * a queda brusca e a previsao ao longo do tempo. A posicao so vem com a exibicao de posicao ligada.
+     *
+     * Auth: ROLE_PROFESSIONAL
+     */
+    @GetMapping("/me/reports/queue")
+    public ResponseEntity<com.ospaulos.vupth.api.report.dto.response.QueueReportResponse> getMyQueueReport(
+            @AuthenticationPrincipal UserDetailsImpl principal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(dateFrom, dateTo);
+        return ResponseEntity.ok(queueReportService.report(principal.getUserId(), dateFrom, dateTo));
     }
 
     /**
