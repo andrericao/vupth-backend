@@ -695,3 +695,6 @@ databaseChangeLog:
   - include:
       file: changesets/60-professional/089-professional-next-week-reminder.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/090-attendance-wait-tolerance.yaml
+      relativeToChangeLogFile: true
