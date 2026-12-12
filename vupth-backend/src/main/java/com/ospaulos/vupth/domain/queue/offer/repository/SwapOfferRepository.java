@@ -55,6 +55,17 @@ public interface SwapOfferRepository extends JpaRepository<SwapOffer, UUID> {
     List<SwapOffer> findByRequesterClientAndStatus(@Param("clientId") UUID clientId,
                                                    @Param("status") SwapOfferStatus status);
 
+    /** ciclo-do-pedido-de-troca (DEC-282): todas as ofertas de um status, com o necessario para decidir o encerramento. */
+    @Query("""
+            SELECT o FROM SwapOffer o
+            JOIN FETCH o.requesterClient
+            JOIN FETCH o.professional
+            JOIN FETCH o.establishment
+            LEFT JOIN FETCH o.requesterAttendance
+            WHERE o.status = :status
+            """)
+    List<SwapOffer> findAllByStatusEager(@Param("status") SwapOfferStatus status);
+
     /** O cliente ja tem um pedido de troca com este status? (um-pedido-de-troca-por-cliente: um OPEN por vez) */
     boolean existsByRequesterClientIdAndStatus(UUID requesterClientId, SwapOfferStatus status);
 }
