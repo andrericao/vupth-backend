@@ -737,12 +737,22 @@ public class SwapOfferServiceImpl implements SwapOfferService {
      */
     private void notifySwapParty(UUID clientId, Attendance attendance, UUID establishmentId,
                                  String type, String message) {
+        notifySwapParty(clientId, attendance, establishmentId, type, message, null);
+    }
+
+    private void notifySwapParty(UUID clientId, Attendance attendance, UUID establishmentId,
+                                 String type, String message, UUID offerId) {
         if (clientId == null) {
             return; // convidado (sem conta) so recebe o broadcast da fila
         }
         UUID attendanceId = attendance != null ? attendance.getId() : null;
         publisher.notifyClient(clientId, QueueNotification.of(type, attendanceId, establishmentId, message));
-        pushPublisher.notifyUser(clientId, "Troca de posição", message,
-                Map.of("type", type, "attendanceId", attendanceId != null ? attendanceId.toString() : ""));
+        Map<String, Object> data = new java.util.HashMap<>();
+        data.put("type", type);
+        data.put("attendanceId", attendanceId != null ? attendanceId.toString() : "");
+        if (offerId != null) {
+            data.put("offerId", offerId.toString());
+        }
+        pushPublisher.notifyUser(clientId, "Troca de posição", message, data);
     }
 }

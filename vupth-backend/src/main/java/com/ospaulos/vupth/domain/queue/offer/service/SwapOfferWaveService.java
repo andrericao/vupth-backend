@@ -140,7 +140,9 @@ public class SwapOfferWaveService {
             pushPublisher.notifyUser(n.getClientId(), "Troca de posição", message, Map.of(
                     "type", "SWAP_OFFER_CREATED",
                     "attendanceId", n.getAttendanceId() != null ? n.getAttendanceId().toString() : "",
-                    "swapOfferId", offerId.toString()));
+                    "swapOfferId", offerId.toString(),
+                    // DEC-321 (BAK-17): o "Trocar" da notificacao (categoria TROCA) aceita pelo offerId
+                    "offerId", offerId.toString()));
             n.setPushedAt(now);
             sent++;
         }
