@@ -24,7 +24,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** A divida do pagamento por fora: quando nasce, quando e simulada, o limite de R$ 25 e o teto do abatimento (50%). */
+/** A divida do pagamento por fora: quando nasce, quando e simulada, o limite de R$ 25 e o abatimento de ate R$ 5 (DEC-343). */
 class ProfessionalDebtServiceTest {
 
     private final ProfessionalDebtRepository repository = mock(ProfessionalDebtRepository.class);
@@ -150,7 +150,7 @@ class ProfessionalDebtServiceTest {
         service.recordOnReceived(attendance("32.90", null, false), PaymentMethod.CARTAO);
         service.recordOnReceived(attendance("30.00", "30.00", false), PaymentMethod.CARTAO);
         Attendance done = attendance("32.90", "30.00", false);
-        when(repository.existsByAttendanceId(done.getId())).thenReturn(true);
+        when(repository.existsByAttendanceIdAndOrigin(done.getId(), com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE)).thenReturn(true);
         service.recordOnReceived(done, PaymentMethod.CARTAO);
         verify(repository, never()).save(any());
     }
@@ -176,7 +176,7 @@ class ProfessionalDebtServiceTest {
     }
 
     @Test
-    @DisplayName("quitar marca as reais em aberto e soma; abatimento: no maximo 50% do que o profissional recebe, nunca mais que a divida")
+    @DisplayName("quitar marca as reais em aberto e soma; abatimento: ate R$ 5, nunca mais que a divida nem que a parte do profissional")
     void settleAndAbatement() {
         ProfessionalDebt a = new ProfessionalDebt(professionalId, UUID.randomUUID(), new BigDecimal("2.90"),
                 com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE, false, java.time.OffsetDateTime.now());
@@ -191,6 +191,77 @@ class ProfessionalDebtServiceTest {
         assertThat(ProfessionalDebtService.abatement(new BigDecimal("27.10"), new BigDecimal("2.90"))).isEqualByComparingTo("2.90");
         assertThat(ProfessionalDebtService.abatement(new BigDecimal("10.00"), new BigDecimal("30.00"))).isEqualByComparingTo("5.00");
         assertThat(ProfessionalDebtService.abatement(new BigDecimal("10.00"), BigDecimal.ZERO)).isEqualByComparingTo("0");
+        // DEC-343: receberia R$ 30 com R$ 40 de divida, recebe R$ 25; o teto nao depende do valor do servico
+        assertThat(ProfessionalDebtService.abatement(new BigDecimal("30.00"), new BigDecimal("40.00"))).isEqualByComparingTo("5.00");
+        assertThat(ProfessionalDebtService.abatement(new BigDecimal("100.00"), new BigDecimal("40.00"))).isEqualByComparingTo("5.00");
+        assertThat(ProfessionalDebtService.abatement(new BigDecimal("3.00"), new BigDecimal("40.00"))).isEqualByComparingTo("3.00");
+        assertThat(ProfessionalDebtService.abatement(new BigDecimal("30.00"), new BigDecimal("-2.00"))).isEqualByComparingTo("0");
+        assertThat(ProfessionalDebtService.abatement(null, new BigDecimal("4.00"))).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("abatimento-da-divida (DEC-343): so da divida real menos o ja reservado; teste nao abate; reserva PENDING e negativa")
+    void abatementForAndReserve() {
+        Attendance a = attendance("32.90", "30.00", false);
+        when(repository.sumAbatable(professionalId)).thenReturn(new BigDecimal("7.20"));
+        assertThat(service.abatementFor(a, new BigDecimal("30.00"))).isEqualByComparingTo("5.00");
+        when(repository.sumAbatable(professionalId)).thenReturn(new BigDecimal("2.20"));
+        assertThat(service.abatementFor(a, new BigDecimal("30.00"))).isEqualByComparingTo("2.20");
+        assertThat(service.abatementFor(attendance("32.90", "30.00", true), new BigDecimal("30.00"))).isEqualByComparingTo("0");
+        assertThat(service.abatementFor(a, BigDecimal.ZERO)).isEqualByComparingTo("0");
+
+        service.reserveAbatement(a, BigDecimal.ZERO);
+        verify(repository, never()).save(any());
+        service.reserveAbatement(a, new BigDecimal("5.00"));
+        verify(repository).save(org.mockito.ArgumentMatchers.<ProfessionalDebt>argThat(d ->
+                d.getAmount().compareTo(new BigDecimal("-5.00")) == 0 && d.getStatus() == DebtStatus.PENDING
+                        && d.getOrigin() == com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT && !d.isSimulated()
+                        && d.getAttendanceId().equals(a.getId())));
+    }
+
+    private ProfessionalDebt pendingAbatement(Attendance a) {
+        ProfessionalDebt d = new ProfessionalDebt(professionalId, a.getId(), new BigDecimal("-5.00"),
+                com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT, false, java.time.OffsetDateTime.now());
+        d.setStatus(DebtStatus.PENDING);
+        return d;
+    }
+
+    @Test
+    @DisplayName("pago pelo Asaas o abatimento passa a contar (OPEN); quitado a mao, cancela; cobranca cancelada ou estornada, cancela")
+    void abatementLifecycle() {
+        var abatement = com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT;
+        Attendance viaAsaas = attendance("32.90", "30.00", false);
+        viaAsaas.setAsaasPaymentId("pay_1");
+        viaAsaas.setAsaasStatus("RECEIVED");
+        ProfessionalDebt paid = pendingAbatement(viaAsaas);
+        when(repository.findByAttendanceIdAndOriginAndStatusIn(viaAsaas.getId(), abatement, List.of(DebtStatus.PENDING)))
+                .thenReturn(List.of(paid));
+        service.recordOnReceived(viaAsaas, PaymentMethod.PIX);
+        assertThat(paid.getStatus()).isEqualTo(DebtStatus.OPEN);
+
+        Attendance manual = attendance("32.90", "30.00", false);
+        manual.setAsaasPaymentId("pay_2");
+        manual.setAsaasStatus("DELETED");
+        ProfessionalDebt dropped = pendingAbatement(manual);
+        when(repository.findByAttendanceIdAndOriginAndStatusIn(manual.getId(), abatement, List.of(DebtStatus.PENDING)))
+                .thenReturn(List.of(dropped));
+        service.recordOnReceived(manual, PaymentMethod.CARTAO);
+        assertThat(dropped.getStatus()).isEqualTo(DebtStatus.CANCELED);
+
+        Attendance refunded = attendance("32.90", "30.00", false);
+        ProfessionalDebt applied = pendingAbatement(refunded);
+        applied.setStatus(DebtStatus.OPEN);
+        when(repository.findByAttendanceIdAndOriginAndStatusIn(refunded.getId(), abatement, List.of(DebtStatus.PENDING, DebtStatus.OPEN)))
+                .thenReturn(List.of(applied));
+        service.cancelAbatement(refunded);
+        assertThat(applied.getStatus()).isEqualTo(DebtStatus.CANCELED);
+
+        Attendance none = attendance("32.90", "30.00", false);
+        when(repository.findByAttendanceIdAndOriginAndStatusIn(any(), any(), any())).thenReturn(List.of());
+        service.cancelAbatement(none);
+        Attendance noId = new Attendance();
+        service.cancelAbatement(noId);
+        verify(repository, org.mockito.Mockito.times(3)).saveAll(any());
     }
 
     @Test

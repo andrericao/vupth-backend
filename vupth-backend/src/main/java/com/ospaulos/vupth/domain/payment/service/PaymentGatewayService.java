@@ -154,6 +154,10 @@ public class PaymentGatewayService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.finance.repository.FinanceAccountRepository financeAccounts;
 
+    /** abatimento-da-divida (DEC-343); opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService debtService;
+
     private BigDecimal pixFee() {
         if (financeAccounts == null) {
             return DEFAULT_PIX_FEE;
@@ -181,9 +185,17 @@ public class PaymentGatewayService {
                     "vupth-user-" + attendance.getClient().getId(), displayName(attendance), attendance.getClient().getEmail()),
                     properties.sandbox() ? null : clientCpf.replaceAll("\\D", ""));
             List<AsaasClient.Split> splits = splitsFor(attendance, amount);
+            // abatimento-da-divida (DEC-343): ate R$ 5 da parte do profissional fica com o app e abate a divida dele
+            BigDecimal abated = splits.isEmpty() || debtService == null ? BigDecimal.ZERO
+                    : debtService.abatementFor(attendance, splits.get(0).fixedValue());
+            List<AsaasClient.Split> charged = withAbatement(splits, abated);
             AsaasClient.Charge charge = client.createCharge(customer.id(), amount, "PIX", attendance.getId().toString(),
-                    "VUPTH - atendimento", splits);
+                    "VUPTH - atendimento", charged);
+            // o split guardado e o de antes do abatimento: o abatido conta como recebido (pagou a divida), para o repasse do cupom
             attendance.setAsaasSplitAmount(splits.stream().map(AsaasClient.Split::fixedValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+            if (abated.signum() > 0) {
+                debtService.reserveAbatement(attendance, abated);
+            }
             AsaasClient.PixQr qr = client.pixQrCode(charge.id());
             attendance.setAsaasPaymentId(charge.id());
             attendance.setAsaasMode(mode());
@@ -211,6 +223,9 @@ public class PaymentGatewayService {
         try {
             client.cancelCharge(id);
             attendance.setAsaasStatus("DELETED");
+            if (debtService != null) {
+                debtService.cancelAbatement(attendance);
+            }
             log.info("[Gateway] cobranca cancelada pelo Recebi manual — attendance={} payment={}", attendance.getId(), id);
             return true;
         } catch (AsaasException e) {
@@ -226,6 +241,9 @@ public class PaymentGatewayService {
     public void refundCharge(Attendance attendance) {
         String status = client.refund(attendance.getAsaasPaymentId());
         attendance.setAsaasStatus(status == null || status.isBlank() ? "REFUNDED" : status);
+        if (debtService != null) {
+            debtService.cancelAbatement(attendance);
+        }
         log.info("[Gateway] cobranca estornada — attendance={} payment={}", attendance.getId(), attendance.getAsaasPaymentId());
     }
 
@@ -242,6 +260,16 @@ public class PaymentGatewayService {
      * DEC-120, e fica para a fatia 2: o valor do profissional pode passar do cobrado). Sem isso, sem divisao: o fluxo de antes. No
      * encaixe, o profissional leva tambem metade do adicional.
      */
+    /** O split que vai ao Asaas, com o abatimento tirado da parte do profissional; abatida inteira, sem split. */
+    public static List<AsaasClient.Split> withAbatement(List<AsaasClient.Split> splits, BigDecimal abated) {
+        if (splits.isEmpty() || abated == null || abated.signum() <= 0) {
+            return splits;
+        }
+        AsaasClient.Split first = splits.get(0);
+        BigDecimal rest = first.fixedValue().subtract(abated);
+        return rest.signum() > 0 ? List.of(new AsaasClient.Split(first.walletId(), rest)) : List.of();
+    }
+
     public List<AsaasClient.Split> splitsFor(Attendance attendance, BigDecimal charged) {
         BigDecimal pro = attendance.getProReceives();
         if (pro == null || pro.signum() <= 0) {

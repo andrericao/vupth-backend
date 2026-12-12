@@ -12,7 +12,21 @@ import java.util.UUID;
 
 public interface ProfessionalDebtRepository extends JpaRepository<ProfessionalDebt, UUID> {
 
-    boolean existsByAttendanceId(UUID attendanceId);
+    boolean existsByAttendanceIdAndOrigin(UUID attendanceId, com.ospaulos.vupth.domain.debt.model.DebtOrigin origin);
+
+    List<ProfessionalDebt> findByAttendanceIdAndOriginAndStatusIn(UUID attendanceId,
+            com.ospaulos.vupth.domain.debt.model.DebtOrigin origin, java.util.Collection<DebtStatus> statuses);
+
+    /**
+     * abatimento-da-divida (DEC-343): o que ainda da para abater da divida real — a aberta menos o abatimento ja reservado em
+     * cobrancas do Asaas que ainda nao foram pagas (PENDING, negativo).
+     */
+    @Query("""
+        SELECT COALESCE(SUM(d.amount), 0) FROM ProfessionalDebt d
+        WHERE d.professionalId = :professionalId AND d.simulated = false
+          AND d.status IN (com.ospaulos.vupth.domain.debt.model.DebtStatus.OPEN, com.ospaulos.vupth.domain.debt.model.DebtStatus.PENDING)
+        """)
+    BigDecimal sumAbatable(@Param("professionalId") UUID professionalId);
 
     List<ProfessionalDebt> findByAttendanceIdIn(java.util.Collection<UUID> attendanceIds);
 

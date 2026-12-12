@@ -130,7 +130,7 @@ class DebtIntegrationTest {
 
             // DEC-186: chave de taxa desligada, sem divida em nenhuma forma, nem com a divida real ligada
             Attendance off = finishedAndReceived(PaymentMethod.CARTAO);
-            assertThat(debtRepository.existsByAttendanceId(off.getId())).as("chave desligada nao gera divida").isFalse();
+            assertThat(debtRepository.existsByAttendanceIdAndOrigin(off.getId(), com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE)).as("chave desligada nao gera divida").isFalse();
 
             doReturn(true).when(features).isEnabled(eq("profissional_paga_taxa"), any());
             Attendance real = finishedAndReceived(PaymentMethod.DINHEIRO);
@@ -156,5 +156,40 @@ class DebtIntegrationTest {
             org.mockito.Mockito.reset(features);
             flag(admin.token(), false);
         }
+    }
+
+    @Autowired com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService debtService;
+
+    @Test
+    @DisplayName("abatimento-da-divida (DEC-343): reservado nao conta no saldo; pago pelo Asaas abate ate R$ 5; estornado, a divida volta")
+    void abatementLifecycle() throws Exception {
+        shop();
+        UUID pro = UUID.fromString(professionalId);
+        Attendance base = finishedAndReceived(PaymentMethod.PIX);
+        // duas dividas reais do por fora, R$ 2,90 cada (R$ 5,80)
+        for (int i = 0; i < 2; i++) {
+            debtRepository.save(new com.ospaulos.vupth.domain.debt.model.ProfessionalDebt(pro, UUID.randomUUID(), new BigDecimal("2.90"),
+                    com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE, false, OffsetDateTime.now()));
+        }
+        assertThat(debtService.abatementFor(base, new BigDecimal("30.00"))).isEqualByComparingTo("5.00");
+
+        base.setAsaasPaymentId("pay_abat");
+        base.setAsaasStatus("PENDING");
+        debtService.reserveAbatement(base, new BigDecimal("5.00"));
+        assertThat(debtRepository.sumOpen(pro, false)).as("reservado nao conta no saldo").isEqualByComparingTo("5.80");
+        assertThat(debtService.abatementFor(base, new BigDecimal("30.00"))).as("o reservado nao se abate duas vezes")
+                .isEqualByComparingTo("0.80");
+
+        base.setAsaasStatus("RECEIVED");
+        debtService.recordOnReceived(base, PaymentMethod.PIX);
+        mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.open_amount").value(0.80))
+                .andExpect(jsonPath("$.items[?(@.origin=='ABATEMENT' && @.amount==-5.0 && @.status=='OPEN')]").isNotEmpty());
+
+        debtService.cancelAbatement(base);
+        assertThat(debtRepository.sumOpen(pro, false)).as("estornado, a divida volta").isEqualByComparingTo("5.80");
+        assertThat(debtRepository.existsByAttendanceIdAndOrigin(base.getId(),
+                com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE)).as("o abatimento nao e divida do corte").isFalse();
     }
 }
