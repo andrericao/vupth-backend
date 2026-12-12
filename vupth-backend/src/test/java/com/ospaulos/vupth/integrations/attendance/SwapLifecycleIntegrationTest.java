@@ -455,7 +455,8 @@ class SwapLifecycleIntegrationTest {
         lifecycle.sweep(createdAt.plusMinutes(29));
         assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.OPEN);
 
-        lifecycle.sweep(createdAt.plusMinutes(30));
+        // 1 s depois: o banco guarda em microssegundos (arredonda) e o relogio do CI tem nanossegundos
+        lifecycle.sweep(createdAt.plusMinutes(30).plusSeconds(1));
         assertThat(offerStatus(offer)).isEqualTo(SwapOfferStatus.EXPIRED);
         assertThat(closedSentTo(a.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
         assertThat(closedSentTo(r.clientId(), "SWAP_OFFER_CLOSED", offer)).isTrue();
