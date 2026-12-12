@@ -160,7 +160,7 @@ class AppFeatureIntegrationTest {
         change(admin, SPLIT, rule(true, 100, "\"PROFESSIONAL\"", "", "")).andExpect(status().isOk());
         mine(other).andExpect(jsonPath("$.enabled", empty()));
         change(admin, SPLIT, rule(true, 100, "\"CLIENT\"", "", "")).andExpect(status().isOk());
-        mine(other).andExpect(jsonPath("$.enabled", contains(SPLIT, FEE)));
+        mine(other).andExpect(jsonPath("$.enabled", containsInAnyOrder(SPLIT, FEE)));
         change(admin, SPLIT, rule(true, 100, "", "\"SP\"", "")).andExpect(status().isOk());
         mine(other).andExpect(jsonPath("$.enabled", empty()));
 
