@@ -25,8 +25,10 @@ import java.util.UUID;
  * profissional devendo ao app o preco menos o que ele recebe — os R$ 2,90 inteiros do corte de R$ 32,90, ja com a taxa do gateway
  * e a sobra. So atendimento real; o de teste nunca gera. Sem o Asaas implantado ninguem deve de verdade: a divida nasce
  * {@code simulated} (so teste) ate o Painel ligar a flag {@link AppSettingService#DEBT_REAL}. O limite de R$ 25 de divida real
- * acumulada so avisa e mostra o Pix de cobranca do app; o abatimento automatico (no maximo 50% do que o profissional recebe por
- * corte) so existe com o pagamento passando pelo app, e fica para o gateway.
+ * acumulada so avisa e mostra o Pix de cobranca do app. abatimento-da-divida (DEC-343): num servico pago pelo Asaas, ate R$ 5 da parte
+ * do profissional vai para a divida (nunca mais que ela): receberia R$ 30, recebe R$ 25 e a divida cai R$ 5. O abatimento e uma linha
+ * negativa (ABATEMENT) do proprio atendimento: PENDING enquanto a cobranca nao e paga, OPEN (conta no saldo) quando e, CANCELED se a
+ * cobranca e cancelada, quitada a mao ou estornada.
  */
 @Slf4j
 @Service
@@ -34,8 +36,8 @@ import java.util.UUID;
 @Transactional
 public class ProfessionalDebtService {
 
-    /** Quanto de abatimento por corte, no maximo, da parte do profissional (DEC-115), para quando houver gateway. */
-    public static final BigDecimal MAX_ABATEMENT_SHARE = new BigDecimal("0.50");
+    /** Quanto de abatimento por servico, no maximo (DEC-343, no lugar dos 50% da DEC-115). */
+    public static final BigDecimal MAX_ABATEMENT = new BigDecimal("5.00");
 
     private final ProfessionalDebtRepository repository;
     private final AppSettingService settings;
@@ -81,8 +83,9 @@ public class ProfessionalDebtService {
 
     /** No Recebi: grava a divida do corte pago por fora. Pix, teste, servico legado (sem divisao) e corte ja registrado nao geram. */
     public void recordOnReceived(Attendance attendance, PaymentMethod method) {
+        settleAbatementOnPaid(attendance);
         if (attendance.isTest() || attendance.getProReceives() == null || attendance.getProfessional() == null
-                || repository.existsByAttendanceId(attendance.getId())) {
+                || repository.existsByAttendanceIdAndOrigin(attendance.getId(), DebtOrigin.PAID_OUTSIDE)) {
             return;
         }
         // chave-profissional-paga-taxa: ligada, qualquer "Recebi" fora do gateway vira divida, em qualquer forma
@@ -168,9 +171,67 @@ public class ProfessionalDebtService {
         return rows;
     }
 
-    /** O abatimento de um corte pago pelo app (gateway): no maximo 50% do que o profissional recebe, e nao mais que a divida. */
+    /** O abatimento de um servico pago pelo Asaas (DEC-343): ate R$ 5, nunca mais que a divida nem que a parte do profissional. */
     public static BigDecimal abatement(BigDecimal proReceives, BigDecimal openDebt) {
-        BigDecimal cap = proReceives.multiply(MAX_ABATEMENT_SHARE).setScale(2, java.math.RoundingMode.DOWN);
-        return openDebt.min(cap).max(BigDecimal.ZERO);
+        if (proReceives == null || openDebt == null) {
+            return BigDecimal.ZERO;
+        }
+        return openDebt.min(MAX_ABATEMENT).min(proReceives).max(BigDecimal.ZERO).setScale(2, java.math.RoundingMode.DOWN);
+    }
+
+    /**
+     * Quanto abater da parte {@code toPro} que iria ao profissional na cobranca do Asaas: so da divida real (a simulada nao se cobra),
+     * descontado o que outras cobrancas ainda nao pagas ja reservaram. Atendimento de teste nunca abate.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal abatementFor(Attendance attendance, BigDecimal toPro) {
+        if (attendance.isTest() || attendance.getProfessional() == null || toPro == null || toPro.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return abatement(toPro, repository.sumAbatable(attendance.getProfessional().getId()));
+    }
+
+    /** A cobranca saiu com o split menor: reserva o abatimento (PENDING), que so conta no saldo quando a cobranca e paga. */
+    public void reserveAbatement(Attendance attendance, BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0 || attendance.getProfessional() == null) {
+            return;
+        }
+        ProfessionalDebt row = new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount.negate(),
+                DebtOrigin.ABATEMENT, false, OffsetDateTime.now());
+        row.setStatus(DebtStatus.PENDING);
+        repository.save(row);
+        log.info("[Debt] abatimento reservado — professional={} attendance={} R$ {}", attendance.getProfessional().getId(),
+                attendance.getId(), amount);
+    }
+
+    /** Pago: pela cobranca do Asaas, o abatimento passa a contar; quitado de outro jeito (Recebi a mao), nada foi abatido. */
+    private void settleAbatementOnPaid(Attendance attendance) {
+        if (attendance.getId() == null) {
+            return;
+        }
+        String status = attendance.getAsaasStatus();
+        boolean viaAsaas = attendance.getAsaasPaymentId() != null && ("RECEIVED".equals(status) || "CONFIRMED".equals(status));
+        List<ProfessionalDebt> pending = repository.findByAttendanceIdAndOriginAndStatusIn(attendance.getId(), DebtOrigin.ABATEMENT,
+                List.of(DebtStatus.PENDING));
+        pending.forEach(d -> d.setStatus(viaAsaas ? DebtStatus.OPEN : DebtStatus.CANCELED));
+        if (!pending.isEmpty()) {
+            repository.saveAll(pending);
+            log.info("[Debt] abatimento {} — attendance={}", viaAsaas ? "aplicado" : "cancelado (quitado fora do Asaas)",
+                    attendance.getId());
+        }
+    }
+
+    /** A cobranca foi cancelada ou estornada: o abatimento dela (reservado ou ja aplicado) deixa de valer e a divida volta. */
+    public void cancelAbatement(Attendance attendance) {
+        if (attendance.getId() == null) {
+            return;
+        }
+        List<ProfessionalDebt> rows = repository.findByAttendanceIdAndOriginAndStatusIn(attendance.getId(), DebtOrigin.ABATEMENT,
+                List.of(DebtStatus.PENDING, DebtStatus.OPEN));
+        rows.forEach(d -> d.setStatus(DebtStatus.CANCELED));
+        if (!rows.isEmpty()) {
+            repository.saveAll(rows);
+            log.info("[Debt] abatimento cancelado — attendance={}", attendance.getId());
+        }
     }
 }
