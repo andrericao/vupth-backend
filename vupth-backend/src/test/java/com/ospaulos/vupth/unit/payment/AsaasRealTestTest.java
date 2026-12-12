@@ -33,28 +33,42 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * soltar-travas-do-asaas-real-na-dev (BAK-21, DEC-332): ASAAS_REAL_TEST solta o Asaas REAL para o teste acompanhado, so fora da
- * producao. A subconta usa os dados do cadastro (falta algum: 422 com a lista); a cobranca real usa o CPF do cliente.
+ * soltar-travas-do-asaas-real-na-dev (BAK-21, DEC-332): ASAAS_REAL_TEST solta o Asaas REAL para o teste acompanhado, so no
+ * staging. A subconta usa os dados do cadastro (falta algum: 422 com a lista); a cobranca real usa o CPF do cliente.
  */
 class AsaasRealTestTest {
 
     private static final String REAL = "https://api.asaas.com/v3";
     private static final String CPF = "52998224725";
 
-    private static AsaasProperties real(boolean realTest, String profiles) {
-        return new AsaasProperties("k", REAL, "", realTest, profiles);
+    /** {@code staging}: o repositorio diz que aqui pode (a linha do application-staging.properties). */
+    private static AsaasProperties real(boolean realTest, boolean staging) {
+        return new AsaasProperties("k", REAL, "", realTest, staging);
     }
 
     @Test
-    @DisplayName("a variavel solta o real fora da producao; com o perfil prod ela e ignorada; sem ela, o real segue travado")
-    void onlyOutsideProduction() {
-        assertThat(real(true, "staging").clientEnabled()).isTrue();
-        assertThat(real(true, "staging").realTest()).isTrue();
-        assertThat(real(true, "").clientEnabled()).isTrue();
-        assertThat(real(true, "prod").clientEnabled()).as("producao").isFalse();
-        assertThat(real(true, "staging, prod").realTest()).as("producao em lista").isFalse();
-        assertThat(real(false, "staging").clientEnabled()).as("sem a variavel").isFalse();
+    @DisplayName("a variavel so solta o real no staging; fora dele (producao incluida) ela e ignorada; sem ela, o real segue travado")
+    void onlyInStaging() {
+        assertThat(real(true, true).clientEnabled()).isTrue();
+        assertThat(real(true, true).realTest()).isTrue();
+        assertThat(real(true, false).clientEnabled()).as("fora do staging").isFalse();
+        assertThat(real(true, false).realTest()).isFalse();
+        assertThat(real(false, true).clientEnabled()).as("sem a variavel").isFalse();
         assertThat(new AsaasProperties("k", "https://api-sandbox.asaas.com/v3", "").clientEnabled()).as("sandbox de sempre").isTrue();
+    }
+
+    @Test
+    @DisplayName("so o application-staging.properties traz a liberacao; o prod e o padrao nao")
+    void onlyStagingFileAllows() throws Exception {
+        java.util.Properties staging = new java.util.Properties();
+        java.util.Properties prod = new java.util.Properties();
+        java.util.Properties base = new java.util.Properties();
+        staging.load(getClass().getResourceAsStream("/config/application-staging.properties"));
+        prod.load(getClass().getResourceAsStream("/config/application-prod.properties"));
+        base.load(getClass().getResourceAsStream("/config/application.properties"));
+        assertThat(staging.getProperty("vupth.asaas.real-test-allowed")).isEqualTo("true");
+        assertThat(prod.getProperty("vupth.asaas.real-test-allowed")).isNull();
+        assertThat(base.getProperty("vupth.asaas.real-test-allowed")).isNull();
     }
 
     private static BaseUser fullUser() {
@@ -87,7 +101,7 @@ class AsaasRealTestTest {
         when(accounts.findById(u.getId())).thenReturn(Optional.empty());
         when(accounts.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(client.createSubaccount(any())).thenReturn(new AsaasClient.Subaccount("acc_r", "wallet_r"));
-        PaymentAccountService service = new PaymentAccountService(accounts, users, client, real(true, "staging"));
+        PaymentAccountService service = new PaymentAccountService(accounts, users, client, real(true, true));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "realTestIncome", 4000);
 
         var state = service.open(u.getId(), "v1", "ip");
@@ -118,7 +132,7 @@ class AsaasRealTestTest {
         UserRepository users = mock(UserRepository.class);
         AsaasClient client = mock(AsaasClient.class);
         when(accounts.findById(u.getId())).thenReturn(Optional.empty());
-        PaymentAccountService locked = new PaymentAccountService(accounts, users, client, real(false, "staging"));
+        PaymentAccountService locked = new PaymentAccountService(accounts, users, client, real(false, true));
         assertThatThrownBy(() -> locked.open(u.getId(), "v1", "ip"))
                 .isInstanceOfSatisfying(AsaasException.class, e -> assertThat(e.getCode()).isEqualTo("PAYMENT_ACCOUNT_REAL_NOT_READY"));
         verify(client, never()).createSubaccount(any());
@@ -152,17 +166,17 @@ class AsaasRealTestTest {
         when(settings.text(PaymentGatewayService.CONNECTED_AT)).thenReturn(java.time.OffsetDateTime.now().minusDays(10).toString());
 
         Attendance withCpf = attendance("529.982.247-25");
-        new PaymentGatewayService(real(true, "staging"), client, settings, accountsService).ensureCharge(withCpf, new BigDecimal("5.00"));
+        new PaymentGatewayService(real(true, true), client, settings, accountsService).ensureCharge(withCpf, new BigDecimal("5.00"));
         assertThat(withCpf.getAsaasPaymentId()).isEqualTo("pay_r");
         assertThat(withCpf.getAsaasMode()).isEqualTo("REAL");
         verify(client).ensureCustomer(any(AsaasClient.Party.class), eq(CPF));
 
         Attendance noCpf = attendance(null);
-        new PaymentGatewayService(real(true, "staging"), client, settings, accountsService).ensureCharge(noCpf, new BigDecimal("5.00"));
+        new PaymentGatewayService(real(true, true), client, settings, accountsService).ensureCharge(noCpf, new BigDecimal("5.00"));
         assertThat(noCpf.getAsaasPaymentId()).isNull();
 
         Attendance locked = attendance(CPF);
-        new PaymentGatewayService(real(false, "staging"), client, settings, accountsService).ensureCharge(locked, new BigDecimal("5.00"));
+        new PaymentGatewayService(real(false, true), client, settings, accountsService).ensureCharge(locked, new BigDecimal("5.00"));
         assertThat(locked.getAsaasPaymentId()).isNull();
     }
 
