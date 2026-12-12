@@ -377,6 +377,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "CUT_REQUEST_NOT_PENDING");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException.class)
+    public ResponseEntity<ErrorResponse> handleAgendaSlotRequested(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaSlotRequested | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_SLOT_REQUESTED");
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestExpiredException.class)
     public ResponseEntity<ErrorResponse> handleCutRequestExpired(
             com.ospaulos.vupth.domain.attendance.exception.CutRequestExpiredException ex, HttpServletRequest req) {
