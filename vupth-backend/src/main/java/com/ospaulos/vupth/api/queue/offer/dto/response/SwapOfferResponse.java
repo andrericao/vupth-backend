@@ -16,6 +16,9 @@ import java.util.UUID;
  * que QUEM ACEITA passa a ter. Pedido de dentro da fila: a previsao atual do solicitante (a vaga dele).
  * Pedido de fora da fila: o fim da fila (quem aceita cede a vaga e vai para o fim). Previsao, nao
  * promessa: a fila anda. {@code null} quando a oferta nao esta mais aberta ou nao ha como estimar.</p>
+ *
+ * <p>{@code expiresAt} (DEC-289): ate quando o pedido de fora da fila vale (a espera escolhida); nulo no
+ * pedido de dentro da fila e no de fora sem espera.</p>
  */
 public record SwapOfferResponse(
         UUID id,
@@ -29,7 +32,8 @@ public record SwapOfferResponse(
         UUID resultingAttendanceId,
         OffsetDateTime createdAt,
         OffsetDateTime respondedAt,
-        OffsetDateTime offeredTime
+        OffsetDateTime offeredTime,
+        OffsetDateTime expiresAt
 ) {
     /** Sem fila em maos: dentro da fila, a previsao do solicitante; de fora, sem horario. */
     public static SwapOfferResponse from(SwapOffer o) {
@@ -53,7 +57,8 @@ public record SwapOfferResponse(
                 o.getResultingAttendance() != null ? o.getResultingAttendance().getId() : null,
                 o.getCreatedAt(),
                 o.getRespondedAt(),
-                offeredTime
+                offeredTime,
+                o.getExpiresAt()
         );
     }
 }

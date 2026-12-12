@@ -23940,7 +23940,7 @@
      "response": []
     },
     {
-     "name": "C publica oferta de FORA da fila -> 201 OPEN (fatia 2)",
+     "name": "C publica oferta de FORA da fila (espera 60 min) -> 201 OPEN (fatia 2, DEC-289)",
      "event": [
       {
        "listen": "test",
@@ -23954,7 +23954,11 @@
          "  pm.test(\"sem atendimento (posicao implicita = fim)\", () => pm.expect(o.requesterAttendanceId).to.be.null);",
          "  pm.test(\"atendimento resultante so nasce no aceite\", () => pm.expect(o.resultingAttendanceId).to.be.null);",
          "  pm.test(\"carrega os servicos escolhidos\", () => pm.expect(o.serviceItemIds).to.have.lengthOf(1));",
-         "}"
+         "}",
+         "if(pm.response.code===201) pm.test(\"DEC-289: expiresAt = criado + 60 min\", () => {",
+         "  const o = pm.response.json();",
+         "  pm.expect(new Date(o.expiresAt) - new Date(o.createdAt)).to.equal(60 * 60 * 1000);",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -23979,7 +23983,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professionalId\":\"{{so_prof_id}}\",\"serviceItemIds\":[\"{{so_service_item_id}}\"],\"direction\":\"EARLIER\"}"
+       "raw": "{\"professionalId\":\"{{so_prof_id}}\",\"serviceItemIds\":[\"{{so_service_item_id}}\"],\"direction\":\"EARLIER\",\"waitMinutes\":60}"
       }
      },
      "response": []
