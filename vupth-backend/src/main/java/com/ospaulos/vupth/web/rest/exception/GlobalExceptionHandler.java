@@ -1139,6 +1139,14 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.CODE);
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.terms.exception.TermsNotReadException.class)
+    public ResponseEntity<ErrorResponse> handleTermsNotRead(
+            com.ospaulos.vupth.domain.terms.exception.TermsNotReadException ex, HttpServletRequest req) {
+        log.warn("[409] {} | {} {}", com.ospaulos.vupth.domain.terms.exception.TermsNotReadException.CODE, req.getMethod(),
+                req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), com.ospaulos.vupth.domain.terms.exception.TermsNotReadException.CODE);
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.referral.exception.ReferralException.class)
     public ResponseEntity<ErrorResponse> handleReferral(
             com.ospaulos.vupth.domain.referral.exception.ReferralException ex, HttpServletRequest req) {

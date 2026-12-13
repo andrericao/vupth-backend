@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 
 /**
- * email-dos-termos (DEC-354): de hora em hora, o e-mail de termos novos ({@link TermsNoticeSender}), ate 200 por dia. Mesmo molde do
+ * email-dos-termos (DEC-354): <b>desligado por padrao desde a DEC-362</b> (termos viram pendencia, sem e-mail); so arma com
+ * {@code vupth.terms-notice.auto-arm=true}. De hora em hora, o e-mail de termos novos ({@link TermsNoticeSender}), ate 200 por dia. Mesmo molde do
  * {@code CpfLockScheduler}: timer proprio e a trava entre instancias do {@link ClusterLock}.
  */
 @Slf4j
@@ -25,8 +26,8 @@ public class TermsNoticeScheduler {
 
     private final TermsNoticeSender sender;
 
-    @Value("${vupth.terms-notice.auto-arm:true}")
-    private boolean autoArm = true;
+    @Value("${vupth.terms-notice.auto-arm:false}")
+    private boolean autoArm = false;
 
     @Autowired(required = false)
     private ClusterLock clusterLock;
@@ -61,7 +62,7 @@ public class TermsNoticeScheduler {
     @EventListener(ApplicationReadyEvent.class)
     public void onBoot() {
         if (!autoArm) {
-            log.info("[Termos] e-mail — auto-arm desligado (profile de teste)");
+            log.info("[Termos] e-mail — desligado (DEC-362)");
             return;
         }
         taskScheduler.scheduleAtFixedRate(this::runCycle, PERIOD);

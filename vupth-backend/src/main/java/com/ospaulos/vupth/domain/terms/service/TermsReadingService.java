@@ -50,6 +50,17 @@ public class TermsReadingService {
         return new Status(requiredVersion, required, readAt);
     }
 
+    /**
+     * termos-como-pendencia (DEC-362): recusa a acao com 409 {@code TERMS_NOT_READ} se a pessoa precisa ler a versao exigida. Com a
+     * exigida igual a de base, ninguem precisa ler e nada e recusado.
+     */
+    @Transactional(readOnly = true)
+    public void assertRead(UUID userId) {
+        if (userId != null && status(userId).required()) {
+            throw new com.ospaulos.vupth.domain.terms.exception.TermsNotReadException(requiredVersion);
+        }
+    }
+
     /** O "Li": grava a versao e a data uma vez; ler de novo a mesma versao nao muda a data. */
     @Transactional
     public Status read(UUID userId, String version) {
