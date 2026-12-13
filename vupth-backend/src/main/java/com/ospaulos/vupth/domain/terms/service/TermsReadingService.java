@@ -69,6 +69,15 @@ public class TermsReadingService {
         insert(userId);
     }
 
+    /**
+     * rota-de-teste-dos-termos (DEC-350): apaga todas as leituras de uma conta, para o Maestro ver de novo a leitura obrigatoria.
+     * So a rota de teste do staging chama. Devolve quantas linhas sairam.
+     */
+    @Transactional
+    public int clearReadings(UUID userId) {
+        return jdbc.update("DELETE FROM user_terms_reading WHERE user_id = ?", userId);
+    }
+
     private void insert(UUID userId) {
         jdbc.update("""
                 INSERT INTO user_terms_reading (user_id, version, read_at) VALUES (?, ?, ?)
