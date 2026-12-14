@@ -165,6 +165,7 @@ class EstablishmentIntegrationTest {
                 .andExpect(jsonPath("$.id").exists())
                 .andExpect(jsonPath("$.name").value(request.name()))
                 .andExpect(jsonPath("$.owner_id").value(ownerId))
+                .andExpect(jsonPath("$.created_at").value(org.hamcrest.Matchers.endsWith("Z"))) // DEC-274
                 .andDo(print())
                 .andReturn();
 

@@ -93,6 +93,9 @@ jobs:
         working-directory: vupth-backend
         env:
           SPRING_PROFILES_ACTIVE: staging
+          # o backup e da producao: o Liquibase roda como la (contexto prod), sem as sementes "!prod", que quebravam a
+          # partida desde 02/12 (seed-establishment-address sem a loja de semente, limpa da producao)
+          SPRING_LIQUIBASE_CONTEXTS: prod
           PGHOST: localhost
           PGPORT: '5432'
           PGDATABASE: vupth

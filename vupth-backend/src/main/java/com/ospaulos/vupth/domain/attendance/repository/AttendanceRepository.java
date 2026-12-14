@@ -24,6 +24,52 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
      * (i.e. in controllers/services that return DTOs built from the entity).
      * Without JOIN FETCH, Jackson triggers LazyInitializationException after the session closes.
      */
+    /**
+     * codigo-de-inicio (DEC-303): por profissional, atendimentos iniciados no periodo, quantos sem codigo e quantos o cliente
+     * contestou. So quem iniciou ao menos um sem codigo; sem os de teste.
+     */
+    @Query("""
+            SELECT a.professional.id, COUNT(a),
+                   SUM(CASE WHEN a.startedWithoutCode = true THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN a.startClientConfirmed = false THEN 1 ELSE 0 END)
+            FROM Attendance a
+            WHERE a.startTime >= :from AND a.startTime < :to AND a.test = false
+            GROUP BY a.professional.id
+            HAVING SUM(CASE WHEN a.startedWithoutCode = true THEN 1 ELSE 0 END) > 0
+            """)
+    List<Object[]> startWithoutCodeStats(@Param("from") java.time.OffsetDateTime from, @Param("to") java.time.OffsetDateTime to);
+
+    /**
+     * indicadores-por-periodo (Painel): os concluidos iniciados no periodo, sem os de teste:
+     * {@code [cliente (nulo sem conta), profissional, inicio, fim, total, desconto, entrada, horario pedido, minutos pausados]}.
+     */
+    @Query("""
+            SELECT c.id, a.professional.id, a.startTime, a.endTime, a.totalValue, a.discount, a.createdAt, a.desiredTime,
+                   a.pausedDurationInMinutes
+            FROM Attendance a LEFT JOIN a.client c
+            WHERE a.status = 'FINISHED' AND a.test = false AND a.startTime >= :from AND a.startTime < :to
+            """)
+    List<Object[]> indicatorRows(@Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
+
+    /** indicadores-por-periodo: inicios de atendimentos concluidos destes clientes ate {@code until} (o retorno). */
+    @Query("""
+            SELECT a.client.id, a.startTime FROM Attendance a
+            WHERE a.status = 'FINISHED' AND a.test = false AND a.client.id IN :clientIds
+              AND a.startTime >= :from AND a.startTime < :until
+            """)
+    List<Object[]> finishedStartsOfClients(@Param("clientIds") java.util.Collection<UUID> clientIds,
+                                           @Param("from") OffsetDateTime from, @Param("until") OffsetDateTime until);
+
+    /** indicadores-por-periodo: marcados no periodo que nao aconteceram por falta do cliente (multa NO_SHOW), sem os de teste. */
+    @Query("""
+            SELECT count(a) FROM Attendance a
+            WHERE a.test = false AND a.status IN ('CANCELLED', 'REMOVED')
+              AND a.scheduledTime >= :from AND a.scheduledTime < :to
+              AND EXISTS (SELECT 1 FROM ClientPenaltyEvent e
+                           WHERE e.attendanceId = a.id AND e.type = com.ospaulos.vupth.domain.client.model.PenaltyType.NO_SHOW)
+            """)
+    long countNoShows(@Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
+
     @Query("""
         SELECT a FROM Attendance a
         LEFT JOIN FETCH a.client c
@@ -136,6 +182,20 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     """)
     List<Attendance> findIntentionsByProfessional(@Param("professionalId") UUID professionalId);
 
+    /** agenda-pelo-profissional (DEC-299): o profissional so agenda pelo cadastro quem ja foi atendido ou agendado com ele. */
+    boolean existsByClient_IdAndProfessional_Id(UUID clientId, UUID professionalId);
+
+    /** Os atendimentos mais recentes do profissional, para sugerir os nomes ja usados. */
+    @Query("""
+        SELECT a FROM Attendance a
+        LEFT JOIN FETCH a.client c
+        LEFT JOIN FETCH c.baseUser
+        WHERE a.professional.id = :professionalId
+        ORDER BY a.createdAt DESC
+    """)
+    List<Attendance> findRecentByProfessional(@Param("professionalId") UUID professionalId,
+                                              org.springframework.data.domain.Pageable pageable);
+
     /**
      * Intencoes de atendimento (status INTENTION) de um CLIENTE, em qualquer loja, ordenadas pelo
      * horario pretendido. Base da visao de agenda do cliente ("meus agendamentos", fatia 2) — os
@@ -166,6 +226,14 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
         ORDER BY a.desiredTime ASC
     """)
     List<Attendance> findIntentionsOrderedByDesiredTime(org.springframework.data.domain.Pageable pageable);
+
+    /** DEC-273: os agendados (INTENTION) a partir de um instante — a varredura da trava do CPF. */
+    @Query("""
+        SELECT a FROM Attendance a
+        WHERE a.status = 'INTENTION' AND a.desiredTime >= :from
+        ORDER BY a.desiredTime ASC
+    """)
+    List<Attendance> findIntentionsFrom(@Param("from") java.time.OffsetDateTime from);
 
     /**
      * A intencao de MENOR {@code desiredTime} em todo o sistema (a "cabeca" da agenda) ou vazio se

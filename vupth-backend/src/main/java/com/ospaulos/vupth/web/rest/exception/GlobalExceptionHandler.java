@@ -237,6 +237,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMaxUploadSize(
             org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpServletRequest req) {
         log.warn("[400] MaxUploadSize | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        if (req.getRequestURI() != null && req.getRequestURI().endsWith("/not-received-contest")) {
+            return build(HttpStatus.UNPROCESSABLE_ENTITY, "O anexo passa de 10 MB.", "PAYMENT_RECEIPT_INVALID");
+        }
         return build(HttpStatus.BAD_REQUEST, "A foto passa de 2 MB.", "INVALID_PROFILE_PHOTO");
     }
 
@@ -332,6 +335,54 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "INTENTION_OUTSIDE_BUSINESS_HOURS");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException.class)
+    public ResponseEntity<ErrorResponse> handleAgendaSlotTaken(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaSlotTaken | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_SLOT_TAKEN");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.BookingClientNameRequiredException.class)
+    public ResponseEntity<ErrorResponse> handleBookingClientNameRequired(
+            com.ospaulos.vupth.domain.attendance.exception.BookingClientNameRequiredException ex, HttpServletRequest req) {
+        log.warn("[422] BookingClientNameRequired | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "BOOKING_CLIENT_NAME_REQUIRED");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.BookingClientNotKnownException.class)
+    public ResponseEntity<ErrorResponse> handleBookingClientNotKnown(
+            com.ospaulos.vupth.domain.attendance.exception.BookingClientNotKnownException ex, HttpServletRequest req) {
+        log.warn("[422] BookingClientNotKnown | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "BOOKING_CLIENT_NOT_KNOWN");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.BookingNotCancellableException.class)
+    public ResponseEntity<ErrorResponse> handleBookingNotCancellable(
+            com.ospaulos.vupth.domain.attendance.exception.BookingNotCancellableException ex, HttpServletRequest req) {
+        log.warn("[409] BookingNotCancellable | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "BOOKING_NOT_CANCELLABLE");
+    }
+
+    /** agenda-pelo-profissional (DEC-299): o aviso do conflito com a lista; o app pergunta e reenvia com confirm_conflict. */
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaConflictException.class)
+    public ResponseEntity<AgendaConflictResponse> handleAgendaConflict(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaConflictException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaConflict | {} {}", req.getMethod(), req.getRequestURI());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new AgendaConflictResponse(HttpStatus.CONFLICT.value(),
+                ex.getMessage(), "AGENDA_CONFLICT", OffsetDateTime.now(), ex.getConflicts()));
+    }
+
+    public record AgendaConflictResponse(int status, String message, String code, OffsetDateTime timestamp,
+            java.util.List<com.ospaulos.vupth.domain.attendance.exception.AgendaConflictException.Conflict> conflicts) {
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidReceipt(
+            com.ospaulos.vupth.domain.payment.exception.InvalidReceiptException ex, HttpServletRequest req) {
+        log.warn("[422] InvalidReceipt | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "PAYMENT_RECEIPT_INVALID");
+    }
+
     @ExceptionHandler(IntentionHorizonExceededException.class)
     public ResponseEntity<ErrorResponse> handleIntentionHorizonExceeded(
             IntentionHorizonExceededException ex, HttpServletRequest req) {
@@ -353,11 +404,25 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "PROFESSIONAL_AGENDA_FULL");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.startcode.StartCodeException.class)
+    public ResponseEntity<ErrorResponse> handleStartCode(
+            com.ospaulos.vupth.domain.attendance.startcode.StartCodeException ex, HttpServletRequest req) {
+        log.warn("[422] StartCode {} | {} {}", ex.code(), req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), ex.code());
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestNotPendingException.class)
     public ResponseEntity<ErrorResponse> handleCutRequestNotPending(
             com.ospaulos.vupth.domain.attendance.exception.CutRequestNotPendingException ex, HttpServletRequest req) {
         log.warn("[409] CutRequestNotPending | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
         return build(HttpStatus.CONFLICT, ex.getMessage(), "CUT_REQUEST_NOT_PENDING");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException.class)
+    public ResponseEntity<ErrorResponse> handleAgendaSlotRequested(
+            com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaSlotRequested | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_SLOT_REQUESTED");
     }
 
     @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestExpiredException.class)
@@ -372,6 +437,13 @@ public class GlobalExceptionHandler {
             ServiceItemNotOfProfessionalException ex, HttpServletRequest req) {
         log.warn("[422] ServiceItemNotOfProfessional | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "SERVICE_ITEM_NOT_OF_PROFESSIONAL");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.class)
+    public ResponseEntity<ErrorResponse> handleSelfBooking(
+            com.ospaulos.vupth.domain.attendance.exception.SelfBookingException ex, HttpServletRequest req) {
+        log.warn("[422] SelfBooking | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "SELF_BOOKING_NOT_ALLOWED");
     }
 
     @ExceptionHandler(SwapNotAllowedException.class)
@@ -394,6 +466,13 @@ public class GlobalExceptionHandler {
             HttpServletRequest req) {
         log.warn("[422] SwapDurationIncompatible | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "QUEUE_SWAP_DURATION_INCOMPATIBLE");
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.queue.swap.exception.SwapUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleSwapUnavailable(
+            com.ospaulos.vupth.domain.queue.swap.exception.SwapUnavailableException ex, HttpServletRequest req) {
+        log.warn("[409] SwapUnavailable | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "SWAP_UNAVAILABLE");
     }
 
     @ExceptionHandler(SwapOfferNotAllowedException.class)
@@ -878,6 +957,14 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, "This establishment is not available right now.", "ESTABLISHMENT_UNAVAILABLE");
     }
 
+    // DEC-273: profissional sem CPF depois do prazo do Asaas nao recebe cliente; o cliente escolhe outro.
+    @ExceptionHandler(com.ospaulos.vupth.domain.payment.exception.ProfessionalUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleProfessionalUnavailable(
+            com.ospaulos.vupth.domain.payment.exception.ProfessionalUnavailableException ex, HttpServletRequest req) {
+        log.warn("[409] ProfessionalUnavailable | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, "This professional is not available right now.", "PROFESSIONAL_UNAVAILABLE");
+    }
+
     // desativar-conta (d): dono com loja nao apaga a conta — passa a posse ou apaga a loja antes.
     @ExceptionHandler(com.ospaulos.vupth.domain.establishment.exception.OwnerMustTransferException.class)
     public ResponseEntity<ErrorResponse> handleOwnerMustTransfer(
@@ -1041,6 +1128,23 @@ public class GlobalExceptionHandler {
             com.ospaulos.vupth.domain.feature.AppFeatureNotFoundException ex, HttpServletRequest req) {
         log.warn("[404] AppFeatureNotFound | {} {} | {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), "APP_FEATURE_NOT_FOUND");
+    }
+
+    /** aceite-dos-termos-da-virada (DEC-323): o app mandou o "Li" de uma versao velha dos termos. */
+    @ExceptionHandler(com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.class)
+    public ResponseEntity<ErrorResponse> handleTermsVersionOutdated(
+            com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException ex, HttpServletRequest req) {
+        log.warn("[409] {} | {} {}", com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.CODE, req.getMethod(),
+                req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), com.ospaulos.vupth.domain.terms.exception.TermsVersionOutdatedException.CODE);
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.terms.exception.TermsNotReadException.class)
+    public ResponseEntity<ErrorResponse> handleTermsNotRead(
+            com.ospaulos.vupth.domain.terms.exception.TermsNotReadException ex, HttpServletRequest req) {
+        log.warn("[409] {} | {} {}", com.ospaulos.vupth.domain.terms.exception.TermsNotReadException.CODE, req.getMethod(),
+                req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), com.ospaulos.vupth.domain.terms.exception.TermsNotReadException.CODE);
     }
 
     @ExceptionHandler(com.ospaulos.vupth.domain.referral.exception.ReferralException.class)

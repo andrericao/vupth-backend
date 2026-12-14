@@ -168,6 +168,8 @@ class AffiliationIntegrationTest {
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].id").value(requestAffiliationId))
                 .andExpect(jsonPath("$[0].type").value("REQUEST"))
+                // DEC-274: instante com Z
+                .andExpect(jsonPath("$[0].createdAt").value(org.hamcrest.Matchers.endsWith("Z")))
                 .andExpect(jsonPath("$[0].status").value("PENDING"))
                 .andDo(print());
     }

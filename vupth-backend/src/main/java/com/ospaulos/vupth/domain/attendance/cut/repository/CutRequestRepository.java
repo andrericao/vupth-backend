@@ -23,6 +23,10 @@ public interface CutRequestRepository extends JpaRepository<CutRequest, UUID> {
     @EntityGraph(attributePaths = {"client", "client.baseUser"})
     List<CutRequest> findByProfessionalIdAndStatusOrderByCreatedAtAsc(UUID professionalId, CutRequestStatus status);
 
+    /** Os pedidos do cliente num estado (DEC-302: o "aguardando" do Client). */
+    @EntityGraph(attributePaths = {"client", "client.baseUser"})
+    List<CutRequest> findByClientIdAndStatusOrderByCreatedAtAsc(UUID clientId, CutRequestStatus status);
+
     /** Pedidos PENDING ja vencidos — base do auto-nega por timer (fatia 3). */
     @Query("SELECT c FROM CutRequest c WHERE c.status = :status AND c.expiresAt <= :now")
     List<CutRequest> findByStatusAndExpiresAtBefore(@Param("status") CutRequestStatus status,

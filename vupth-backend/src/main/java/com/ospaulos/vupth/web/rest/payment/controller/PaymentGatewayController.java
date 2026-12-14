@@ -26,9 +26,17 @@ public class PaymentGatewayController {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(@JsonProperty("connected") boolean connected, @JsonProperty("mode") String mode,
-                        @JsonProperty("notice") Notice notice) {
+                        @JsonProperty("notice") Notice notice,
+                        // DEC-273 e DEC-327: a trava do CPF ja vale para o usuario logado (o prazo dele venceu); sem login, false
+                        @JsonProperty("cpf_required") Boolean cpfRequired,
+                        // DEC-273: o usuario logado recebe dinheiro (dono ou profissional) e esta sem CPF; null sem login ou cliente
+                        @JsonProperty("cpf_pending") Boolean cpfPending,
+                        // DEC-327: a 00:00 (fuso da loja, enviada com Z) do 7o dia depois da leitura dos termos pelo usuario logado;
+                        // null sem login, sem o Asaas REAL ligado ou sem a leitura.
+                        // O Partner mostra o aviso ao abrir a loja ou a fila, com este prazo, e so abre depois do "Ciente".
+                        @JsonProperty("cpf_deadline") java.time.OffsetDateTime cpfDeadline) {
         public State(boolean connected, String mode) {
-            this(connected, mode, null);
+            this(connected, mode, null, null, null, null);
         }
     }
 
@@ -46,10 +54,24 @@ public class PaymentGatewayController {
                              @JsonProperty("changes_at") java.time.OffsetDateTime changesAt) {}
 
     @GetMapping("/payment-gateway")
-    public ResponseEntity<State> state() {
+    public ResponseEntity<State> state(
+            @AuthenticationPrincipal UserDetailsImpl user) {
         boolean connected = gateway.connected();
         var notice = gateway.notice().map(n -> new Notice(n.openedAt(), n.changesAt())).orElse(null);
-        return ResponseEntity.ok(new State(connected, connected ? gateway.mode() : null, notice));
+        Boolean pending = user != null && cpfLock != null && cpfLock.pending(user.getUserId()) ? Boolean.TRUE
+                : (user != null && cpfLock != null ? Boolean.FALSE : null);
+        java.time.OffsetDateTime deadline = user != null && cpfLock != null ? cpfLock.deadline(user.getUserId()) : null;
+        boolean required = deadline != null && !java.time.OffsetDateTime.now().isBefore(deadline);
+        return ResponseEntity.ok(new State(connected, connected ? gateway.mode() : null, notice,
+                required, pending, utc(deadline)));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
+
+    /** DEC-274: instante com Z. */
+    private static java.time.OffsetDateTime utc(java.time.OffsetDateTime at) {
+        return at == null ? null : at.withOffsetSameInstant(java.time.ZoneOffset.UTC);
     }
 
     @GetMapping("/admin/settings/asaas-connection")

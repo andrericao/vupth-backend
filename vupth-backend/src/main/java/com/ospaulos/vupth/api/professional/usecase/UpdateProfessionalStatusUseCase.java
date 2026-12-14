@@ -58,6 +58,9 @@ public class UpdateProfessionalStatusUseCase {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.AccountCompleteGate accountGate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
+
     @Transactional
     public ProfessionalQuickCreateResponse execute(UUID userId, UpdateProfessionalStatusRequest request) {
         ProfessionalStatus target = request.status();
@@ -67,6 +70,10 @@ public class UpdateProfessionalStatusUseCase {
                 .findByIdWithBaseUserAndEstablishment(userId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(userId));
 
+        // termos-como-pendencia (DEC-362): sem ler os termos, nao vai para Trabalhando (409 TERMS_NOT_READ)
+        if (target == ProfessionalStatus.WORKING && termsReading != null) {
+            termsReading.assertRead(userId);
+        }
         if (target.countsAsOpen() && pricePolicy != null) {
             pricePolicy.assertAcknowledged(userId);
         }
@@ -81,7 +88,7 @@ public class UpdateProfessionalStatusUseCase {
 
         if (target == ProfessionalStatus.OFF
                 && attendanceRepository.existsByProfessional_IdAndStatusIn(userId, ACTIVE_STATUSES)) {
-            throw new ProfessionalHasActiveAttendancesException(userId);
+            throw ProfessionalHasActiveAttendancesException.goingOff();
         }
 
         // Decisao do Andre (09/09): ir para Fora FECHA a fila, e voltar NAO a reabre — quem fechou

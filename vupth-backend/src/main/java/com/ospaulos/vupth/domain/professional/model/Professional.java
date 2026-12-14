@@ -69,6 +69,10 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      * pix-so-confirma (DEC-129/138): o profissional escolhe oferecer a chave Pix do dono quando nao tem a propria. Padrao
      * desligado: sem chave propria e sem o interruptor, o pagamento nao mostra Pix e o cliente so confirma "ja paguei".
      */
+    /** DEC-302: o profissional pediu para nao ver mais o lembrete de liberar a agenda da semana seguinte. */
+    @Column(name = "next_week_reminder_hidden", nullable = false)
+    private boolean nextWeekReminderHidden;
+
     @Column(name = "offers_owner_pix", nullable = false)
     private Boolean offersOwnerPix = false;
 

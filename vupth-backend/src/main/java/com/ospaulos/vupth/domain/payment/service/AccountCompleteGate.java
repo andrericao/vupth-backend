@@ -9,24 +9,22 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.UUID;
 
 /**
- * virada-do-gateway (DEC-163/164): so vale com o Asaas REAL ligado e o prazo de 7 dias do aviso vencido. Antes disso (sem gateway,
- * sandbox ou dentro do prazo) o profissional abre sem CPF, como sempre.
+ * virada-do-gateway (DEC-163/164) com a DEC-327: sem CPF nao abre so depois do prazo da propria pessoa (leitura dos termos + 7 dias,
+ * com o Asaas REAL ligado). Antes disso (sem gateway, sandbox, sem leitura ou dentro do prazo) o profissional abre sem CPF.
  */
 @Service
 @RequiredArgsConstructor
 public class AccountCompleteGate {
 
-    private final PaymentGatewayService gateway;
+    private final CpfLock cpfLock;
     private final UserRepository users;
 
     @Transactional(readOnly = true)
     public void assertComplete(UUID professionalUserId) {
-        if (!gateway.cpfRequired()) {
+        if (!cpfLock.active() || professionalUserId == null) {
             return;
         }
-        boolean hasCpf = users.findById(professionalUserId)
-                .map(u -> u.getCpf() != null && !u.getCpf().isBlank()).orElse(false);
-        if (!hasCpf) {
+        if (users.findById(professionalUserId).map(cpfLock::locked).orElse(false)) {
             throw new AccountIncompleteException();
         }
     }

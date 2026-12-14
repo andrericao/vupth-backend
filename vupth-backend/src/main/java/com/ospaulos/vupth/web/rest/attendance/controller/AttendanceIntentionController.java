@@ -38,6 +38,7 @@ import java.util.UUID;
 public class AttendanceIntentionController {
 
     private final AttendanceService attendanceService;
+    private final com.ospaulos.vupth.domain.attendance.service.ProfessionalBookingService bookingService;
     private final IntentionPromotionScheduler promotionScheduler;
     private final com.ospaulos.vupth.domain.payment.service.PaymentService paymentService;
     private final com.ospaulos.vupth.domain.client.service.ClientPenaltyService clientPenaltyService;
@@ -57,13 +58,16 @@ public class AttendanceIntentionController {
                 principal.getUserId(), request.professionalId(), request.desiredTime());
 
         // pagamento-pix: com atendimento finalizado sem pagar, nada de agendar (409 PAYMENT_PENDING)
+        if (termsReading != null) {
+            termsReading.assertRead(principal.getUserId()); // DEC-362: 409 TERMS_NOT_READ
+        }
         paymentService.assertNoPendingPayment(principal.getUserId());
         // limite-de-duas-multas (DEC-83): com 2 multas devidas, so marca depois de quitar (409 PENALTY_LIMIT_REACHED)
         clientPenaltyService.assertWithinLimit(principal.getUserId());
 
         IntentionResponse response = attendanceService.createIntention(
                 request.professionalId(), request.serviceItemIds(), request.desiredTime(), principal.getUserId(),
-                request.couponCampaignId());
+                request.couponCampaignId(), request.toleranceMinutes());
 
         // Pos-commit: a cabeca/timer de promocao se recalculam (a nova intencao pode ser a proxima a promover).
         promotionScheduler.reschedule();
@@ -80,6 +84,35 @@ public class AttendanceIntentionController {
             @AuthenticationPrincipal UserDetailsImpl principal) {
         log.info("INTENTION CONTROLLER AGENDA (professional) — professional={}", principal.getUserId());
         return ResponseEntity.ok(attendanceService.getProfessionalAgenda(principal.getUserId()));
+    }
+
+    /**
+     * POST /attendances/intentions/professional/me — agenda-pelo-profissional (DEC-299): o profissional agenda um cliente, com ou sem
+     * app, ate 90 dias. 409 AGENDA_CONFLICT com a lista dos conflitos; reenviar com {@code confirm_conflict} marca assim mesmo.
+     */
+    @PostMapping("/professional/me")
+    public ResponseEntity<IntentionResponse> bookByProfessional(
+            @RequestBody @Valid com.ospaulos.vupth.api.attendance.dto.request.ProfessionalBookingRequest request,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        IntentionResponse response = bookingService.create(principal.getUserId(), request);
+        promotionScheduler.reschedule();
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /** O profissional cancela um horario que ele marcou e que ainda nao entrou na fila. */
+    @DeleteMapping("/professional/me/{id}")
+    public ResponseEntity<Void> cancelByProfessional(@PathVariable("id") UUID id,
+                                                     @AuthenticationPrincipal UserDetailsImpl principal) {
+        bookingService.cancel(principal.getUserId(), id);
+        promotionScheduler.reschedule();
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Sugestao de nomes: os clientes que o proprio profissional ja atendeu ou agendou. */
+    @GetMapping("/professional/me/clients")
+    public ResponseEntity<java.util.List<com.ospaulos.vupth.api.attendance.dto.response.BookableClientResponse>> knownClients(
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.ok(bookingService.knownClients(principal.getUserId()));
     }
 
     /**
@@ -131,19 +164,26 @@ public class AttendanceIntentionController {
     /**
      * DELETE /attendances/intentions/{id} — o cliente dono (JWT) cancela a intencao (INTENTION ->
      * CANCELLED). 204 sem corpo. Erros: 400 status invalido (ja promovido/cancelado), 403 nao-dono,
-     * 404 inexistente. Requer ROLE_CLIENT.
+     * 404 inexistente, 409 {@code EXIT_PENALTY_NOT_ACKNOWLEDGED} (DEC-211: com menos de 1h do horario o
+     * cancelamento tem multa; o corpo traz {@code exitPenaltyValue} e o app repete com
+     * {@code ?acknowledgedPenalty=<valor>}). Requer ROLE_CLIENT.
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> cancelIntention(
             @PathVariable("id") UUID id,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) java.math.BigDecimal acknowledgedPenalty,
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
-        log.info("INTENTION CONTROLLER CANCEL — client={} intention={}", principal.getUserId(), id);
+        log.info("INTENTION CONTROLLER CANCEL — client={} intention={} ack={}", principal.getUserId(), id, acknowledgedPenalty);
 
-        attendanceService.cancelIntention(id, principal.getUserId());
+        attendanceService.cancelIntention(id, principal.getUserId(), acknowledgedPenalty);
 
         // Pos-commit: se a cabeca era esta, o timer avanca pra proxima (ou fica ocioso).
         promotionScheduler.reschedule();
         return ResponseEntity.noContent().build();
     }
+
+    /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 }

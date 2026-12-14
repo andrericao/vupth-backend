@@ -28,6 +28,10 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 
@@ -42,6 +46,16 @@ import java.util.List;
 @EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    /** cabecalhos-da-api: API so de JSON, nada carrega nem emoldura. */
+    static final String API_CSP = "default-src 'none'; frame-ancestors 'none'";
+    static final String PERMISSIONS_POLICY = "geolocation=(), camera=(), microphone=()";
+
+    /** O Swagger UI e HTML com script (so fora da producao): fica sem a CSP estrita. */
+    static boolean isSwaggerUi(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.equals("/swagger-ui.html") || path.startsWith("/swagger-ui/");
+    }
 
     @Value("${jwt.public.key}")
     private RSAPublicKey publicKey;
@@ -159,6 +173,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/establishment/mine").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional/me/reports").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/professional/me/reports/queue").hasRole("PROFESSIONAL") // DEC-310
                         .requestMatchers("/professional/me/fee-notice/**").hasRole("PROFESSIONAL") // chave-profissional-paga-taxa
                         .requestMatchers(HttpMethod.GET, "/professional/me").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/establishment/*/affiliations").hasRole("OWNER")
@@ -187,14 +202,23 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/attendances/client/me").hasRole("CLIENT")
                         // Pedidos de corte pendentes do profissional (BUG5 C2 — antes do generico /attendances/*)
                         .requestMatchers(HttpMethod.GET, "/attendances/cut-requests").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.GET, "/attendances/cut-requests/mine").hasRole("CLIENT") // DEC-302
+                        .requestMatchers(HttpMethod.GET, "/attendances/cut-requests/*/accept-preview").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/cancel").hasRole("CLIENT")
+                        .requestMatchers("/professional/me/agenda-reminder/**").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/attendances/*").authenticated()
                         // Visao de agenda (#4, fatia 2): agenda do profissional e a do cliente (intencoes futuras)
                         .requestMatchers(HttpMethod.GET, "/attendances/intentions/professional/me").hasRole("PROFESSIONAL")
+                        // agenda-pelo-profissional (DEC-299): criar, cancelar e sugerir nomes — so o proprio profissional.
+                        // GET /professional/me/clients e DELETE vem antes das regras de CLIENT e da agenda publica.
+                        .requestMatchers("/attendances/intentions/professional/me/**").hasRole("PROFESSIONAL")
                         // Barra de encaixe (#3): agenda publica com blocos anonimos — DEPOIS da regra do /me
                         .requestMatchers(HttpMethod.GET, "/attendances/intentions/professional/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/attendances/intentions/client/me").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/intentions").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/cut-requests").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.GET, "/attendances/*/start-code").hasRole("CLIENT") // DEC-303
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/start-confirmation").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/accept").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PATCH, "/attendances/cut-requests/*/refuse").hasRole("PROFESSIONAL")
                         // Intencao de atendimento (#4, fatia 3): dono edita/cancela a propria intencao
@@ -211,6 +235,7 @@ public class SecurityConfig {
                         // pagamento-pix (10/10): a parte certa (cliente, profissional ou dono) e checada no PaymentService
                         .requestMatchers(HttpMethod.GET, "/attendances/*/payment").authenticated()
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/claim").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/attendances/*/payment/not-received-contest").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.POST, "/attendances/*/payment/confirm").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers(HttpMethod.GET, "/clients/me/pending-payments").hasRole("CLIENT")
                         .requestMatchers("/clients/me/penalties/**").hasRole("CLIENT")
@@ -222,7 +247,7 @@ public class SecurityConfig {
                         .requestMatchers("/professional/me/payment-account").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers("/professional/me/price-policy/**").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional/me/credits").hasAnyRole("PROFESSIONAL", "OWNER")
-                        .requestMatchers(HttpMethod.GET, "/professional/me/debt").hasAnyRole("PROFESSIONAL", "OWNER")
+                        .requestMatchers(HttpMethod.GET, "/professional/me/debt", "/professional/me/debt/history").hasAnyRole("PROFESSIONAL", "OWNER")
                         .requestMatchers(HttpMethod.GET, "/client-queue/**").hasRole("CLIENT")
 
                         // Troca de posicao na fila por consentimento mutuo (item #42) — cliente<->cliente
@@ -235,6 +260,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/swap-offers").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.GET, "/swap-offers/me").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.PATCH, "/swap-offers/*/accept").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.PATCH, "/swap-offers/*/refuse").hasRole("CLIENT")
+                        .requestMatchers(HttpMethod.POST, "/swap-offers/*/seen").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.DELETE, "/swap-offers/*").hasRole("CLIENT")
                         // DEC-191: vaga aberta por queda brusca e monitoramento de vaga (cliente)
                         .requestMatchers(HttpMethod.GET, "/vacancies/me", "/vacancies/*").hasRole("CLIENT")
@@ -330,7 +357,15 @@ public class SecurityConfig {
                         .requestMatcher(request -> request.isSecure()
                                 || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto")))
                         .maxAgeInSeconds(31_536_000)
-                        .includeSubDomains(true)))
+                        .includeSubDomains(true))
+                        // cabecalhos-da-api (29/11, SecurityHeaders C): a API so devolve JSON, entao nada carrega,
+                        // nada emoldura e nada vaza a origem. Vale para 200, 401, 403 e 404 (o filtro escreve antes).
+                        // A CSP estrita pula o Swagger UI (HTML com script; so fora da producao), senao ele quebra.
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
+                                request -> !isSwaggerUi(request),
+                                new StaticHeadersWriter("Content-Security-Policy", API_CSP)))
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", PERMISSIONS_POLICY)))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .oauth2ResourceServer(
                         oauth2 -> oauth2

@@ -45,4 +45,16 @@ public interface CutRequestService {
      * cujo dia agora esta aberto vencem (EXPIRED) e o cliente e avisado para agendar direto. Devolve quantos venceram.
      */
     int expireRequestsForOpenedDays(UUID professionalId);
+
+    /** DEC-302: o aceite sem vencer os outros pedidos do dia (o controller aceita cada um em seguida). */
+    CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId, boolean expireOpenedDays);
+
+    /** DEC-302: quem entra junto ao aceitar um pedido de dia sem agenda (o proprio pedido primeiro, depois os do mesmo dia). */
+    List<CutRequestResponse> acceptPreview(UUID cutRequestId, UUID professionalId);
+
+    /** DEC-302: o cliente desiste do pedido pendente, sem multa. */
+    CutRequestResponse cancelByClient(UUID cutRequestId, UUID clientId);
+
+    /** DEC-302: os pedidos pendentes do cliente ("aguardando"). */
+    List<CutRequestResponse> listPendingForClient(UUID clientId);
 }

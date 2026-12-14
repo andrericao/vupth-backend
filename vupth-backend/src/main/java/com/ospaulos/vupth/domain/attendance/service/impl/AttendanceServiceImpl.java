@@ -340,9 +340,11 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     @org.springframework.transaction.annotation.Transactional
     public IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
-                                             OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId) {
+                                             OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId,
+                                             Integer toleranceMinutes) {
         log.info("[Intention] createIntention — professionalId={} clientId={} desiredTime={}",
                 professionalId, clientId, desiredTime);
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(clientId, professionalId);
 
         Professional professional = professionalRepository.findById(professionalId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(professionalId));
@@ -350,7 +352,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ProfessionalNotAffiliatedException(professionalId);
         }
         Establishment establishment = professional.getEstablishment();
-        assertAcceptsClients(establishment);
+        assertAcceptsClients(establishment, professional);
 
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new ClientNotFoundException(clientId));
@@ -373,6 +375,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setServiceItems(serviceItems);
         attendance.setStatus(AttendanceStatus.INTENTION);
         attendance.setDesiredTime(desiredTime);
+        attendance.setWaitToleranceMinutes(toleranceMinutes); // DEC-313: nula = o padrao
         // scheduledTime e NOT NULL — guarda o slot estimado. Enquanto INTENTION o atendimento NAO
         // aparece na fila viva (as queries filtram por status IN SCHEDULED/LATE/...), so serve para
         // ordenar a agenda e o encaixe da estimativa.
@@ -417,6 +420,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         attendance.setDesiredTime(desiredTime);
         attendance.setScheduledTime(estimatedStart);
+        attendance.setBookedByProfessional(false); // o cliente mudou o horario: deixa de ser o garantido pelo profissional
         Attendance saved = attendanceRepository.save(attendance);
         initializeLazyAssociations(saved);
         log.info("[Intention] updateIntention — updated id={} desiredTime={} estimatedStart={}",
@@ -426,8 +430,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
-    public void cancelIntention(UUID attendanceId, UUID clientId) {
-        log.info("[Intention] cancelIntention — attendanceId={} clientId={}", attendanceId, clientId);
+    public void cancelIntention(UUID attendanceId, UUID clientId, java.math.BigDecimal acknowledgedPenalty) {
+        log.info("[Intention] cancelIntention — attendanceId={} clientId={} ack={}", attendanceId, clientId, acknowledgedPenalty);
 
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
                 .orElseThrow(() -> new AttendanceNotFoundException(attendanceId));
@@ -439,12 +443,59 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.INTENTION);
         }
 
+        // DEC-211: perto do horario, cancelar cobra como sair da fila (antes de mudar o status: sem o
+        // "Sim" a excecao desfaz tudo).
+        registerIntentionCancelPenaltyIfApplicable(attendance, acknowledgedPenalty);
+
         // INTENTION vive fora da fila viva — cancelar nao mexe em fila/broadcast (auto-limpante: a
         // futura re-busca da promocao simplesmente nao encontra mais este id).
         attendance.setStatus(AttendanceStatus.CANCELLED);
         releaseOpenCharge(attendance);
         attendanceRepository.save(attendance);
         log.info("[Intention] cancelIntention — cancelled id={}", attendanceId);
+    }
+
+    /**
+     * Multa ao cancelar o agendamento (DEC-211 e DEC-314, CLI-30): as regras da saida da fila, com a regua
+     * no horario do agendamento ({@link com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty}).
+     * Isento o primeiro atendimento (DEC-104). Registrada como {@code LATE_CANCEL}, cobrada no proximo
+     * atendimento.
+     */
+    private void registerIntentionCancelPenaltyIfApplicable(Attendance attendance,
+                                                            java.math.BigDecimal acknowledgedPenalty) {
+        Client client = attendance.getClient();
+        if (client == null || firstAttendanceExemption.applies(client.getId())) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        java.math.BigDecimal amount = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.amount(attendance, now);
+        if (amount.signum() == 0) {
+            return;
+        }
+        int remaining = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.remainingMinutes(attendance, now);
+        if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
+            throw new com.ospaulos.vupth.domain.attendance.exception.ExitPenaltyNotAcknowledgedException(
+                    amount, acknowledgedPenalty);
+        }
+        var event = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent(
+                client, com.ospaulos.vupth.domain.client.model.PenaltyType.LATE_CANCEL,
+                attendance.getId(), remaining, amount);
+        event.setAcknowledgedAt(now);
+        penaltyEventRepository.save(event);
+        log.info("[Intention] multa ao cancelar: client={} attendance={} faltavam={}min valor={}",
+                client.getId(), attendance.getId(), remaining, amount);
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public void cancelIntentionWithoutFine(Attendance attendance) {
+        if (attendance.getStatus() != AttendanceStatus.INTENTION) {
+            return;
+        }
+        attendance.setStatus(AttendanceStatus.CANCELLED);
+        releaseOpenCharge(attendance);
+        attendanceRepository.save(attendance);
+        log.info("[Intention] cancelada pelo sistema, sem multa (DEC-273) id={}", attendance.getId());
     }
 
     @Override
@@ -509,8 +560,10 @@ public class AttendanceServiceImpl implements AttendanceService {
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public IntentionAgendaResponse getClientAgenda(UUID clientId) {
         List<Attendance> intentions = attendanceRepository.findIntentionsByClient(clientId);
+        // DEC-314: o cliente sem atendimento finalizado cancela de graca (DEC-104) — o valor vem 0.00
+        boolean penaltyExempt = !intentions.isEmpty() && firstAttendanceExemption.applies(clientId);
         List<IntentionResponse> items = intentions.stream()
-                .map(a -> IntentionResponse.fromEntity(a, a.getScheduledTime()))
+                .map(a -> IntentionResponse.fromEntity(a, a.getScheduledTime(), penaltyExempt))
                 .collect(Collectors.toList());
 
         // Um frame por profissional distinto entre os agendamentos (o front casa por professionalId).
@@ -554,7 +607,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // Entra na CAUDA da fila viva: a ordenacao da espera e por scheduledTime ASC, entao "agora"
         // posiciona a intencao promovida atras de quem ja espera = a posicao do ETA neste instante
         // (Modelo A — sem reserva de slot; o desiredTime persistido segue como registro do pretendido).
-        attendance.setScheduledTime(now);
+        attendance.setScheduledTime(attendance.getDesiredTime() != null ? guaranteedSlot(attendance, now) : now);
         Attendance saved = attendanceRepository.save(attendance);
         clientPenaltyService.chargeOnIngress(saved); // D4: multa pendente vai para este atendimento
         lockMealsAtIngress(saved, saved.getProfessional(), saved.getEstablishment());
@@ -564,6 +617,38 @@ public class AttendanceServiceImpl implements AttendanceService {
         log.info("[Intention] promoteIntention — id={} INTENTION->SCHEDULED scheduledTime={} desiredTime={}",
                 saved.getId(), now, saved.getDesiredTime());
         return java.util.Optional.of(new PromotionResult(saved.getId(), establishmentId, clientId));
+    }
+
+    /**
+     * Horario garantido (DEC-299, DEC-313): o agendado (pelo profissional ou pelo cliente) entra na fila atras de quem, pela previsao,
+     * termina ate horario + tolerancia (a escolhida por quem agendou, padrao 30; e dos agendados mais cedo); quem passaria dela fica
+     * atras. Devolve o scheduledTime que o poe nessa posicao. O inicio antes do horario so com o cliente na loja (no start).
+     */
+    private OffsetDateTime guaranteedSlot(Attendance booked, OffsetDateTime now) {
+        Professional professional = booked.getProfessional();
+        List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
+                professional.getId(), booked.getEstablishment().getId());
+        OffsetDateTime cursor = now.plusMinutes(
+                professional.getCurrentAttendance().map(Attendance::getRemainingMinutes).orElse(0));
+        int index = 0;
+        for (Attendance ahead : waiting) {
+            OffsetDateTime end = cursor.plusMinutes(ahead.getEstimatedTotalMinutes());
+            boolean earlierBooking = ahead.getDesiredTime() != null && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
+            if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(booked.effectiveWaitToleranceMinutes()))) {
+                break;
+            }
+            cursor = end;
+            index++;
+        }
+        if (index == waiting.size()) {
+            return now;
+        }
+        OffsetDateTime next = waiting.get(index).getScheduledTime();
+        if (index == 0) {
+            return next.minusSeconds(1);
+        }
+        OffsetDateTime previous = waiting.get(index - 1).getScheduledTime();
+        return previous.plus(java.time.Duration.between(previous, next).dividedBy(2));
     }
 
     /**
@@ -621,6 +706,14 @@ public class AttendanceServiceImpl implements AttendanceService {
         // profissional (excluindo a propria no edit) — quem pede horarios proximos recebe estimativas
         // SEQUENCIAIS (17:00 e 17:30) — SEM reservar posicao na fila viva (walk-ins seguem livres).
         List<Attendance> otherIntentions = attendanceRepository.findIntentionsByProfessional(professional.getId());
+        // agenda-pelo-profissional (DEC-299): o horario marcado pelo profissional bloqueia o mesmo horario no app do cliente
+        OffsetDateTime desiredEnd = desiredTime.plusMinutes(duration);
+        if (otherIntentions.stream()
+                .filter(a -> a.isBookedByProfessional() && !a.getId().equals(excludeIntentionId))
+                .anyMatch(a -> a.getScheduledTime().isBefore(desiredEnd)
+                        && desiredTime.isBefore(a.getScheduledTime().plusMinutes(a.getEstimatedTotalMinutes())))) {
+            throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException();
+        }
         List<QueueUtils.AgendaSlot> reserved = otherIntentions.stream()
                 .filter(a -> excludeIntentionId == null || !a.getId().equals(excludeIntentionId))
                 .map(a -> new QueueUtils.AgendaSlot(
@@ -694,6 +787,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     public AttendanceInQueueResponse createAttendance(AttendanceRequest request) {
         log.info("[Attendance] createAttendance(request) — professionalId={} clientId={}",
                 request.professionalId(), request.clientId());
+        com.ospaulos.vupth.domain.attendance.exception.SelfBookingException.rejectIfSame(
+                request.clientId(), request.professionalId());
 
         Professional professional = professionalRepository.findById(request.professionalId())
                 .orElseThrow(() -> new ProfessionalNotFoundException(request.professionalId()));
@@ -703,7 +798,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         Establishment establishment = professional.getEstablishment();
-        assertAcceptsClients(establishment);
+        assertAcceptsClients(establishment, professional);
 
         // Bug fix: was == (reference comparison) — now uses .equals()
         if (!establishment.getId().equals(request.establishmentId())) {
@@ -1339,7 +1434,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             List<ServiceItem> serviceItems, OffsetDateTime desiredTime) {
         log.info("[Attendance] createIntentionFromCutRequest — professional={} client={} desiredTime={}",
                 professional.getId(), client.getId(), desiredTime);
-        assertAcceptsClients(establishment);
+        assertAcceptsClients(establishment, professional);
 
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
                 professional, establishment, serviceItems, desiredTime, null);
@@ -1962,9 +2057,23 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     /** desativar-conta: loja desativada ou removida nao recebe fila nem agendamento (409 ESTABLISHMENT_UNAVAILABLE). */
-    private static void assertAcceptsClients(Establishment establishment) {
+    private void assertAcceptsClients(Establishment establishment) {
         if (!establishment.acceptsClients()) {
             throw new com.ospaulos.vupth.domain.establishment.exception.EstablishmentUnavailableException(establishment.getId());
         }
+        if (cpfLock != null) {
+            cpfLock.assertStoreAcceptsClients(establishment); // DEC-273: dono sem CPF depois do prazo
+        }
     }
+
+    /** DEC-273: o profissional sem CPF depois do prazo nao recebe cliente (409 PROFESSIONAL_UNAVAILABLE). */
+    private void assertAcceptsClients(Establishment establishment, Professional professional) {
+        assertAcceptsClients(establishment);
+        if (cpfLock != null) {
+            cpfLock.assertProfessionalAcceptsClients(professional);
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
 }

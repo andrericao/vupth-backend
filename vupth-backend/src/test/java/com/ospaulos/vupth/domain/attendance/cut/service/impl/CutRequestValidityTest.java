@@ -241,7 +241,7 @@ class CutRequestValidityTest {
             service.acceptCutRequest(cutId, profId);
 
             assertThat(cut.getStatus()).isEqualTo(CutRequestStatus.ACCEPTED);
-            verify(pushPublisher, never()).notifyUser(eq(clientId), eq("Pedido de corte expirado"), anyString(), anyMap());
+            verify(pushPublisher, never()).notifyUser(eq(clientId), eq("Pedido de atendimento expirado"), anyString(), anyMap());
         }
 
         @Test
@@ -253,7 +253,7 @@ class CutRequestValidityTest {
                     .isInstanceOf(CutRequestExpiredException.class);
 
             assertThat(cut.getStatus()).isEqualTo(CutRequestStatus.EXPIRED);
-            verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de corte expirado"),
+            verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de atendimento expirado"),
                     eq("O horário pedido passou sem resposta do profissional."), anyMap());
             verify(queuePublisher).notifyClient(eq(profId), any(QueueNotification.class));
         }
@@ -284,7 +284,7 @@ class CutRequestValidityTest {
             ArgumentCaptor<QueueNotification> toClient = ArgumentCaptor.forClass(QueueNotification.class);
             verify(queuePublisher).notifyClient(eq(clientId), toClient.capture());
             verify(queuePublisher).notifyClient(eq(profId), any(QueueNotification.class));
-            verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de corte expirado"), anyString(), anyMap());
+            verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de atendimento expirado"), anyString(), anyMap());
         }
 
         @Test
@@ -302,9 +302,9 @@ class CutRequestValidityTest {
     @Test
     @DisplayName("Push do pedido de corte diz o nome do cliente; sem nome, 'Um cliente' (push-com-acoes)")
     void requestPushBodyNamesTheClient() {
-        assertThat(CutRequestServiceImpl.requestPushBody(" Ana ")).startsWith("Ana pediu um corte.");
-        assertThat(CutRequestServiceImpl.requestPushBody(null)).startsWith("Um cliente pediu um corte.");
-        assertThat(CutRequestServiceImpl.requestPushBody("  ")).startsWith("Um cliente pediu um corte.");
+        assertThat(CutRequestServiceImpl.requestPushBody(" Ana ")).startsWith("Ana pediu um atendimento.");
+        assertThat(CutRequestServiceImpl.requestPushBody(null)).startsWith("Um cliente pediu um atendimento.");
+        assertThat(CutRequestServiceImpl.requestPushBody("  ")).startsWith("Um cliente pediu um atendimento.");
     }
 
     @Nested
@@ -427,7 +427,7 @@ class CutRequestValidityTest {
             assertThat(open.agendaRequested()).isFalse();
             assertThat(asap.agendaRequested()).isFalse();
             verify(pushPublisher, never()).notifyUser(eq(profId), eq("Libere a sua agenda"), anyString(), anyMap());
-            verify(pushPublisher, org.mockito.Mockito.times(2)).notifyUser(eq(profId), eq("Novo pedido de corte"), anyString(), anyMap());
+            verify(pushPublisher, org.mockito.Mockito.times(2)).notifyUser(eq(profId), eq("Novo pedido de atendimento"), anyString(), anyMap());
         }
 
         private CutRequest pending() {
@@ -583,7 +583,7 @@ class CutRequestValidityTest {
                     .when(coupons).apply(attendance, coupon);
             service.acceptCutRequest(cutId, profId);
             assertThat(second.getStatus()).isEqualTo(CutRequestStatus.ACCEPTED);
-            verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de corte aceito"),
+            verify(pushPublisher).notifyUser(eq(clientId), eq("Pedido de atendimento aceito"),
                     org.mockito.ArgumentMatchers.contains("cupom não pode ser aplicado"), anyMap());
         }
 

@@ -6,7 +6,6 @@ import com.ospaulos.vupth.domain.establishment.valueObject.EstablishmentStatus;
 import com.ospaulos.vupth.domain.establishment.valueObject.OpenStatus;
 import com.ospaulos.vupth.domain.establishment.valueObject.ServiceType;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record EstablishmentQuickCreateResponse(
@@ -25,8 +24,9 @@ public record EstablishmentQuickCreateResponse(
         @JsonProperty("owner_id")
         UUID ownerId,
 
+        // DEC-274: instante com Z
         @JsonProperty("created_at")
-        LocalDateTime createdAt,
+        java.time.OffsetDateTime createdAt,
 
         String message
 ) {
@@ -38,7 +38,7 @@ public record EstablishmentQuickCreateResponse(
                 e.getStatus() != null ? e.getStatus().name() : EstablishmentStatus.ACTIVE.name(),
                 e.getOpenStatus() != null ? e.getOpenStatus().name() : OpenStatus.CLOSED.name(),
                 e.getOwner() != null ? e.getOwner().getId() : null,
-                e.getCreatedAt(),
+                com.ospaulos.vupth.domain.shared.Utc.of(e.getCreatedAt()),
                 "Establishment created! Your ID is permanent. Fill in the rest whenever you want."
         );
     }

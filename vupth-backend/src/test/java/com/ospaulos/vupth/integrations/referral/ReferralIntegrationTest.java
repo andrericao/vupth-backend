@@ -58,7 +58,7 @@ class ReferralIntegrationTest {
                 .get("code").asText();
         mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.code").value(code))
-                .andExpect(jsonPath("$.link").value("https://vupth.pages.dev/i/" + code));
+                .andExpect(jsonPath("$.link").value("https://app.vupth.com/i/" + code));
 
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         mvc.perform(post("/referrals/claim").header("Authorization", client.token())

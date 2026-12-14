@@ -289,7 +289,7 @@ class ProfessionalHoursIntegrationTest {
 
     @Test
     @Order(46)
-    @DisplayName("POST /professional/me/hours/open: dias soltos com horario, repetir a padrao (semana copiada, dia fechado fica de fora), fora de 31 dias 422, fora da loja 422, tudo ou nada")
+    @DisplayName("POST /professional/me/hours/open: dias soltos com horario, repetir a padrao (semana copiada, dia fechado fica de fora), alem de um ano 422, fora da loja 422, tudo ou nada")
     void openDays() throws Exception {
         mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", profToken).content(week(OPEN_09_17, CLOSED)))
@@ -312,9 +312,9 @@ class ProfessionalHoursIntegrationTest {
                 .andExpect(jsonPath("$.days[5].closes").value("13:00"))
                 .andExpect(jsonPath("$.days[6].opened_by_me").value(false));
 
-        // fora de 31 dias, vazio, e fora do horario da loja: 4xx e nada gravado (tudo ou nada)
+        // alem de um ano (DEC-302), vazio, e fora do horario da loja: 4xx e nada gravado (tudo ou nada)
         mvc.perform(post("/professional/me/hours/open").contentType(MediaType.APPLICATION_JSON).header("Authorization", profToken)
-                        .content("{\"dates\":[{\"date\":\"" + BusinessClock.today().plusDays(40) + "\",\"opens\":\"09:00\",\"closes\":\"12:00\"}]}"))
+                        .content("{\"dates\":[{\"date\":\"" + BusinessClock.today().plusDays(400) + "\",\"opens\":\"09:00\",\"closes\":\"12:00\"}]}"))
                 .andExpect(status().is4xxClientError());
         mvc.perform(post("/professional/me/hours/open").contentType(MediaType.APPLICATION_JSON).header("Authorization", profToken)
                         .content("{}"))

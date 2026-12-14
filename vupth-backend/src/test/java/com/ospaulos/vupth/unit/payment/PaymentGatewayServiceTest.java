@@ -228,6 +228,56 @@ class PaymentGatewayServiceTest {
     }
 
     @Test
+    @DisplayName("abatimento-da-divida (DEC-343): com divida, ate R$ 5 sai do split do profissional e fica reservado; o split guardado e o cheio")
+    void splitWithDebtAbatement() {
+        asaasAnswers();
+        Attendance a = attendanceOf("30.00", "0.00");
+        when(paymentAccounts.walletFor(a.getProfessional().getId(), "SANDBOX")).thenReturn(Optional.of("wallet-pro"));
+        var debt = mock(com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService.class);
+        when(debt.abatementFor(a, new BigDecimal("30.00"))).thenReturn(new BigDecimal("5.00"));
+        PaymentGatewayService g = gateway("k", SANDBOX, true);
+        org.springframework.test.util.ReflectionTestUtils.setField(g, "debtService", debt);
+
+        g.ensureCharge(a, new BigDecimal("32.90"));
+
+        verify(client).createCharge("cus_1", new BigDecimal("32.90"), "PIX", a.getId().toString(), "VUPTH - atendimento",
+                List.of(new AsaasClient.Split("wallet-pro", new BigDecimal("25.00"))));
+        verify(debt).reserveAbatement(a, new BigDecimal("5.00"));
+        assertThat(a.getAsaasSplitAmount()).isEqualByComparingTo("30.00");
+
+        // cancelada a cobranca, o abatimento cai; estornada, tambem
+        assertThat(g.cancelCharge(a)).isTrue();
+        verify(debt).cancelAbatement(a);
+        when(client.refund("pay_1")).thenReturn("REFUNDED");
+        g.refundCharge(a);
+        verify(debt, org.mockito.Mockito.times(2)).cancelAbatement(a);
+    }
+
+    @Test
+    @DisplayName("abatimento-da-divida: sem divida o split segue inteiro e nada e reservado; abatido inteiro, a cobranca sai sem split")
+    void abatementEdges() {
+        var wallet = List.of(new AsaasClient.Split("w", new BigDecimal("4.00")));
+        assertThat(PaymentGatewayService.withAbatement(wallet, BigDecimal.ZERO)).isEqualTo(wallet);
+        assertThat(PaymentGatewayService.withAbatement(wallet, null)).isEqualTo(wallet);
+        assertThat(PaymentGatewayService.withAbatement(List.of(), new BigDecimal("5.00"))).isEmpty();
+        assertThat(PaymentGatewayService.withAbatement(wallet, new BigDecimal("4.00"))).isEmpty();
+        assertThat(PaymentGatewayService.withAbatement(wallet, new BigDecimal("1.50")))
+                .containsExactly(new AsaasClient.Split("w", new BigDecimal("2.50")));
+
+        asaasAnswers();
+        Attendance a = attendanceOf("30.00", "0.00");
+        when(paymentAccounts.walletFor(a.getProfessional().getId(), "SANDBOX")).thenReturn(Optional.of("wallet-pro"));
+        var debt = mock(com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService.class);
+        when(debt.abatementFor(any(), any())).thenReturn(BigDecimal.ZERO);
+        PaymentGatewayService g = gateway("k", SANDBOX, true);
+        org.springframework.test.util.ReflectionTestUtils.setField(g, "debtService", debt);
+        g.ensureCharge(a, new BigDecimal("32.90"));
+        verify(client).createCharge("cus_1", new BigDecimal("32.90"), "PIX", a.getId().toString(), "VUPTH - atendimento",
+                List.of(new AsaasClient.Split("wallet-pro", new BigDecimal("30.00"))));
+        verify(debt, never()).reserveAbatement(any(), any());
+    }
+
+    @Test
     @DisplayName("encaixe (DEC-136): o adicional vai na mesma cobranca; o profissional leva o que estipulou mais metade do adicional")
     void splitWithFitInExtra() {
         asaasAnswers();

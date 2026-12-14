@@ -68,7 +68,7 @@ public class AdminInvitationService {
                                   AdminTotpRepository totps, AdminRecoveryCodeRepository recoveryCodes,
                                   UserRepository userRepository, RegisterUseCase registerUseCase,
                                   EmailSender emailSender, JdbcTemplate jdbc,
-                                  @Value("${vupth.admin.invite-link-base-url:https://vupth-painel.pages.dev/convite}")
+                                  @Value("${vupth.admin.invite-link-base-url:https://painel.vupth.com/convite}")
                                   String linkBaseUrl) {
         this(invitations, permissions, totps, recoveryCodes, userRepository, registerUseCase, emailSender, jdbc,
                 linkBaseUrl, Clock.systemUTC());

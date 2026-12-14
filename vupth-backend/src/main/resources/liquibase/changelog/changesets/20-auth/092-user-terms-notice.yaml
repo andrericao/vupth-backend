@@ -1,0 +1,31 @@
+databaseChangeLog:
+  # email-dos-termos (DEC-354, DEC-325, 12/12): a quem ja foi o e-mail de termos novos, por versao. Uma linha por usuario e versao,
+  # para o aviso sair uma vez so; tambem conta o teto de 200 por dia. So acrescenta. O CASCADE so serve a limpeza dos testes.
+  - changeSet:
+      id: 092-user-terms-notice
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: user_terms_notice
+      changes:
+        - createTable:
+            tableName: user_terms_notice
+            columns:
+              - column: {name: user_id, type: UUID, constraints: {primaryKey: true, primaryKeyName: pk_user_terms_notice, nullable: false}}
+              - column: {name: version, type: VARCHAR(32), constraints: {primaryKey: true, primaryKeyName: pk_user_terms_notice, nullable: false}}
+              - column: {name: notified_at, type: "TIMESTAMP WITH TIME ZONE", constraints: {nullable: false}}
+        - addForeignKeyConstraint:
+            baseTableName: user_terms_notice
+            baseColumnNames: user_id
+            constraintName: fk_user_terms_notice_base_user
+            referencedTableName: base_user
+            referencedColumnNames: id
+            onDelete: CASCADE
+        - createIndex:
+            tableName: user_terms_notice
+            indexName: idx_user_terms_notice_version_notified_at
+            columns:
+              - column: {name: version}
+              - column: {name: notified_at}

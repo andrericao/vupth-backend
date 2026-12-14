@@ -25,6 +25,16 @@ import java.time.OffsetDateTime;
 public class AdminMetricsController {
 
     private final AdminMetricsService service;
+    private final com.ospaulos.vupth.domain.admin.service.AdminIndicatorsService indicatorsService;
+
+    /** GET /admin/indicators (indicadores-por-periodo) — retorno, nao comparecimento, ocupacao, receita por hora e espera. */
+    @GetMapping("/indicators")
+    public ResponseEntity<com.ospaulos.vupth.domain.admin.service.AdminIndicatorsService.Indicators> indicators(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
+        return ResponseEntity.ok(indicatorsService.indicators(from, to));
+    }
 
     @GetMapping("/overview")
     public ResponseEntity<Overview> overview(

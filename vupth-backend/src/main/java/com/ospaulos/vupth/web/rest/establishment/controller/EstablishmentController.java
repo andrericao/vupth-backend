@@ -90,6 +90,9 @@ public class EstablishmentController {
     private final com.ospaulos.vupth.domain.establishment.service.EstablishmentPhotoService establishmentPhotoService;
     private final com.ospaulos.vupth.domain.establishment.service.ShowcaseMetrics showcaseMetrics;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
+
     @GetMapping("/mine")
     public ResponseEntity<List<EstablishmentResponse>> findMyEstablishments(
             @AuthenticationPrincipal UserDetailsImpl user) {
@@ -226,8 +229,12 @@ public class EstablishmentController {
             @AuthenticationPrincipal UserDetailsImpl user) {
         log.info("[Establishment] findWithQueue — id={}", id);
         // foto-do-cliente (DEC-218/220): a foto so vai ao profissional da fila e ao dono; o publico segue sem ela
+        UUID viewerId = user != null ? user.getUserId() : null;
         EstablishmentWithProfessionalsResponse response = clientPhotoService.forSnapshot(
-                getWithQueueUseCase.execute(id), user != null ? user.getUserId() : null);
+                getWithQueueUseCase.execute(id), viewerId);
+        if (cpfLock != null) {
+            response = cpfLock.forClients(response, viewerId); // DEC-273: profissional sem CPF some para o cliente
+        }
         showcaseMetrics.opened(listPosition); // DEC-176 (so loja que existe)
         return ResponseEntity.ok(response);
     }

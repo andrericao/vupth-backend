@@ -44,6 +44,15 @@ public interface QueueSwapRequestRepository extends JpaRepository<QueueSwapReque
     List<QueueSwapRequest> findByStatusInvolvingClient(@Param("clientId") UUID clientId,
                                                        @Param("status") SwapRequestStatus status);
 
+    /** ciclo-do-pedido-de-troca (DEC-282): todas as propostas de um status, com os dois atendimentos. */
+    @Query("""
+            SELECT s FROM QueueSwapRequest s
+            JOIN FETCH s.proposer p
+            JOIN FETCH s.target t
+            WHERE s.status = :status
+            """)
+    List<QueueSwapRequest> findAllByStatusEager(@Param("status") SwapRequestStatus status);
+
     /** Carrega a proposta com proposer/target (e seus clientes) materializados para resposta/troca. */
     @Query("""
             SELECT s FROM QueueSwapRequest s

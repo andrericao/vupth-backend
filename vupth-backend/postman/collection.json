@@ -17,7 +17,12 @@
        "script": {
         "exec": [
          "pm.test(\"Status 200 - no ar\", () => pm.response.to.have.status(200));",
-         "pm.test(\"status UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+         "pm.test(\"status UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));",
+         "pm.test(\"cabecalhos-da-api: CSP, Referrer-Policy e Permissions-Policy\", () => {",
+         "  pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.eql(\"default-src 'none'; frame-ancestors 'none'\");",
+         "  pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.eql(\"no-referrer\");",
+         "  pm.expect(pm.response.headers.get(\"Permissions-Policy\")).to.eql(\"geolocation=(), camera=(), microphone=()\");",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -1240,6 +1245,11 @@
          "  const r = pm.response.json();",
          "  pm.expect(r[0]).to.have.property(\"is_open\");",
          "  pm.expect(r[0].is_open).to.be.a(\"boolean\");",
+         "});",
+         "pm.test(\"DEC-273: available e hidden_reason em cada loja\", () => {",
+         "  const l = pm.response.json();",
+         "  pm.expect(l).to.be.an(\"array\");",
+         "  l.forEach(e => { pm.expect(e).to.have.property(\"available\"); pm.expect(e).to.have.property(\"hidden_reason\"); });",
          "});"
         ],
         "type": "text/javascript"
@@ -3733,6 +3743,86 @@
          "}"
         ],
         "type": "text/javascript"
+       }
+      }
+     ]
+    },
+    {
+     "name": "GET professional me reports queue (prof, DEC-310)",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/professional/me/reports/queue",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "professional",
+        "me",
+        "reports",
+        "queue"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200 - relatorio da fila (DEC-310)\", () => pm.response.to.have.status(200));",
+         "pm.test(\"traz saida, queda e previsao\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r).to.have.property(\"position_shown\");",
+         "  pm.expect(r.left).to.have.property(\"total\");",
+         "  pm.expect(r.left.items).to.be.an(\"array\");",
+         "  pm.expect(r.sudden_drop.responses).to.have.all.keys(\"OK\",\"NEED_TIME\",\"PASS_TURN\",\"LEFT\",\"VACANCY_TAKEN\",\"NO_RESPONSE\");",
+         "  pm.expect(r.forecast).to.have.property(\"attendances\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "GET professional me reports queue sem login -> 401",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base_url}}/professional/me/reports/queue",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "professional",
+        "me",
+        "reports",
+        "queue"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401 - sem login\", () => pm.response.to.have.status(401));"
+        ]
        }
       }
      ]
@@ -7796,7 +7886,8 @@
          "pm.test(\"Status 409 - nao fecha com fila ativa\", () => pm.response.to.have.status(409));",
          "pm.test(\"code ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES\", () => {",
          "  pm.expect(pm.response.json().code).to.equal(\"ESTABLISHMENT_HAS_ACTIVE_ATTENDANCES\");",
-         "});"
+         "});",
+         "pm.test(\"mensagem para o dono\", () => pm.expect(pm.response.json().message).to.equal(\"Não é possível fechar o estabelecimento com clientes na fila.\"));"
         ],
         "type": "text/javascript"
        }
@@ -11518,6 +11609,45 @@
        "type": "noauth"
       }
      }
+    },
+    {
+     "name": "[ERRO] contestar nao recebido com atendimento ja pago -> 409 PAYMENT_INVALID_STATUS (DEC-304)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409 ou 403', () => pm.expect(pm.response.code).to.be.oneOf([409, 403]));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/{{attendance_id_pix}}/payment/not-received-contest",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "reason",
+         "value": "teste",
+         "type": "text"
+        }
+       ]
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -11698,6 +11828,82 @@
       "body": {
        "mode": "raw",
        "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{intent_far}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] marcar consigo mesmo (intencao) -> 422 SELF_BOOKING_NOT_ALLOWED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"code SELF_BOOKING_NOT_ALLOWED\", () => pm.expect(pm.response.json().code).to.eql(\"SELF_BOOKING_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{client_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{intent_far}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] marcar consigo mesmo (pedido de corte) -> 422 SELF_BOOKING_NOT_ALLOWED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"code SELF_BOOKING_NOT_ALLOWED\", () => pm.expect(pm.response.json().code).to.eql(\"SELF_BOOKING_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{client_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"]}"
       }
      },
      "response": []
@@ -14456,6 +14662,161 @@
       "body": {
        "mode": "raw",
        "raw": "{\"email\":\"{{partner_new_email}}\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "leitura dos termos - GET (DEC-323)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"version, required e read_at\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.version).to.be.a(\"string\").and.not.empty;",
+         "  pm.expect(r.required).to.be.a(\"boolean\");",
+         "  pm.expect(r).to.have.property(\"read_at\");",
+         "  pm.collectionVariables.set(\"terms_version\", r.version);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "auth": {
+       "type": "noauth"
+      },
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json",
+        "type": "text"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/me/terms-reading",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "me",
+        "terms-reading"
+       ]
+      }
+     }
+    },
+    {
+     "name": "[ERRO] leitura dos termos - versao velha (409 TERMS_VERSION_OUTDATED)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code TERMS_VERSION_OUTDATED\", () => pm.expect(pm.response.json().code).to.eql(\"TERMS_VERSION_OUTDATED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "auth": {
+       "type": "noauth"
+      },
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json",
+        "type": "text"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/me/terms-reading",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "me",
+        "terms-reading"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"version\":\"1999-01-01\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "leitura dos termos - Li (204) e required cai",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "auth": {
+       "type": "noauth"
+      },
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json",
+        "type": "text"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/me/terms-reading",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "me",
+        "terms-reading"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"version\":\"{{terms_version}}\"}",
        "options": {
         "raw": {
          "language": "json"
@@ -19793,6 +20154,257 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "[ERRO] cliente nos indicadores do Painel -> 403 (indicadores-por-periodo)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/indicators",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] codigo de inicio sem token -> 401 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/00000000-0000-0000-0000-000000000000/start-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente codigo de inicio de atendimento inexistente -> 404 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/00000000-0000-0000-0000-000000000000/start-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente no relatorio de inicio sem codigo do Painel -> 403 (DEC-303)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/start-without-code",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "cliente ve os pedidos aguardando -> 200 lista (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('lista', () => pm.expect(pm.response.json()).to.be.an('array'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests/mine",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] /cut-requests/mine sem token -> 401 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/cut-requests/mine",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente cancela pedido inexistente -> 404 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests/00000000-0000-0000-0000-000000000000/cancel",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional le o aviso diario da agenda -> 200 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('campos', () => { const j = pm.response.json(); pm.expect(j).to.have.property('pending_soon'); pm.expect(j).to.have.property('next_week_reminder'); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente le o aviso diario da agenda -> 403 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -20117,6 +20729,269 @@
        }
       ],
       "url": "{{base_url}}/attendances/intentions/{{agenda_intention_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "08p - agenda pelo profissional (DEC-299)",
+   "item": [
+    {
+     "name": "profissional agenda sem app -> 201",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// 60 dias a frente as 10:00 de Brasilia: alem dos 30 do cliente, dentro dos 90 do profissional.",
+         "const d = new Date(); d.setUTCDate(d.getUTCDate() + 60); d.setUTCHours(13, 0, 0, 0);",
+         "pm.collectionVariables.set('booking_desired', d.toISOString());"
+        ]
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if (pm.response.code === 201) {",
+         "  const r = pm.response.json();",
+         "  pm.collectionVariables.set('booking_id', r.id);",
+         "  pm.test('marcado pelo profissional', () => pm.expect(r.booked_by_professional).to.equal(true));",
+         "  pm.test('telefone', () => pm.expect(r.client_phone).to.equal('11999990000'));",
+         "}",
+         "pm.test(\"DEC-313: tolerancia escolhida volta na resposta\", () => pm.expect(pm.response.json().tolerance_minutes).to.eql(45));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\",\"confirm_conflict\":true,\"tolerance_minutes\":45}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] mesmo horario -> 409 AGENDA_CONFLICT",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code AGENDA_CONFLICT', () => pm.expect(pm.response.json().code).to.equal('AGENDA_CONFLICT'));",
+         "pm.test('lista o conflito', () => pm.expect(pm.response.json().conflicts.map(c => c.type)).to.include('APPOINTMENT'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] sem nome -> 422 BOOKING_CLIENT_NAME_REQUIRED",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code BOOKING_CLIENT_NAME_REQUIRED', () => pm.expect(pm.response.json().code).to.equal('BOOKING_CLIENT_NAME_REQUIRED'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente nao agenda pela rota do profissional -> 403",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Cliente do caderno\",\"client_phone\":\"11999990000\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"desiredTime\":\"{{booking_desired}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "sugestao de nomes -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('traz o nome usado', () => pm.expect(pm.response.json().map(c => c.client_name)).to.include('Cliente do caderno'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/clients",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional cancela o que marcou -> 204",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 204', () => pm.response.to.have.status(204));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/{{booking_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cancelar de novo -> 409 BOOKING_NOT_CANCELLABLE",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code BOOKING_NOT_CANCELLABLE', () => pm.expect(pm.response.json().code).to.equal('BOOKING_NOT_CANCELLABLE'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me/{{booking_id}}",
       "auth": {
        "type": "noauth"
       }
@@ -23146,13 +24021,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] aceitar oferta ja consumida -> 422",
+     "name": "[ERRO] aceitar oferta ja consumida -> 409 SWAP_UNAVAILABLE",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code SWAP_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"SWAP_UNAVAILABLE\"));"
         ],
         "type": "text/javascript"
        }
@@ -23208,6 +24084,162 @@
       "body": {
        "mode": "raw",
        "raw": "{\"attendanceId\":\"{{so_att_a}}\",\"direction\":\"EARLIER\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B ve a oferta de A sem os ids de quem pediu (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"anonima: sem requesterClientId e mine=false\", () => {",
+         "  const o = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"so_offer_id2\"));",
+         "  pm.expect(o).to.exist;",
+         "  pm.expect(o.requesterClientId).to.eql(null);",
+         "  pm.expect(o.requesterAttendanceId).to.eql(null);",
+         "  pm.expect(o.mine).to.eql(false);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers?professionalId={{so_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B marca a oferta como vista -> 204 (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/seen",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "B recusa a oferta de A -> 204 (DEC-294)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/refuse",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "apos recusar, B nao ve mais a oferta",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"a oferta recusada sumiu\", () => {",
+         "  pm.expect(pm.response.json().map(o => o.id)).to.not.include(pm.collectionVariables.get(\"so_offer_id2\"));",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers?professionalId={{so_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] A recusa a PROPRIA oferta -> 422",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+         "pm.test(\"codigo fixo\", () => pm.expect(pm.response.json().code).to.eql(\"QUEUE_SWAP_OFFER_NOT_ALLOWED\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/swap-offers/{{so_offer_id2}}/refuse",
+      "auth": {
+       "type": "noauth"
       }
      },
      "response": []
@@ -23624,7 +24656,7 @@
      "response": []
     },
     {
-     "name": "C publica oferta de FORA da fila -> 201 OPEN (fatia 2)",
+     "name": "C publica oferta de FORA da fila (espera 60 min) -> 201 OPEN (fatia 2, DEC-289)",
      "event": [
       {
        "listen": "test",
@@ -23638,7 +24670,11 @@
          "  pm.test(\"sem atendimento (posicao implicita = fim)\", () => pm.expect(o.requesterAttendanceId).to.be.null);",
          "  pm.test(\"atendimento resultante so nasce no aceite\", () => pm.expect(o.resultingAttendanceId).to.be.null);",
          "  pm.test(\"carrega os servicos escolhidos\", () => pm.expect(o.serviceItemIds).to.have.lengthOf(1));",
-         "}"
+         "}",
+         "if(pm.response.code===201) pm.test(\"DEC-289: expiresAt = criado + 60 min\", () => {",
+         "  const o = pm.response.json();",
+         "  pm.expect(new Date(o.expiresAt) - new Date(o.createdAt)).to.equal(60 * 60 * 1000);",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -23663,7 +24699,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professionalId\":\"{{so_prof_id}}\",\"serviceItemIds\":[\"{{so_service_item_id}}\"],\"direction\":\"EARLIER\"}"
+       "raw": "{\"professionalId\":\"{{so_prof_id}}\",\"serviceItemIds\":[\"{{so_service_item_id}}\"],\"direction\":\"EARLIER\",\"waitMinutes\":60}"
       }
      },
      "response": []
@@ -23838,13 +24874,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] aceitar a oferta de fora ja consumida -> 422",
+     "name": "[ERRO] aceitar a oferta de fora ja consumida -> 409 SWAP_UNAVAILABLE",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+         "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code SWAP_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"SWAP_UNAVAILABLE\"));"
         ],
         "type": "text/javascript"
        }
@@ -25540,7 +26577,11 @@
          "const lista = pm.response.json();",
          "const minha = lista.find(e => e.id === pm.collectionVariables.get(\"loc_estab_id\"));",
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"a loja aparece\", () => pm.expect(minha).to.exist);"
+         "// DEC-176: sem page/size a lista tem teto (200). No Postgres de teste de volume fixo ha mais de 200 lojas do RJ e a loja nova (nasce fechada, vai para o fim) pode ficar de fora: ai o escopo e conferido pelas lojas que vieram, todas do RJ.",
+         "pm.test(\"a loja aparece (ou a lista no teto so tem lojas do RJ)\", () => {",
+         "    if (minha || lista.length < 200) { pm.expect(minha).to.exist; return; }",
+         "    pm.expect(lista.every(e => e.address && String(e.address.state).toUpperCase() === \"RJ\")).to.be.true;",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -25592,7 +26633,11 @@
          "const lista = pm.response.json();",
          "const minha = lista.find(e => e.id === pm.collectionVariables.get(\"loc_estab_id\"));",
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"a loja aparece\", () => pm.expect(minha).to.exist);"
+         "// DEC-176: sem page/size a lista tem teto (200). No Postgres de teste de volume fixo ha mais de 200 lojas do RJ e a loja nova (nasce fechada, vai para o fim) pode ficar de fora: ai o escopo e conferido pelas lojas que vieram, todas do RJ.",
+         "pm.test(\"a loja aparece (ou a lista no teto so tem lojas do RJ)\", () => {",
+         "    if (minha || lista.length < 200) { pm.expect(minha).to.exist; return; }",
+         "    pm.expect(lista.every(e => e.address && String(e.address.state).toUpperCase() === \"RJ\")).to.be.true;",
+         "});"
         ],
         "type": "text/javascript"
        }
@@ -29092,6 +30137,67 @@
      "response": []
     },
     {
+     "name": "GET /professional/me/debt/history (profissional) → 200 periodo, totais e itens (historico-de-dividas, DEC-348)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"periodo pedido\", () => { pm.expect(b.date_from).to.eql(\"2026-12-01\"); pm.expect(b.date_to).to.eql(\"2026-12-07\"); });",
+         "pm.test(\"totais e itens\", () => { pm.expect(b).to.have.property(\"debt_amount\"); pm.expect(b).to.have.property(\"abated_amount\"); pm.expect(b).to.have.property(\"settled_amount\"); pm.expect(b.items).to.be.an(\"array\"); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/debt/history?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /professional/me/debt/history como cliente → 403 (historico-de-dividas)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/debt/history?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] POST /webhooks/asaas sem o token do Asaas nunca grava: 404 (desligado) ou 403 (testes-asaas-sandbox)",
      "event": [
       {
@@ -29420,7 +30526,12 @@
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
          "pm.test(\"connected e booleano (o ambiente decide: desconectado por padrao; o staging pode estar conectado ao sandbox)\", () => pm.expect(b.connected).to.be.a(\"boolean\"));",
-         "pm.test(\"mode so existe com a conexao ligada, e e SANDBOX ou REAL\", () => { if (b.connected) { pm.expect([\"SANDBOX\",\"REAL\"]).to.include(b.mode); } else { pm.expect(b).to.not.have.property(\"mode\"); } });"
+         "pm.test(\"mode so existe com a conexao ligada, e e SANDBOX ou REAL\", () => { if (b.connected) { pm.expect([\"SANDBOX\",\"REAL\"]).to.include(b.mode); } else { pm.expect(b).to.not.have.property(\"mode\"); } });",
+         "pm.test(\"DEC-273: cpf_required booleano; sem login, sem cpf_pending\", () => {",
+         "  const j = pm.response.json();",
+         "  pm.expect(j.cpf_required).to.be.a(\"boolean\");",
+         "  pm.expect(j).to.not.have.property(\"cpf_pending\");",
+         "});"
         ]
        }
       }

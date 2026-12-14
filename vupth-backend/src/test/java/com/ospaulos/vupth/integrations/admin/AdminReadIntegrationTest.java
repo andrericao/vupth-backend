@@ -76,7 +76,16 @@ class AdminReadIntegrationTest {
         mvc.perform(get("/admin/establishments").param("size", "100").header("Authorization", owner.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.id=='" + shop.id() + "')].owner_id").value(owner.id()))
+                // DEC-274 (hora-em-utc): o "Criada em" sai com o fuso explicito (…Z), e e o instante de agora
+                .andExpect(jsonPath("$.items[?(@.id=='" + shop.id() + "')].created_at").value(
+                        org.hamcrest.Matchers.contains(org.hamcrest.Matchers.endsWith("Z"))))
                 .andExpect(jsonPath("$.total").isNumber());
+        String body = mvc.perform(get("/admin/establishments").param("q", shop.name()).header("Authorization", owner.token()))
+                .andReturn().getResponse().getContentAsString();
+        var created = java.time.OffsetDateTime.parse(new org.json.JSONObject(body).getJSONArray("items").getJSONObject(0)
+                .getString("created_at"));
+        org.assertj.core.api.Assertions.assertThat(java.time.Duration.between(created, java.time.OffsetDateTime.now()).abs())
+                .isLessThan(java.time.Duration.ofMinutes(5));
         mvc.perform(get("/admin/establishments").param("q", "nao-existe-" + UUID.randomUUID())
                         .header("Authorization", owner.token()))
                 .andExpect(jsonPath("$.total").value(0));

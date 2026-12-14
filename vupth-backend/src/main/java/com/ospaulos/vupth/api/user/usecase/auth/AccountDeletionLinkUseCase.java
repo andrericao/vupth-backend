@@ -53,7 +53,7 @@ public class AccountDeletionLinkUseCase {
     private final PasswordEncoder passwordEncoder;
     private final EmailSender emailSender;
 
-    @Value("${vupth.account-deletion.link-base-url:https://vupth.pages.dev/excluir-conta}")
+    @Value("${vupth.account-deletion.link-base-url:https://app.vupth.com/excluir-conta}")
     private String linkBaseUrl;
 
     @Value("${vupth.account-deletion.ttl-minutes:30}")

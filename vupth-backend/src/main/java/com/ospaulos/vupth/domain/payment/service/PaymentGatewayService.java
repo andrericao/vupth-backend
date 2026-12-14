@@ -67,6 +67,19 @@ public class PaymentGatewayService {
         return opened == null ? null : opened.plusDays(NOTICE_DAYS);
     }
 
+    /**
+     * asaas-um-botao-so (DEC-331): quando o pagamento pelo Asaas passou a valer ou deixou de valer (o modal das taxas compara com o
+     * ultimo corte). Ligado: no REAL, o fim do aviso de 7 dias; no sandbox, a hora em que ligou. Desligado: a hora em que desligou.
+     */
+    public java.time.OffsetDateTime stateChangedAt() {
+        java.time.OffsetDateTime toggled = settings.updatedAt(AppSettingService.ASAAS_CONNECTED);
+        if (connected()) {
+            java.time.OffsetDateTime changes = changesAt();
+            return changes != null ? changes : toggled;
+        }
+        return toggled;
+    }
+
     /** O aviso aberto agora (ligado no REAL e o prazo de 7 dias ainda nao acabou), para o banner dos apps. */
     public java.util.Optional<Notice> notice() {
         java.time.OffsetDateTime changes = changesAt();
@@ -90,9 +103,20 @@ public class PaymentGatewayService {
         return changes == null || !java.time.OffsetDateTime.now().isBefore(changes);
     }
 
-    /** Sem CPF o profissional nao abre: so com o Asaas REAL valendo (virada feita). */
+    /**
+     * Sem CPF nao abre nem recebe cliente (DEC-163/164, DEC-273): so com o Asaas REAL ligado, a partir da <b>meia-noite</b> (fuso da
+     * loja) do dia em que o aviso de 7 dias acaba — no dia X a loja ou o profissional sem CPF ja nao abre.
+     */
     public boolean cpfRequired() {
-        return real() && connected();
+        java.time.OffsetDateTime starts = cpfLockStartsAt();
+        return starts != null && !java.time.OffsetDateTime.now().isBefore(starts);
+    }
+
+    /** DEC-273: a meia-noite do dia X (o dia em que o aviso acaba); {@code null} sem o Asaas REAL ligado. */
+    public java.time.OffsetDateTime cpfLockStartsAt() {
+        java.time.OffsetDateTime changes = real() && flagOn() ? changesAt() : null;
+        return changes == null ? null : changes.atZoneSameInstant(com.ospaulos.vupth.domain.shared.BusinessClock.zone())
+                .toLocalDate().atStartOfDay(com.ospaulos.vupth.domain.shared.BusinessClock.zone()).toOffsetDateTime();
     }
 
     /** SANDBOX ou REAL (pela URL); so quer dizer algo com a conexao ligada. */
@@ -130,6 +154,11 @@ public class PaymentGatewayService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.finance.repository.FinanceAccountRepository financeAccounts;
 
+    /** abatimento-da-divida (DEC-343); opcional nos testes de unidade. Lazy: divida → recursos → gateway fecharia um ciclo. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService debtService;
+
     private BigDecimal pixFee() {
         if (financeAccounts == null) {
             return DEFAULT_PIX_FEE;
@@ -143,7 +172,10 @@ public class PaymentGatewayService {
                 || amount == null || amount.compareTo(MIN_CHARGE) < 0) {
             return;
         }
-        if (!properties.sandbox()) {
+        // BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro
+        String clientCpf = attendance.getClient().getBaseUser() == null ? null : attendance.getClient().getBaseUser().getCpf();
+        boolean realWithCpf = properties.realTest() && clientCpf != null && !clientCpf.isBlank();
+        if (!properties.sandbox() && !realWithCpf) {
             // o real precisa do CPF do cliente, que o app ainda nao guarda: segue o fluxo de sempre ate o Andre decidir (Solicitadas)
             log.info("[Gateway] modo real sem CPF do cliente — fica o fluxo de sempre (attendance={})", attendance.getId());
             return;
@@ -151,11 +183,20 @@ public class PaymentGatewayService {
         try {
             // o cliente do Asaas e a pessoa logada: o e-mail e o nome do cadastro, sem pedir nada (o Asaas exige o e-mail do titular do cartao)
             AsaasClient.Customer customer = client.ensureCustomer(new AsaasClient.Party(
-                    "vupth-user-" + attendance.getClient().getId(), displayName(attendance), attendance.getClient().getEmail()), null);
+                    "vupth-user-" + attendance.getClient().getId(), displayName(attendance), attendance.getClient().getEmail()),
+                    properties.sandbox() ? null : clientCpf.replaceAll("\\D", ""));
             List<AsaasClient.Split> splits = splitsFor(attendance, amount);
+            // abatimento-da-divida (DEC-343): ate R$ 5 da parte do profissional fica com o app e abate a divida dele
+            BigDecimal abated = splits.isEmpty() || debtService == null ? BigDecimal.ZERO
+                    : debtService.abatementFor(attendance, splits.get(0).fixedValue());
+            List<AsaasClient.Split> charged = withAbatement(splits, abated);
             AsaasClient.Charge charge = client.createCharge(customer.id(), amount, "PIX", attendance.getId().toString(),
-                    "VUPTH - atendimento", splits);
+                    "VUPTH - atendimento", charged);
+            // o split guardado e o de antes do abatimento: o abatido conta como recebido (pagou a divida), para o repasse do cupom
             attendance.setAsaasSplitAmount(splits.stream().map(AsaasClient.Split::fixedValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+            if (abated.signum() > 0) {
+                debtService.reserveAbatement(attendance, abated);
+            }
             AsaasClient.PixQr qr = client.pixQrCode(charge.id());
             attendance.setAsaasPaymentId(charge.id());
             attendance.setAsaasMode(mode());
@@ -183,6 +224,9 @@ public class PaymentGatewayService {
         try {
             client.cancelCharge(id);
             attendance.setAsaasStatus("DELETED");
+            if (debtService != null) {
+                debtService.cancelAbatement(attendance);
+            }
             log.info("[Gateway] cobranca cancelada pelo Recebi manual — attendance={} payment={}", attendance.getId(), id);
             return true;
         } catch (AsaasException e) {
@@ -198,6 +242,9 @@ public class PaymentGatewayService {
     public void refundCharge(Attendance attendance) {
         String status = client.refund(attendance.getAsaasPaymentId());
         attendance.setAsaasStatus(status == null || status.isBlank() ? "REFUNDED" : status);
+        if (debtService != null) {
+            debtService.cancelAbatement(attendance);
+        }
         log.info("[Gateway] cobranca estornada — attendance={} payment={}", attendance.getId(), attendance.getAsaasPaymentId());
     }
 
@@ -214,6 +261,16 @@ public class PaymentGatewayService {
      * DEC-120, e fica para a fatia 2: o valor do profissional pode passar do cobrado). Sem isso, sem divisao: o fluxo de antes. No
      * encaixe, o profissional leva tambem metade do adicional.
      */
+    /** O split que vai ao Asaas, com o abatimento tirado da parte do profissional; abatida inteira, sem split. */
+    public static List<AsaasClient.Split> withAbatement(List<AsaasClient.Split> splits, BigDecimal abated) {
+        if (splits.isEmpty() || abated == null || abated.signum() <= 0) {
+            return splits;
+        }
+        AsaasClient.Split first = splits.get(0);
+        BigDecimal rest = first.fixedValue().subtract(abated);
+        return rest.signum() > 0 ? List.of(new AsaasClient.Split(first.walletId(), rest)) : List.of();
+    }
+
     public List<AsaasClient.Split> splitsFor(Attendance attendance, BigDecimal charged) {
         BigDecimal pro = attendance.getProReceives();
         if (pro == null || pro.signum() <= 0) {
