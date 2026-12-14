@@ -398,6 +398,10 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
         // Gate de abertura (só ao virar OPEN):
         if (newStatus == OpenStatus.OPEN) {
+            // termos-como-pendencia (DEC-362): quem abre precisa ter lido os termos (409 TERMS_NOT_READ)
+            if (termsReading != null) {
+                termsReading.assertRead(requesterId);
+            }
             // politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo, nao abre
             if (pricePolicy != null) {
                 pricePolicy.assertAcknowledged(requesterId);
@@ -521,4 +525,8 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
         return establishment.getServicesItemByEstablishment();
     }
+
+    /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 }

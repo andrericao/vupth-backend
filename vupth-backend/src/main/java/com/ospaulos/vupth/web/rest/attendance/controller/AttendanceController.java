@@ -153,6 +153,9 @@ public class AttendanceController {
                 principal.getUserId(), request.professionalId(), request.establishmentId());
 
         // pagamento-pix: com atendimento finalizado sem pagar, nada de fila nova (409 PAYMENT_PENDING)
+        if (termsReading != null) {
+            termsReading.assertRead(principal.getUserId()); // DEC-362: 409 TERMS_NOT_READ
+        }
         paymentService.assertNoPendingPayment(principal.getUserId());
         // limite-de-duas-multas (DEC-83): com 2 multas devidas, so marca depois de quitar (409 PENALTY_LIMIT_REACHED)
         clientPenaltyService.assertWithinLimit(principal.getUserId());
@@ -702,4 +705,8 @@ public class AttendanceController {
             log.warn("[EarlierTurn] aviso de horario adiantado falhou apos a saida de {}: {}", leaver.id(), e.getMessage());
         }
     }
+
+    /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 }
