@@ -53,6 +53,11 @@ public class StartCodeService {
     @Value("${vupth.start-code.required:false}")
     private boolean required;
 
+    /** A obrigatoriedade esta ligada? Desligada (DEC-375 e 378), o app nao mostra codigo e o agendado pode comecar antes da hora. */
+    public boolean isRequired() {
+        return required;
+    }
+
     /** O codigo do atendimento do cliente; criado no primeiro pedido. 403 de outro cliente. */
     @Transactional
     public String codeFor(UUID attendanceId, UUID clientId) {

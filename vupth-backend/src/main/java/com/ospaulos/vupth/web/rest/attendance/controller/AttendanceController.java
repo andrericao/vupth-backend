@@ -399,8 +399,10 @@ public class AttendanceController {
 
         // Pass principal.getUserId() directly — ProfessionalServiceImpl validates ownership.
         // Avoids triggering a lazy proxy load on attendance.getProfessional() outside a TX.
-        // DEC-313: o codigo conferido prova que o cliente esta na loja; o agendado pode comecar antes da hora
-        boolean clientAtShop = !withoutCode && body != null && body.code() != null && !body.code().isBlank();
+        // DEC-313: o codigo conferido prova que o cliente esta na loja; o agendado pode comecar antes da hora.
+        // DEC-378: com a obrigatoriedade desligada ninguem ve o codigo, entao vale a palavra do profissional.
+        boolean clientAtShop = !startCodeService.isRequired()
+                || !withoutCode && body != null && body.code() != null && !body.code().isBlank();
         QueueResponse response = professionalService.startAttendance(principal.getUserId(), attendanceId, clientAtShop);
         if (withoutCode) {
             startCodeService.markStartedWithoutCode(attendanceId, reason);

@@ -63,6 +63,8 @@ class ProfessionalBookingIntegrationTest {
     @Autowired AttendanceService attendanceService;
     @Autowired com.ospaulos.vupth.domain.queue.service.QueueService queueService;
 
+    @Autowired com.ospaulos.vupth.domain.attendance.startcode.StartCodeService startCodeService;
+
     private final Faker faker = new Faker();
 
     String token, professionalId, establishmentId, serviceId;
@@ -268,8 +270,9 @@ class ProfessionalBookingIntegrationTest {
 
     @Test
     @Order(90)
-    @DisplayName("DEC-313: antes da hora, o agendado com app so comeca com o codigo; sem app, comeca; a previsao nao antecipa")
+    @DisplayName("DEC-313, codigo ligado: antes da hora, o agendado com app so comeca com o codigo; sem app, comeca; a previsao nao antecipa")
     void neverStartsBeforeAppointmentWithoutPresence() throws Exception {
+        startCodeRequired(true);
         clearQueue();
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         clientBooks(client.token(), OffsetDateTime.now(ZoneOffset.UTC).plusDays(8).withHour(15).withMinute(10).withSecond(0).withNano(0))
@@ -307,6 +310,43 @@ class ProfessionalBookingIntegrationTest {
         mvc.perform(patch("/attendances/" + app + "/start").header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + code + "\"}"))
                 .andExpect(status().isOk());
+        tx.executeWithoutResult(s -> {
+            Attendance a = attendanceRepository.findById(app).orElseThrow();
+            a.setStatus(com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED);
+            attendanceRepository.save(a);
+        });
+    }
+
+    @Test
+    @Order(95)
+    @DisplayName("DEC-378, codigo desligado: o agendado com app comeca antes da hora sem codigo, mesmo que o app ja tenha pedido um")
+    void startsBeforeAppointmentWhenCodeIsOff() throws Exception {
+        clearQueue();
+        startCodeRequired(false);
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        clientBooks(client.token(), OffsetDateTime.now(ZoneOffset.UTC).plusDays(9).withHour(15).withMinute(10).withSecond(0).withNano(0))
+                .andExpect(status().isCreated()); // agora ele e conhecido do profissional
+        Map<String, Object> withApp = confirmed(body(null, OffsetDateTime.now().plusMinutes(20).withNano(0)));
+        withApp.put("client_id", client.id());
+        UUID app = booked(withApp);
+        attendanceService.promoteIntention(app).orElseThrow();
+        mvc.perform(get("/attendances/" + app + "/start-code").header("Authorization", client.token())).andExpect(status().isOk());
+
+        mvc.perform(patch("/attendances/" + app + "/start").header("Authorization", token)).andExpect(status().isOk());
+
+        assertEquals(com.ospaulos.vupth.domain.attendance.AttendanceStatus.IN_PROGRESS,
+                attendanceRepository.findById(app).orElseThrow().getStatus());
+    }
+
+    /** A chave vupth.start-code.required, sem subir outro contexto. */
+    private void startCodeRequired(boolean on) {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                org.springframework.test.util.AopTestUtils.<Object>getTargetObject(startCodeService), "required", on);
+    }
+
+    @AfterAll
+    void startCodeBackToDefault() {
+        startCodeRequired(false); // o contexto e reaproveitado pelas outras classes
     }
 
     private void clearQueue() {
