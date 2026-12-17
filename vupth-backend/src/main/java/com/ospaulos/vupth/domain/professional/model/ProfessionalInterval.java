@@ -155,23 +155,16 @@ public class ProfessionalInterval {
         }
     }
 
+    /**
+     * Inicia agora: a refeicao conta a partir do toque em "Iniciar", antes ou depois do horario marcado
+     * ({@code fixedStartTime} e so previsao — DEC-390).
+     */
     public void startInterval() {
         if (this.isActive) {
             throw new IllegalStateException("Interval is already is_active");
         }
 
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        this.actualStartTime = now;
-
-        if (this.intervalType == IntervalType.RECURRENT && this.fixedStartTime != null) {
-            // BUG2b: o horario fixo e relogio de parede — projeta no dia da LOJA, nao no dia UTC.
-            OffsetDateTime scheduledToday =
-                    BusinessClock.at(BusinessClock.dateAt(now), this.fixedStartTime);
-            if (now.isBefore(scheduledToday.plusMinutes(5))) {
-                this.actualStartTime = scheduledToday;
-            }
-        }
-
+        this.actualStartTime = OffsetDateTime.now(ZoneOffset.UTC);
         this.plannedEndTime = this.actualStartTime.plusMinutes(this.durationMinutes);
         this.isActive = true;
         this.finishedEarly = false;
