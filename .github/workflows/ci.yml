@@ -81,11 +81,26 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # ci-do-dependabot (DEC-374): o PR do Dependabot nao recebe os secrets do Actions; a chave chegava vazia e nenhum
+      # teste de integracao subia. So no PR, sem o secret, gera um par descartavel (morre com a maquina do job).
+      # No push da main a falta do secret continua sendo erro.
       - name: Restore JWT keys
+        env:
+          JWT_PRIVATE_KEY_B64: ${{ secrets.JWT_PRIVATE_KEY_B64 }}
+          JWT_PUBLIC_KEY_B64: ${{ secrets.JWT_PUBLIC_KEY_B64 }}
         run: |
           mkdir -p src/main/resources/keys
-          echo "${{ secrets.JWT_PRIVATE_KEY_B64 }}" | base64 -d > src/main/resources/keys/private.key
-          echo "${{ secrets.JWT_PUBLIC_KEY_B64 }}"  | base64 -d > src/main/resources/keys/public.key
+          if [[ -n "$JWT_PRIVATE_KEY_B64" && -n "$JWT_PUBLIC_KEY_B64" ]]; then
+            echo "$JWT_PRIVATE_KEY_B64" | base64 -d > src/main/resources/keys/private.key
+            echo "$JWT_PUBLIC_KEY_B64"  | base64 -d > src/main/resources/keys/public.key
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "::notice::Sem o secret das chaves JWT: par descartavel gerado so para este teste."
+            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out src/main/resources/keys/private.key
+            openssl pkey -in src/main/resources/keys/private.key -pubout -out src/main/resources/keys/public.key
+          else
+            echo "::error::Secrets JWT_PRIVATE_KEY_B64 / JWT_PUBLIC_KEY_B64 ausentes."
+            exit 1
+          fi
         working-directory: vupth-backend
 
       # verify = mvn test + o jacoco:check (minimo de cobertura com catraca, DEC-7)
