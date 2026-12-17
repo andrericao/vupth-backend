@@ -102,6 +102,16 @@ class StartCodeIntegrationTest {
     }
 
     @Test
+    @Order(15)
+    @DisplayName("estado-do-codigo-de-inicio (DEC-375): ligada, GET /features/me traz codigo_de_inicio ao cliente e ao profissional")
+    void appsKnowTheCodeIsOn() throws Exception {
+        for (String token : List.of(firstToken, profToken)) {
+            mvc.perform(get("/features/me").header("Authorization", token)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.enabled", org.hamcrest.Matchers.hasItem("codigo_de_inicio")));
+        }
+    }
+
+    @Test
     @Order(20)
     @DisplayName("sem codigo nem motivo: 422 START_CODE_REQUIRED; codigo errado: 422 START_CODE_INVALID; o certo inicia")
     void startWithCode() throws Exception {
