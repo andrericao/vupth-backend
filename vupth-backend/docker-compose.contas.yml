@@ -1,0 +1,11 @@
+# conta-bate-por-teste (DEC-408): so para o testar.sh. Aponta o backend_dev para o Asaas falso do PC (scripts/asaas-falso.py).
+# A chave e o token sao de mentira. Ter a chave nao liga o Asaas: quem liga e a configuracao asaas.connected, so durante as contas.
+services:
+  backend:
+    environment:
+      ASAAS_API_KEY: chave-falsa-do-testar-sh
+      ASAAS_BASE_URL: http://host.docker.internal:9099/sandbox/v3
+      ASAAS_WEBHOOK_TOKEN: token-falso-do-testar-sh
+      VUPTH_TESTSEED_ENABLED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

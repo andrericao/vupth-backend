@@ -30198,6 +30198,127 @@
      "response": []
     },
     {
+     "name": "GET /professional/me/balance (profissional) → 200 saldo do periodo e pendentes (saldo-com-filtro, BAK-13)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"periodo pedido\", () => { pm.expect(b.date_from).to.eql(\"2026-12-01\"); pm.expect(b.date_to).to.eql(\"2026-12-07\"); });",
+         "pm.test(\"totais e pendentes\", () => { ['balance','services','bonus','to_receive','to_pay','pending_count'].forEach(k => pm.expect(b).to.have.property(k)); pm.expect(b.pending).to.be.an(\"array\"); pm.expect(b.pending_count).to.eql(b.pending.length); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/balance?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "GET /professional/me/statement?origin=BONUS (profissional) → 200 extrato paginado so da bonificacao (saldo-com-filtro)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"pagina e filtro\", () => { pm.expect(b.page).to.eql(0); pm.expect(b.size).to.eql(5); pm.expect(b.origin).to.eql(\"BONUS\"); pm.expect(b.items).to.be.an(\"array\"); b.items.forEach(i => pm.expect(i.origin).to.eql(\"BONUS\")); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/statement?dateFrom=2026-12-01&dateTo=2026-12-07&origin=BONUS&page=0&size=5",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /professional/me/statement size=101 → 422 (saldo-com-filtro)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/statement?size=101",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /professional/me/balance como cliente → 403 (saldo-com-filtro)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/balance",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] POST /webhooks/asaas sem o token do Asaas nunca grava: 404 (desligado) ou 403 (testes-asaas-sandbox)",
      "event": [
       {
@@ -30509,6 +30630,72 @@
        }
       ],
       "url": "{{base_url}}/admin/finance/app-balance",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /admin/finance/asaas-check sem o papel ADMIN → 403 (conferencia-do-asaas, DEC-408)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/finance/asaas-check",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /admin/investigate sem o papel ADMIN → 403 (eventos-para-investigar, DEC-416)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/investigate",
       "auth": {
        "type": "noauth"
       }

@@ -60,8 +60,23 @@ public record ProfessionalQuickCreateResponse(
         @JsonProperty("rating_count")
         Long ratingCount,
         // cpf-do-profissional-opcional (DEC-164): CPF MASCARADO (***.456.789-**), so no GET /professional/me; null sem CPF
-        String cpf
+        String cpf,
+
+        // DEC-405: Instagram que o cliente ve; so o GET e o PATCH /professional/me preenchem; null = nao mostra
+        String instagram
 ) {
+    public ProfessionalQuickCreateResponse(
+            UUID id, String name, String specialty, String nickname, UUID establishmentId,
+            String establishmentName, Boolean isAvailable, ProfessionalStatus workStatus,
+            Boolean acceptingNew,
+            com.ospaulos.vupth.domain.professional.valueObject.OperationMode operationMode,
+            String message, String contactPhone, Boolean showPosition, String establishmentStatus,
+            Double ratingAverage, Long ratingCount, String cpf) {
+        this(id, name, specialty, nickname, establishmentId, establishmentName, isAvailable,
+                workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
+                establishmentStatus, ratingAverage, ratingCount, cpf, null);
+    }
+
     public ProfessionalQuickCreateResponse(
             UUID id, String name, String specialty, String nickname, UUID establishmentId,
             String establishmentName, Boolean isAvailable, ProfessionalStatus workStatus,
@@ -77,7 +92,13 @@ public record ProfessionalQuickCreateResponse(
     public ProfessionalQuickCreateResponse withCpf(String maskedCpf) {
         return new ProfessionalQuickCreateResponse(id, name, specialty, nickname, establishmentId, establishmentName,
                 isAvailable, workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
-                establishmentStatus, ratingAverage, ratingCount, maskedCpf);
+                establishmentStatus, ratingAverage, ratingCount, maskedCpf, instagram);
+    }
+
+    public ProfessionalQuickCreateResponse withInstagram(String professionalInstagram) {
+        return new ProfessionalQuickCreateResponse(id, name, specialty, nickname, establishmentId, establishmentName,
+                isAvailable, workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
+                establishmentStatus, ratingAverage, ratingCount, cpf, professionalInstagram);
     }
     public ProfessionalQuickCreateResponse(
             UUID id, String name, String specialty, String nickname, UUID establishmentId,

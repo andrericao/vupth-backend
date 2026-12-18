@@ -78,6 +78,43 @@ public class CouponCreditService {
                 || creditRepository.existsByAttendanceId(attendanceId)) {
             return;
         }
+        save(a);
+    }
+
+    /**
+     * credito-do-cupom-no-recebimento (DEC-412): so no pagamento se sabe quanto chegou ao profissional. A cobranca do Asaas costuma
+     * nascer depois do fim do corte, entao o credito gravado no fim e refeito aqui com o que ele recebeu de fato: 30,00 − 20,91 = 9,09,
+     * e nao 30,00 − 22,90. Credito ja pago nao muda. Corte ainda nao terminado: o fim do atendimento grava.
+     */
+    public void onPaid(Attendance a) {
+        if (a == null || a.getId() == null || a.getStatus() != AttendanceStatus.FINISHED || a.getCouponCampaignId() == null
+                || a.getDiscount() == null || a.getDiscount().signum() <= 0 || a.isTest() || a.benefitsOnHold()) {
+            return;
+        }
+        CouponCredit credit = creditRepository.findByAttendanceIdIn(List.of(a.getId())).stream().findFirst().orElse(null);
+        if (credit == null) {
+            save(a);
+            return;
+        }
+        BigDecimal amount = repass(a);
+        if (credit.getAmount().compareTo(amount) == 0) {
+            return;
+        }
+        if (credit.getPaidAt() != null) {
+            log.warn("[Coupon] credito ja pago com outro valor — attendance={} pago=R$ {} devido=R$ {}", a.getId(),
+                    credit.getAmount(), amount);
+            return;
+        }
+        log.info("[Coupon] credito acertado no pagamento — attendance={} de R$ {} para R$ {}", a.getId(), credit.getAmount(), amount);
+        if (amount.signum() <= 0) {
+            creditRepository.delete(credit);
+            return;
+        }
+        credit.adjustTo(amount);
+        creditRepository.save(credit);
+    }
+
+    private void save(Attendance a) {
         BigDecimal amount = repass(a);
         if (amount.signum() <= 0) {
             return; // a tarifa do app absorve o desconto: nada a repassar
@@ -102,7 +139,8 @@ public class CouponCreditService {
         }
         // pelo Asaas o profissional recebe o split (ja sem a tarifa, que o app paga): o app repassa o resto (decisao do Andre, 29/10)
         // o adicional do encaixe (DEC-136) nao entra na conta do desconto: tira a metade do profissional (gateway) ou o adicional todo
-        BigDecimal received = a.isViaGateway() ? a.getAsaasSplitAmount().subtract(a.getFitInProfessionalShare())
+        // quitado a mao com a cobranca ainda aberta e por fora (DEC-406): o split nao saiu
+        BigDecimal received = a.isViaGateway() && a.getPaymentMarkedBy() == null ? a.getAsaasSplitAmount().subtract(a.getFitInProfessionalShare())
                 : a.getAmountDue().subtract(a.getFitInExtra());
         BigDecimal entitled = feeService == null ? a.getProReceives()
                 : com.ospaulos.vupth.domain.feature.ProfessionalFeeService.entitled(a, feeService.active(a.getProfessional().getId()));
