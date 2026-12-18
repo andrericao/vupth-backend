@@ -174,6 +174,80 @@ public class AsaasClient {
                 text(created, "billingType"), text(created, "invoiceUrl"), text(created, "externalReference"));
     }
 
+    /** Uma cobranca como o Asaas a tem: {@code splitAmount} soma o split que vale (o cancelado, bloqueado ou estornado nao conta). */
+    public record RemoteCharge(String id, String status, BigDecimal value, BigDecimal netValue, String externalReference,
+                               BigDecimal splitAmount, boolean splitLost) {}
+
+    /** Uma linha do extrato da conta do app. {@code ofCharge}: veio de uma cobranca ou do split dela. */
+    public record Movement(String type, BigDecimal value, boolean ofCharge) {}
+
+    /** {@code truncated}: havia mais do que o teto de paginas. */
+    public record Listing<T>(List<T> items, boolean truncated) {}
+
+    private static final int PAGE = 100;
+    private static final int MAX_PAGES = 10;
+
+    /** Cobrancas pagas no periodo, dias inclusivos ({@code GET /payments}); so leitura (conferencia-do-asaas, DEC-408). */
+    public Listing<RemoteCharge> chargesPaidBetween(LocalDate from, LocalDate to) {
+        return list("/payments?paymentDate[ge]=" + from + "&paymentDate[le]=" + to, AsaasClient::remoteCharge);
+    }
+
+    /** O extrato da conta do app no periodo ({@code GET /financialTransactions}); so leitura. */
+    public Listing<Movement> statement(LocalDate from, LocalDate to) {
+        return list("/financialTransactions?startDate=" + from + "&finishDate=" + to, n -> new Movement(text(n, "type"),
+                decimal(n, "value"), n.hasNonNull("paymentId") || n.hasNonNull("splitId")));
+    }
+
+    /** Uma cobranca pelo id; vazio se o Asaas nao a conhece. */
+    public java.util.Optional<RemoteCharge> findCharge(String paymentId) {
+        requireKey();
+        try {
+            JsonNode body = rest.get().uri(properties.baseUrl() + "/payments/{id}", paymentId)
+                    .header("access_token", properties.apiKey()).retrieve().body(JsonNode.class);
+            return java.util.Optional.ofNullable(body).map(AsaasClient::remoteCharge);
+        } catch (org.springframework.web.client.HttpClientErrorException.NotFound e) {
+            return java.util.Optional.empty();
+        } catch (RestClientException e) {
+            throw failure(e);
+        }
+    }
+
+    private <T> Listing<T> list(String path, java.util.function.Function<JsonNode, T> read) {
+        requireKey();
+        List<T> items = new java.util.ArrayList<>();
+        for (int page = 0; page < MAX_PAGES; page++) {
+            JsonNode body = get(path + "&limit=" + PAGE + "&offset=" + page * PAGE);
+            if (body == null || !body.path("data").isArray()) {
+                throw new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_BAD_RESPONSE", "O Asaas não devolveu a lista pedida.");
+            }
+            body.get("data").forEach(n -> items.add(read.apply(n)));
+            if (!body.path("hasMore").asBoolean(false)) {
+                return new Listing<>(items, false);
+            }
+        }
+        return new Listing<>(items, true);
+    }
+
+    private static final java.util.Set<String> LOST_SPLIT = java.util.Set.of("CANCELLED", "REFUNDED", "BLOCKED_BY_VALUE_DIVERGENCE");
+
+    private static RemoteCharge remoteCharge(JsonNode node) {
+        BigDecimal split = BigDecimal.ZERO;
+        boolean lost = false;
+        for (JsonNode one : node.path("split")) {
+            if (LOST_SPLIT.contains(one.path("status").asText())) {
+                lost = true;
+            } else {
+                split = split.add(decimal(one, one.hasNonNull("totalValue") ? "totalValue" : "fixedValue"));
+            }
+        }
+        return new RemoteCharge(text(node, "id"), text(node, "status"), decimal(node, "value"), decimal(node, "netValue"),
+                text(node, "externalReference"), split, lost);
+    }
+
+    private static BigDecimal decimal(JsonNode node, String field) {
+        return node.hasNonNull(field) ? node.get(field).decimalValue() : BigDecimal.ZERO;
+    }
+
     /** O saldo disponivel da conta ({@code GET /finance/balance}); o Painel compara com o que o app deve (saldo-do-app-e-bonificacao). */
     public BigDecimal balance() {
         requireKey();
