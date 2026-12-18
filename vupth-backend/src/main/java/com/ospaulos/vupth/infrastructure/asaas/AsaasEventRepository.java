@@ -26,4 +26,8 @@ public interface AsaasEventRepository extends JpaRepository<AsaasEvent, UUID> {
 
     List<AsaasEvent> findByReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
             OffsetDateTime from, OffsetDateTime to);
+
+    /** Os avisos de um tipo no periodo, do mais antigo ao mais novo (extrato-split-cancelado, DEC-415). */
+    List<AsaasEvent> findByEventAndReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
+            String event, OffsetDateTime from, OffsetDateTime to);
 }

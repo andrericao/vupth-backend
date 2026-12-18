@@ -61,7 +61,7 @@ public class ProfessionalBalanceService {
 
     public enum Direction { IN, OUT }
 
-    public enum Type { CUT, COUPON_REFUND, COUPON_REFUND_REVERSAL, DEBT_SETTLED, BONUS, BONUS_REVERSAL }
+    public enum Type { CUT, COUPON_REFUND, COUPON_REFUND_REVERSAL, DEBT_SETTLED, BONUS, BONUS_REVERSAL, SPLIT_CANCELED }
 
     /** De quem e cada parte do que o cliente pagou (DEC-410). */
     public enum Owner { PROFESSIONAL, APP }
@@ -85,10 +85,16 @@ public class ProfessionalBalanceService {
     private final CouponCreditRepository couponCreditRepository;
     private final ClientPenaltyEventRepository penaltyRepository;
     private final PaymentMode paymentMode;
+    private final com.ospaulos.vupth.infrastructure.asaas.AsaasEventRepository asaasEvents;
+
+    /** O aviso do Asaas de que o split foi cancelado depois (DEC-415); o webhook o guarda como todos. */
+    public static final String SPLIT_CANCELLED_EVENT = "PAYMENT_SPLIT_CANCELLED";
+    public static final String SPLIT_CANCELLED_REASON = "cancelada pelo próprio Asaas";
 
     /**
      * Uma linha do extrato. {@code amount} sempre positivo; a direcao diz se entra ou sai. So o corte traz {@code paid_outside},
-     * {@code paid_amount} (o que o cliente pagou), {@code discount} (se houve cupom) e {@code parts}.
+     * {@code paid_amount} (o que o cliente pagou), {@code discount} (se houve cupom) e {@code parts}. So a saida
+     * {@code SPLIT_CANCELED} traz {@code reason}, o texto a mostrar.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Line(
@@ -104,10 +110,11 @@ public class ProfessionalBalanceService {
             @JsonProperty("paid_outside") Boolean paidOutside,
             @JsonProperty("paid_amount") BigDecimal paidAmount,
             @JsonProperty("discount") BigDecimal discount,
-            @JsonProperty("parts") List<Part> parts) {
+            @JsonProperty("parts") List<Part> parts,
+            @JsonProperty("reason") String reason) {
 
         Line(OffsetDateTime date, Origin origin, Type type, Direction direction, BigDecimal amount, String campaignName) {
-            this(date, origin, type, direction, amount, null, null, campaignName, null, null, null, null, null);
+            this(date, origin, type, direction, amount, null, null, campaignName, null, null, null, null, null, null);
         }
 
         BigDecimal signed() {
@@ -218,6 +225,7 @@ public class ProfessionalBalanceService {
                 .filter(d -> d.getStatus() != DebtStatus.PENDING && d.getStatus() != DebtStatus.CANCELED)
                 .toList();
         lines.addAll(cuts(professionalId, period, debts));
+        lines.addAll(canceledSplits(professionalId, period, debts));
         lines.addAll(debtLines(debts, period));
         lines.addAll(paymentLines(professionalId, period));
         lines.sort(Comparator.comparing(Line::date, Comparator.nullsLast(Comparator.reverseOrder())));
@@ -233,8 +241,7 @@ public class ProfessionalBalanceService {
         List<Attendance> finished = attendanceRepository.findFinishedByProfessionalBetween(professionalId,
                         period.fromAt().minusDays(1), period.toAt().plusDays(1)).stream()
                 .filter(a -> period.contains(endOf(a)))
-                .filter(a -> a.getEffectivePaymentStatus() != PaymentStatus.REFUNDED
-                        && (a.getEffectivePaymentStatus() == null || !a.getEffectivePaymentStatus().isOpen()))
+                .filter(ProfessionalBalanceService::settled)
                 .toList();
         if (finished.isEmpty()) {
             return List.of();
@@ -260,9 +267,59 @@ public class ProfessionalBalanceService {
             BigDecimal discount = a.getDiscount() != null && a.getDiscount().signum() > 0 ? a.getDiscount() : null;
             lines.add(new Line(endOf(a), Origin.SERVICE, Type.CUT, Direction.IN, outside ? paid : mine, serviceTitle(a),
                     a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName(), null, a.getId(), outside, paid, discount,
-                    parts));
+                    parts, null));
         }
         return lines;
+    }
+
+    /** O pagamento do corte vale no extrato: nem em aberto, nem estornado. */
+    private static boolean settled(Attendance a) {
+        PaymentStatus status = a.getEffectivePaymentStatus();
+        return status != PaymentStatus.REFUNDED && (status == null || !status.isOpen());
+    }
+
+    /**
+     * extrato-split-cancelado (DEC-415): o Asaas cancelou o split depois. O corte continua no extrato, com as partes de sempre, e no dia
+     * do aviso sai o que tinha entrado para o profissional (o split ja sem o abatimento). Uma saida por corte, mesmo com aviso repetido.
+     */
+    private List<Line> canceledSplits(UUID professionalId, Period period, List<ProfessionalDebt> debts) {
+        Map<UUID, com.ospaulos.vupth.infrastructure.asaas.AsaasEvent> byAttendance = new HashMap<>();
+        asaasEvents.findByEventAndReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(SPLIT_CANCELLED_EVENT,
+                period.fromAt(), period.toAt()).forEach(e -> {
+            UUID id = uuid(e.getExternalReference());
+            if (id != null) {
+                byAttendance.putIfAbsent(id, e);
+            }
+        });
+        if (byAttendance.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, BigDecimal> abated = byAttendance(debts, DebtOrigin.ABATEMENT);
+        List<Line> lines = new ArrayList<>();
+        for (Attendance a : attendanceRepository.findAllById(byAttendance.keySet())) {
+            var event = byAttendance.get(a.getId());
+            if (a.getProfessional() == null || !professionalId.equals(a.getProfessional().getId())
+                    || a.getStatus() != com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED || !settled(a)
+                    || !ProfessionalDebtService.paidViaGateway(a) || a.getAsaasSplitAmount() == null
+                    || !Objects.equals(a.getAsaasPaymentId(), event.getPaymentId())) {
+                continue;
+            }
+            BigDecimal out = a.getAsaasSplitAmount().subtract(abated.getOrDefault(a.getId(), BigDecimal.ZERO).abs());
+            if (out.signum() > 0) {
+                lines.add(new Line(event.getReceivedAt(), Origin.SERVICE, Type.SPLIT_CANCELED, Direction.OUT, out, serviceTitle(a),
+                        a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName(), null, a.getId(), null, null, null, null,
+                        SPLIT_CANCELLED_REASON));
+            }
+        }
+        return lines;
+    }
+
+    private static UUID uuid(String value) {
+        try {
+            return value == null ? null : UUID.fromString(value);
+        } catch (IllegalArgumentException notAnAttendance) {
+            return null; // cobranca de teste do ADMIN, sem atendimento
+        }
     }
 
     private static OffsetDateTime endOf(Attendance a) {
