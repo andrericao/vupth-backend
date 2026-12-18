@@ -2739,6 +2739,35 @@ Profissional adiciona um sinonimo a um tipo. **Acesso:** PROFESSIONAL.
 
 ## 16. Endpoints — User Address
 
+### POST /admin/test-accounts (conta-de-teste-do-saldo, 18/12)
+Só no staging: monta a conta de teste do Saldo, para o Maestro. Na produção a rota não existe (`vupth.test-seed.enabled`).
+
+**Acesso:** ADMIN, com a permissão FINANCE
+
+**Body:** `{"password": "..."}` (6 a 64 caracteres; não volta na resposta, não vai ao log, e a auditoria a esconde)
+
+**Response (201):** `email` (fixo, `conta-teste-saldo@example.com`), `professional_id`, `establishment_id`, `expected` e `price_changes`.
+
+- A conta: profissional dono da própria loja, com conta de recebimento ativa e fictícia.
+- `expected.balance`, `expected.to_receive` e `expected.to_pay`: 113,81, 9,09 e 2,90.
+- `expected.statement[]`: as seis linhas do Extrato, na ordem da tela, com os campos de `GET /professional/me/statement`.
+- `price_changes[]`: "Corte antigo", de 30,00 para 32,90, igual ao `changes[]` de `GET /professional/me/price-policy`.
+- Chamar de novo apaga a conta anterior e cria outra igual; os ids mudam, o e-mail não.
+
+| Cliente | O corte | Pagou | No Extrato |
+|---|---|---|---|
+| Bruno | pelo app | 32,90 | + 30,00 |
+| Carla | com cupom de 10,00 | 22,90 | + 20,91 |
+| Ana | com multa de 5,00 | 37,90 | + 30,00 |
+| Diego | por fora, com dívida de 2,90 | 32,90 | + 32,90 |
+| Elisa | pelo app; split cancelado depois | 32,90 | + 30,00 e − 30,00 |
+
+**Erros:** 409 `TEST_ACCOUNT_ASAAS_CONNECTED` (a carteira é fictícia; com o Asaas conectado a cobrança falharia) | 422 senha ausente ou fora da regra | 403
+
+**Testes:** Unidade, Integração e Postman (403)
+
+---
+
 ### GET /admin/investigate e POST /admin/investigate/resolve (eventos-para-investigar, BAK-14, DEC-416)
 O que e realmente estranho nos pagamentos do Asaas, so para olhar: sem alerta e sem corrigir nada. Sai dos avisos que o webhook ja guarda (`asaas_event`) e do atendimento da cobranca.
 
@@ -3073,7 +3102,7 @@ Edita um intervalo (refeicao recorrente). Semantica PATCH: envie apenas os campo
 ### PATCH .../intervals/{intervalId}/start
 Inicia manualmente o intervalo (o "botao iniciar almoco/janta", spec item #11d). Marca `actualStartTime`/`isActive`/`plannedEndTime` — a refeicao deixa de ser previsao e vira "iniciada" (passa a aparecer no GET e conta como bloco real na estimativa).
 
-**Sem body.** Autonomia do dono: pode iniciar a qualquer hora (sem janela de horario).
+**Sem body.** Autonomia do dono: pode iniciar a qualquer hora (sem janela de horario). A refeicao conta **do toque em "Iniciar"**, antes ou depois do horario marcado, que e so previsao: o fim e o inicio real mais `durationMinutes` (DEC-390).
 
 **Response (200):** `IntervalResponse` (status `ACTIVE`)
 
