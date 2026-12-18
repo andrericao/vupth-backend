@@ -707,3 +707,6 @@ databaseChangeLog:
   - include:
       file: changesets/60-professional/093-professional-instagram.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/50-establishment/094-price-change-notice.yaml
+      relativeToChangeLogFile: true
