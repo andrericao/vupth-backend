@@ -1597,6 +1597,30 @@ Atualizacao parcial do proprio perfil profissional (nome e/ou especialidade).
 
 ---
 
+### GET /professional/me/balance e GET /professional/me/statement (saldo-com-filtro, BAK-13)
+O saldo do profissional em duas abas (DEC-399): **Saldo** (o que ja foi pago) e **Pendentes**. So le o que ja existe; sem migracao.
+
+**Acesso:** PROFESSIONAL (cliente → 403; sem token → 401)
+
+**Filtros (as duas rotas):** `dateFrom`, `dateTo` (ISO `yyyy-MM-dd`, dias inclusos no fuso da loja; sem datas, o mes corrente) e `origin` = `SERVICE` ou `BONUS` (sem ele, tudo). Periodo alem do teto de busca → 422, como no relatorio.
+
+**`/balance` (200):** `date_from`, `date_to`, `origin`, `balance` (o total do periodo na origem pedida), `services`, `bonus`, `to_receive`, `to_pay`, `pending_count` e `pending[]`. Os pendentes sao de hoje e nao seguem o periodo: uma divida antiga nao some da tela.
+- `pending[]`: `type` (`BONUS`, `COUPON_REFUND` ou `DEBT`), `origin`, `direction`, `amount`, `status` (`LOCKED`, `TO_PAY` ou `OPEN`), `campaign_name`, `attendance_id`, `created_at` e `expected_on`: a quarta do pagamento (DEC-404: a semana fecha no domingo); nulo no premio travado e na divida.
+
+**`/statement` (200):** `date_from`, `date_to`, `origin`, `page`, `size` (padrao 20, maximo 100; fora disso 422), `total` e `items[]`, do mais novo ao mais antigo. Cada linha: `date`, `origin`, `type`, `direction` (`IN`/`OUT`), `amount` (sempre positivo), `title` (os servicos), `client_first_name`, `campaign_name` e `attendance_id`.
+
+| type | origin | direction | O que e |
+|------|--------|-----------|---------|
+| `CUT` | SERVICE | IN | Corte pago, pelo fim do atendimento. Pelo Asaas, a parte do profissional; recebido por fora, o valor cheio (a parte do app vira divida). Pagamento em aberto fica de fora |
+| `COUPON_REFUND` / `COUPON_REFUND_REVERSAL` | SERVICE | IN / OUT | O app paga o desconto do cupom (DEC-400: e servico) / estorno |
+| `DEBT_ABATEMENT` | SERVICE | OUT | Ate R$ 5 da divida abatidos num corte (DEC-403) |
+| `DEBT_SETTLED` | SERVICE | OUT | O acerto da divida pelo Pix, ja sem os abatimentos |
+| `BONUS` / `BONUS_REVERSAL` | BONUS | IN / OUT | Bonificacao por link paga pelo Painel / estorno |
+
+**Testes:** unitario (`ProfessionalBalanceServiceTest`) + Postman (pasta 26)
+
+---
+
 ### GET /professional/me/reports?dateFrom=&dateTo=
 Relatorio **agregado** do proprio profissional autenticado (atendimentos `FINISHED`
 no periodo) — para as telas de relatorio dia/semana/mes do app parceiro.
