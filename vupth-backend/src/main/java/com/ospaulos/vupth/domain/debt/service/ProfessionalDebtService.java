@@ -122,17 +122,18 @@ public class ProfessionalDebtService {
         boolean feeKey = features != null
                 && features.isEnabled(com.ospaulos.vupth.domain.feature.AppFeatureService.PROFESSIONAL_PAYS_FEE, attendance.getProfessional().getId());
         // encaixe-diluido (DEC-136): fora do Asaas, a metade do app no adicional do encaixe vira "a pagar" ao app, com ou sem a chave
-        BigDecimal fitInAppShare = attendance.getAsaasPaymentId() == null ? attendance.getFitInAppShare() : BigDecimal.ZERO;
+        boolean viaGateway = paidViaGateway(attendance);
+        BigDecimal fitInAppShare = viaGateway ? BigDecimal.ZERO : attendance.getFitInAppShare();
         // DEC-186 (e DEC-163): desligada nao ha cobranca nem divida, nem simulada; o profissional recebe tudo
         if (features != null && !feeKey) {
             saveDebt(attendance, fitInAppShare, true);
             return;
         }
-        if (feeKey ? attendance.getAsaasPaymentId() != null : method == null || method == PaymentMethod.PIX) {
+        if (feeKey ? viaGateway : method == null || method == PaymentMethod.PIX) {
             saveDebt(attendance, fitInAppShare, !feeKey);
             return;
         }
-        // DEC-127: o profissional recebeu received_amount (padrao: o valor com desconto). O desconto e do app: ele repassa
+        // DEC-127: o profissional recebeu received_amount (padrao: o valor com desconto; com multa, mais ela, DEC-406). O desconto e do app: ele repassa
         // pro_receives − amount_due ao profissional (o credito do cupom), entao o que o profissional deve e o recebido menos
         // min(pro_receives, amount_due). Pagou 22,90 de 32,90/30,00: 22,90 − 22,90 = 0 (e o app repassa 7,10); pagou o cheio, 32,90:
         // 32,90 − 22,90 = 10,00, que desfaz o repasse e deixa a diferenca de 2,90 do app.
@@ -144,10 +145,30 @@ public class ProfessionalDebtService {
             return;
         }
         boolean simulated = !feeKey && !isReal();
-        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
-                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
+        saveOutside(attendance, amount, simulated);
         log.info("[Debt] corte por fora — professional={} attendance={} R$ {} simulada={}",
                 attendance.getProfessional().getId(), attendance.getId(), amount, simulated);
+    }
+
+    /**
+     * Quitado pela cobranca do Asaas, e nao pelo "Recebi" de uma pessoa (DEC-406). Com o Asaas ligado a cobranca nasce quando o cliente
+     * abre o pagamento; se ele paga por fora, ela ainda existe na hora do "Recebi" (so depois e cancelada) e o corte e por fora.
+     */
+    private static boolean paidViaGateway(Attendance attendance) {
+        return attendance.getAsaasPaymentId() != null && attendance.getPaymentMarkedBy() == null
+                && !"DELETED".equals(attendance.getAsaasStatus());
+    }
+
+    private void saveOutside(Attendance attendance, BigDecimal amount, boolean simulated) {
+        ProfessionalDebt unused = repository.findByAttendanceIdAndOriginAndStatusIn(attendance.getId(), DebtOrigin.ABATEMENT,
+                List.of(DebtStatus.PENDING, DebtStatus.CANCELED)).stream().findFirst().orElse(null);
+        if (unused != null) {
+            unused.becomePaidOutside(amount, simulated, OffsetDateTime.now());
+            repository.save(unused);
+            return;
+        }
+        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
+                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
     }
 
     /** So a metade do app no adicional do encaixe (DEC-136), quando nao ha outra divida do corte. */
@@ -156,8 +177,7 @@ public class ProfessionalDebtService {
             return;
         }
         boolean simulated = simulatedByKey && !isReal();
-        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
-                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
+        saveOutside(attendance, amount, simulated);
         log.info("[Debt] adicional do encaixe — professional={} attendance={} R$ {} simulada={}",
                 attendance.getProfessional().getId(), attendance.getId(), amount, simulated);
     }
