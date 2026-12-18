@@ -23,9 +23,15 @@ public class AdminReferralController {
     private final com.ospaulos.vupth.domain.referral.service.ProfessionalPaymentService paymentService;
     private final com.ospaulos.vupth.domain.referral.service.AdminReferralCreditListService creditListService;
 
+    /** {@code closed_week=true} (DEC-404): so o ganho ate o domingo passado, 23:59; o da semana corrente fica para a proxima quarta. */
     @GetMapping("/payouts")
-    public ResponseEntity<List<AdminReferralPayoutResponse>> payouts() {
-        return ResponseEntity.ok(adminReferralService.payouts());
+    public ResponseEntity<List<AdminReferralPayoutResponse>> payouts(
+            @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek) {
+        return ResponseEntity.ok(adminReferralService.payouts(before(closedWeek)));
+    }
+
+    private static java.time.OffsetDateTime before(boolean closedWeek) {
+        return closedWeek ? AdminReferralService.closedWeekEnd(java.time.OffsetDateTime.now()) : null;
     }
 
     /** Premios ja ganhos que esperam o Andre liberar (compartilhe-e-ganhe: o premio nao e pago sozinho). */
@@ -49,17 +55,20 @@ public class AdminReferralController {
     @PostMapping("/payouts/{campaignId}/{userId}/paid")
     public ResponseEntity<AdminReferralPaidResponse> markPaid(@PathVariable UUID campaignId, @PathVariable UUID userId,
                                                              @RequestBody(required = false) @jakarta.validation.Valid MarkPaidRequest request,
+                                                             @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek,
                                                              @AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.ok(adminReferralService.markPaid(principal.getUserId(), campaignId, userId,
-                request == null ? null : request.note()));
+                request == null ? null : request.note(), before(closedWeek)));
     }
 
     /** pagamento-ao-profissional: paga tudo o que a pessoa tem a pagar, uma linha do historico por campanha. */
     @PostMapping("/payouts/{userId}/paid")
     public ResponseEntity<AdminReferralPaidResponse> markAllPaid(@PathVariable UUID userId,
                                                                  @RequestBody(required = false) @jakarta.validation.Valid MarkPaidRequest request,
+                                                                 @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek,
                                                                  @AuthenticationPrincipal UserDetailsImpl principal) {
-        return ResponseEntity.ok(adminReferralService.markAllPaid(principal.getUserId(), userId, request == null ? null : request.note()));
+        return ResponseEntity.ok(adminReferralService.markAllPaid(principal.getUserId(), userId, request == null ? null : request.note(),
+                before(closedWeek)));
     }
 
     /** {@code note}: a nota ou o ID do PIX (opcional). */
