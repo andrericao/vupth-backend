@@ -1506,13 +1506,14 @@ Atualizacao parcial do proprio perfil profissional (nome e/ou especialidade).
 |-------|------|-------------|-------|
 | name | String | Nao | Max 100 chars. Atualiza o `firstName` do usuario. null/em branco e ignorado |
 | specialty | String | Nao | Max 100 chars. String em branco limpa a especialidade (vira null) |
+| instagram | String | Nao | Max 100 chars (DEC-405). Mostrado ao cliente no `professionals-with-queue`, como o `contact_phone`; volta no `GET /professional/me`. Em branco deixa de mostrar (vira null) |
 
 **Response (200):** mesmo formato do `GET /professional/me` (com `message: null`), **incluindo o `nickname`**
 (este endpoint nao escreve o apelido, mas devolve o valor atual — o front nao perde o campo ao salvar a especialidade).
 
 **Erros:**
 - 404 `PROFESSIONAL_NOT_FOUND` — usuario nao tem perfil profissional
-- 422 `VALIDATION_ERROR` — name/specialty acima de 100 chars
+- 422 `VALIDATION_ERROR` — name/specialty/instagram acima de 100 chars
 
 **Testes:** Integracao
 

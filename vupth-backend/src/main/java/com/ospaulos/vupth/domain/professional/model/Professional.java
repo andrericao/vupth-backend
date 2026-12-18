@@ -101,6 +101,10 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     @Column(name = "contact_phone", length = 20)
     private String contactPhone;
 
+    /** Instagram que o proprio profissional mostra ao cliente (DEC-405); {@code null} = nao mostra. */
+    @Column(name = "instagram", length = 100)
+    private String instagram;
+
     /**
      * Interruptor "expor a posicao na fila" (decisao de 05/09): {@code true} (padrao) o cliente ve a
      * posicao; {@code false} ela some de todos os lugares do app do cliente — o tempo estimado fica
