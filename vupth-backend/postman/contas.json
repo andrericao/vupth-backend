@@ -77,7 +77,8 @@
     "amount": 27.9,
     "split": 25.91,
     "coupon": 1000,
-    "fine": true
+    "fine": true,
+    "fine_part": 0
    }
   ]
  },

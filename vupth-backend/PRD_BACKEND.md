@@ -1597,6 +1597,41 @@ Atualizacao parcial do proprio perfil profissional (nome e/ou especialidade).
 
 ---
 
+### GET /professional/me/balance e GET /professional/me/statement (saldo-com-filtro, BAK-13)
+O saldo do profissional em duas abas (DEC-399/410): **Saldo** (o que ele recebeu) e **Balanco** (`to_receive`, `to_pay` e `pending[]`). So le o que ja existe; sem migracao.
+
+**Acesso:** PROFESSIONAL (cliente → 403; sem token → 401)
+
+**Filtros (as duas rotas):** `dateFrom`, `dateTo` (ISO `yyyy-MM-dd`, dias inclusos no fuso da loja; sem datas, o mes corrente) e `origin` = `SERVICE` ou `BONUS` (sem ele, tudo). Periodo alem do teto de busca → 422, como no relatorio.
+
+**`/balance` (200):** `date_from`, `date_to`, `origin`, `balance` (o total do periodo na origem pedida), `services`, `bonus`, `to_receive`, `to_pay`, `pending_count` e `pending[]`. Os pendentes sao de hoje e nao seguem o periodo: uma divida antiga nao some da tela.
+- `pending[]`: `type` (`BONUS`, `COUPON_REFUND` ou `DEBT`), `origin`, `direction`, `amount`, `status` (`LOCKED`, `TO_PAY` ou `OPEN`), `campaign_name`, `attendance_id`, `created_at` e `expected_on`: a quarta do pagamento (DEC-404: a semana fecha no domingo); nulo no premio travado e na divida.
+
+**`/statement` (200):** `date_from`, `date_to`, `origin`, `page`, `size` (padrao 20, maximo 100; fora disso 422), `total` e `items[]`, do mais novo ao mais antigo. Cada linha: `date`, `origin`, `type`, `direction` (`IN`/`OUT`), `amount` (sempre positivo), `title` (os servicos), `client_first_name`, `campaign_name` e `attendance_id`.
+
+| type | origin | direction | O que e |
+|------|--------|-----------|---------|
+| `CUT` | SERVICE | IN | Corte pago, pelo fim do atendimento. Pelo app, o split ja sem o abatimento; por fora, tudo o que ele recebeu (a parte do app vira divida). Ficam de fora: pagamento em aberto, estornado e cobranca do Asaas sem split |
+| `COUPON_REFUND` / `COUPON_REFUND_REVERSAL` | SERVICE | IN / OUT | O app paga o desconto do cupom (DEC-400: e servico) / estorno |
+| `DEBT_SETTLED` | SERVICE | OUT | O acerto da divida pelo Pix, ja sem os abatimentos |
+| `BONUS` / `BONUS_REVERSAL` | BONUS | IN / OUT | Bonificacao por link paga pelo Painel / estorno |
+
+**So no `CUT`** (DEC-409/410): `paid_outside`, `paid_amount` (o que o cliente pagou), `discount` (se houve cupom) e `parts[]`. Cada parte: `type`, `owner` (`PROFESSIONAL` ou `APP`) e `amount` positivo. **As partes sempre somam o `paid_amount`.** Pelo app, o `amount` da linha e a soma das partes do profissional; por fora, e o `paid_amount`.
+
+| parte | owner | Pelo app: 32,90 + multa 5,00, com divida | Por fora: 32,90 + multa 5,00 |
+|-------|-------|------|------|
+| `SERVICE` | PROFESSIONAL | 25,00 | 30,00 |
+| `APP_FEE` | APP | 2,90 | 2,90 (vai para a divida) |
+| `PENALTY` | APP | 5,00 | 5,00 (vai para a divida) |
+| `DEBT_ABATEMENT` | APP | 5,00 (o abatimento nao tem linha propria) | — |
+| `amount` da linha | | **25,00** | **37,90** |
+
+Sem gateway (DEC-411) nada vira divida: por fora so vem `SERVICE`, com tudo. Com cupom, o corte entra so com o que chegou (pelo app, o split; por fora, o recebido) e o reembolso entra depois, em `COUPON_REFUND`. Cupom e multa juntos, pelo app: a multa cobre parte do desconto, entao `PENALTY` vem so com o que sobrou dela (ou nao vem).
+
+**Testes:** unitario (`ProfessionalBalanceServiceTest`) + Postman (pasta 26) + contas (`testar.sh --so-contas`: as partes de cada corte)
+
+---
+
 ### GET /professional/me/reports?dateFrom=&dateTo=
 Relatorio **agregado** do proprio profissional autenticado (atendimentos `FINISHED`
 no periodo) — para as telas de relatorio dia/semana/mes do app parceiro.
