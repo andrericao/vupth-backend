@@ -32,4 +32,10 @@ public interface RefreshTokenRepository {
     void revokeAllByUserId(UUID userId);
 
     int revokeByToken(String token);
+
+    /** Ha um refresh token vivo nesta sessao? (DEC-419) Nao ha: a pessoa saiu, trocou a senha ou a sessao venceu. */
+    boolean isSessionAlive(UUID sessionId, OffsetDateTime now);
+
+    /** Encerra a sessao: revoga o que ainda estiver vivo nela. */
+    int revokeBySessionId(UUID sessionId);
 }

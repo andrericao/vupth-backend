@@ -381,7 +381,12 @@ Renova tokens. **Obrigatorio apos ganhar novas roles.**
 ---
 
 ### POST /auth/logout
-Invalida o refresh token.
+Encerra a sessao no servidor, na hora (DEC-419): o refresh token nao renova mais e o token de acesso passa a **401**, sem esperar a 1 h dele. So o aparelho que saiu; os outros seguem.
+
+- O token de acesso leva a sessao (`sid`), conferida a cada pedido; o numero passa adiante na renovacao (coluna `refresh_token.session_id`).
+- O corpo e **opcional**: sem ele, vale a sessao do token de acesso (os apps publicados ate 18/12 chamam sem corpo). Corpo sem `refresh_token`: 422.
+- Trocar a senha ou o e-mail tambem derruba na hora o acesso dos outros aparelhos; quem trocou recebe tokens novos.
+- Token emitido antes desta versao nao tem `sid`: vale ate vencer (1 h). O do painel tem sessao propria (DEC-187).
 
 **Acesso:** CLIENT
 

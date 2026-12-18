@@ -32188,6 +32188,79 @@
      }
     },
     {
+     "name": "saiu → token de acesso antigo 401 (DEC-419)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/me",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "me"
+       ]
+      }
+     }
+    },
+    {
+     "name": "saiu → refresh antigo 401 (DEC-419)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/auth/refresh",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "auth",
+        "refresh"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"refresh_token\":\"{{partner_refresh_token}}\"}"
+      }
+     }
+    },
+    {
      "name": "re-login partner (após logout)",
      "event": [
       {

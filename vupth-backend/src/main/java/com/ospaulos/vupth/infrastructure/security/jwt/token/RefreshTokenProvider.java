@@ -49,6 +49,11 @@ public class RefreshTokenProvider {
      * e para deixar rastro de reuso de token por um tempo.</p>
      */
     public RefreshToken createRefreshToken(BaseUser user){
+        return createRefreshToken(user, UUID.randomUUID());
+    }
+
+    /** Na rotacao: o sucessor segue na mesma sessao (DEC-419). Sessao nula (token de antes da migracao 096) ganha uma agora. */
+    public RefreshToken createRefreshToken(BaseUser user, UUID sessionId){
 
         OffsetDateTime now = OffsetDateTime.now();
         refreshTokenRepository.deletePrunableByUserId(user.getId(), now, now.minusDays(1));
@@ -58,6 +63,7 @@ public class RefreshTokenProvider {
         RefreshToken refreshToken = RefreshToken.builder()
                 .user(user)
                 .token(secureToken)
+                .sessionId(sessionId != null ? sessionId : UUID.randomUUID())
                 .expiryDate(OffsetDateTime.now().plus(expirationTime))
                 .createdAt(OffsetDateTime.now())
                 .build();
@@ -118,6 +124,12 @@ public class RefreshTokenProvider {
             }
             node = node.getReplacedBy();
         }
+    }
+
+    /** Encerra a sessao do token de acesso (DEC-419): o refresh dela nao renova mais e o acesso passa a 401. */
+    @Transactional
+    public void endSession(UUID sessionId) {
+        refreshTokenRepository.revokeBySessionId(sessionId);
     }
 
     /**

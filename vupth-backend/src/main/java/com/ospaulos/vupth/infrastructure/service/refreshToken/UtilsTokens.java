@@ -25,7 +25,7 @@ public class UtilsTokens {
         refreshTokenProvider.revokeAllUserTokens(user.getId());
 
         RefreshToken refreshToken = refreshTokenProvider.createRefreshToken(user);
-        String accessToken = jwtTokenProvider.createTokenFromUser(user);
+        String accessToken = jwtTokenProvider.createTokenFromUser(user, refreshToken.getSessionId());
 
         Long refreshTokenExpiresIn = Duration.between(
                 OffsetDateTime.now(),

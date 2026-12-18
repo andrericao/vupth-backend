@@ -65,4 +65,14 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
     public void deletePrunableByUserId(UUID userId, OffsetDateTime now, OffsetDateTime revokedBefore){
         jpaRepository.deletePrunableByUserId(userId, now, revokedBefore);
     }
+
+    @Override
+    public boolean isSessionAlive(UUID sessionId, OffsetDateTime now){
+        return jpaRepository.isSessionAlive(sessionId, now);
+    }
+
+    @Override
+    public int revokeBySessionId(UUID sessionId){
+        return jpaRepository.revokeBySessionId(sessionId);
+    }
 }
