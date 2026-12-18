@@ -2,6 +2,7 @@ package com.ospaulos.vupth.integrations.queue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.javafaker.Faker;
+import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.VupthApplication;
 import com.ospaulos.vupth.api.attendance.dto.request.AttendanceRequest;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
@@ -73,8 +74,8 @@ class MealInProgressEtaIntegrationTest {
 
     private record Customer(UUID id, String token) {}
 
-    Shop walkInShop, cutShop;
-    Customer clientA, clientB, cutClient;
+    Shop walkInShop, cutShop, earlyShop;
+    Customer clientA, clientB, cutClient, earlyClient;
     String attendanceIdA;
 
     @BeforeAll
@@ -86,6 +87,11 @@ class MealInProgressEtaIntegrationTest {
 
         // Loja FECHADA (default): e o que permite pedir corte.
         this.cutShop = shop();
+
+        this.earlyShop = shop();
+        TestUserUtils.openEstablishment(establishmentRepository, earlyShop.establishmentId().toString());
+        TestUserUtils.startShift(professionalRepository, earlyShop.establishmentId().toString());
+        this.earlyClient = customer();
 
         this.clientA = customer();
         this.clientB = customer();
@@ -109,6 +115,11 @@ class MealInProgressEtaIntegrationTest {
 
     /** Isola UMA refeicao controlada e a inicia agora: termina em now + MEAL_MINUTES. */
     private void startMeal(Shop shop) throws Exception {
+        startMeal(shop, null);
+    }
+
+    /** O mesmo, com o horario marcado a {@code scheduledInMinutes} de agora ({@code null} = 00:01Z). */
+    private void startMeal(Shop shop, Integer scheduledInMinutes) throws Exception {
         intervalRepository.deleteAll(intervalRepository.findAll().stream()
                 .filter(i -> i.getProfessional().getId().equals(shop.profId()))
                 .toList());
@@ -122,6 +133,11 @@ class MealInProgressEtaIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         String mealId = new JSONObject(meal.getResponse().getContentAsString()).getString("intervalId");
+        if (scheduledInMinutes != null) {
+            var interval = intervalRepository.findById(UUID.fromString(mealId)).orElseThrow();
+            interval.setFixedStartTime(BusinessClock.timeAt(OffsetDateTime.now().plusMinutes(scheduledInMinutes)));
+            intervalRepository.save(interval);
+        }
 
         mvc.perform(patch("/api/v1/professionals/{pid}/intervals/{iid}/start", shop.profId(), mealId)
                         .header("Authorization", shop.profToken()))
@@ -176,6 +192,19 @@ class MealInProgressEtaIntegrationTest {
         assertThat(waitTime(attendanceIdB, clientB))
                 .as("atendimento de A (%d min) + o restante da refeicao", aheadMinutes)
                 .isBetween(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(aheadMinutes + MEAL_MINUTES - 1), com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(aheadMinutes + MEAL_MINUTES)); // folga de -10 (S10)
+    }
+
+    @Test
+    @Order(25)
+    @DisplayName("Refeicao iniciada 95 min antes do horario marcado: a espera conta do toque em Iniciar (DEC-390)")
+    void mealStartedEarly_waitCountsFromTheTap() throws Exception {
+        startMeal(earlyShop, 95);
+
+        String attendanceId = enqueue(earlyShop, earlyClient, 1);
+
+        assertThat(waitTime(attendanceId, earlyClient))
+                .as("so o restante da refeicao, sem os 95 min ate o horario marcado")
+                .isBetween(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(MEAL_MINUTES - 1), com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(MEAL_MINUTES)); // folga de -10 (S10)
     }
 
     @Test

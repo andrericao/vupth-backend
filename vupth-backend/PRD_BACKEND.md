@@ -3102,7 +3102,7 @@ Edita um intervalo (refeicao recorrente). Semantica PATCH: envie apenas os campo
 ### PATCH .../intervals/{intervalId}/start
 Inicia manualmente o intervalo (o "botao iniciar almoco/janta", spec item #11d). Marca `actualStartTime`/`isActive`/`plannedEndTime` — a refeicao deixa de ser previsao e vira "iniciada" (passa a aparecer no GET e conta como bloco real na estimativa).
 
-**Sem body.** Autonomia do dono: pode iniciar a qualquer hora (sem janela de horario).
+**Sem body.** Autonomia do dono: pode iniciar a qualquer hora (sem janela de horario). A refeicao conta **do toque em "Iniciar"**, antes ou depois do horario marcado, que e so previsao: o fim e o inicio real mais `durationMinutes` (DEC-390).
 
 **Response (200):** `IntervalResponse` (status `ACTIVE`)
 
