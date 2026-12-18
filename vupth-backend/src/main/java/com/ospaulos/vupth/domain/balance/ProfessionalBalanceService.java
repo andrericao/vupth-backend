@@ -8,16 +8,20 @@ import com.ospaulos.vupth.domain.campaign.model.CampaignType;
 import com.ospaulos.vupth.domain.campaign.model.CouponCredit;
 import com.ospaulos.vupth.domain.campaign.repository.CampaignRepository;
 import com.ospaulos.vupth.domain.campaign.repository.CouponCreditRepository;
+import com.ospaulos.vupth.domain.client.repository.ClientPenaltyEventRepository;
 import com.ospaulos.vupth.domain.debt.model.DebtOrigin;
 import com.ospaulos.vupth.domain.debt.model.DebtStatus;
 import com.ospaulos.vupth.domain.debt.model.ProfessionalDebt;
 import com.ospaulos.vupth.domain.debt.repository.ProfessionalDebtRepository;
-import com.ospaulos.vupth.domain.feature.ProfessionalFeeService;
+import com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService;
+import com.ospaulos.vupth.domain.payment.PaymentStatus;
 import com.ospaulos.vupth.domain.referral.model.ProfessionalPayment;
 import com.ospaulos.vupth.domain.referral.model.ReferralCredit;
 import com.ospaulos.vupth.domain.referral.repository.ProfessionalPaymentRepository;
 import com.ospaulos.vupth.domain.referral.repository.ReferralCreditRepository;
 import com.ospaulos.vupth.domain.shared.BusinessClock;
+import com.ospaulos.vupth.infrastructure.config.PaymentMode;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,16 +42,16 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * saldo-com-filtro (BAK-13, DEC-385/386/389/399/400/403/404): o saldo do profissional em duas abas, Saldo e Pendentes, lido do que ja
- * existe (sem tabela nova).
+ * saldo-com-filtro (BAK-13, DEC-389/399/400/403/404/409/410/411): o saldo do profissional em duas abas, Saldo e Balanco, lido do que
+ * ja existe (sem tabela nova).
  *
- * <p><b>Saldo</b> (o que ja foi pago): o extrato do periodo, com filtro de origem. Servicos: o corte (o que entrou no bolso: pelo Asaas,
- * a parte dele; recebido por fora, o valor cheio, e a parte do app sai depois como abatimento ou acerto), o reembolso do cupom pago
- * pelo app (DEC-400: e servico) e as saidas da divida com o app (abatimento e acerto, DEC-403). Bonificacao: o pagamento da campanha
- * por link e o estorno dele.</p>
+ * <p><b>Saldo</b> (o que ele recebeu): o extrato do periodo, com filtro de origem. Servicos: o corte, com as partes do que o cliente
+ * pagou (pelo app, entra o split ja sem o abatimento; por fora, entra tudo o que ele recebeu, e a parte do app vai para a divida), o
+ * reembolso do cupom pago pelo app (DEC-400: e servico) e o acerto da divida. Bonificacao: o pagamento da campanha por link e o
+ * estorno dele.</p>
  *
- * <p><b>Pendentes</b> (nao seguem o periodo): a receber (bonificacao travada ou a pagar e reembolso de cupom em aberto, com a quarta
- * do pagamento, DEC-404) e a pagar (a divida real em aberto).</p>
+ * <p><b>Balanco</b> (nao segue o periodo): a receber (bonificacao travada ou a pagar e reembolso de cupom em aberto, com a quarta do
+ * pagamento, DEC-404) e a pagar (a divida real em aberto).</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -57,7 +61,19 @@ public class ProfessionalBalanceService {
 
     public enum Direction { IN, OUT }
 
-    public enum Type { CUT, COUPON_REFUND, COUPON_REFUND_REVERSAL, DEBT_ABATEMENT, DEBT_SETTLED, BONUS, BONUS_REVERSAL }
+    public enum Type { CUT, COUPON_REFUND, COUPON_REFUND_REVERSAL, DEBT_SETTLED, BONUS, BONUS_REVERSAL }
+
+    /** De quem e cada parte do que o cliente pagou (DEC-410). */
+    public enum Owner { PROFESSIONAL, APP }
+
+    public enum PartType { SERVICE, APP_FEE, PENALTY, DEBT_ABATEMENT }
+
+    /** Uma parte do que o cliente pagou; {@code amount} sempre positivo. As partes somam o {@code paid_amount} da linha. */
+    public record Part(
+            @JsonProperty("type") PartType type,
+            @JsonProperty("owner") Owner owner,
+            @JsonProperty("amount") BigDecimal amount) {
+    }
 
     public enum PendingType { BONUS, COUPON_REFUND, DEBT }
 
@@ -67,9 +83,14 @@ public class ProfessionalBalanceService {
     private final CampaignRepository campaignRepository;
     private final ReferralCreditRepository referralCreditRepository;
     private final CouponCreditRepository couponCreditRepository;
-    private final ProfessionalFeeService feeService;
+    private final ClientPenaltyEventRepository penaltyRepository;
+    private final PaymentMode paymentMode;
 
-    /** Uma linha do extrato. {@code amount} sempre positivo; a direcao diz se entra ou sai. */
+    /**
+     * Uma linha do extrato. {@code amount} sempre positivo; a direcao diz se entra ou sai. So o corte traz {@code paid_outside},
+     * {@code paid_amount} (o que o cliente pagou), {@code discount} (se houve cupom) e {@code parts}.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Line(
             @JsonProperty("date") OffsetDateTime date,
             @JsonProperty("origin") Origin origin,
@@ -79,7 +100,15 @@ public class ProfessionalBalanceService {
             @JsonProperty("title") String title,
             @JsonProperty("client_first_name") String clientFirstName,
             @JsonProperty("campaign_name") String campaignName,
-            @JsonProperty("attendance_id") UUID attendanceId) {
+            @JsonProperty("attendance_id") UUID attendanceId,
+            @JsonProperty("paid_outside") Boolean paidOutside,
+            @JsonProperty("paid_amount") BigDecimal paidAmount,
+            @JsonProperty("discount") BigDecimal discount,
+            @JsonProperty("parts") List<Part> parts) {
+
+        Line(OffsetDateTime date, Origin origin, Type type, Direction direction, BigDecimal amount, String campaignName) {
+            this(date, origin, type, direction, amount, null, null, campaignName, null, null, null, null, null);
+        }
 
         BigDecimal signed() {
             return direction == Direction.IN ? amount : amount.negate();
@@ -195,36 +224,98 @@ public class ProfessionalBalanceService {
         return lines;
     }
 
-    /** O corte pago no periodo (pelo fim do atendimento): o que entrou no bolso do profissional. Pagamento em aberto fica de fora. */
+    /**
+     * O corte pago no periodo (pelo fim do atendimento), com as partes do que o cliente pagou. Pagamento em aberto e estornado ficam de
+     * fora, e tambem a cobranca do Asaas sem split: o dinheiro nao chegou ao profissional.
+     */
     private List<Line> cuts(UUID professionalId, Period period, List<ProfessionalDebt> debts) {
         // a consulta e pelo horario marcado: um dia de folga de cada lado, e o fim do atendimento decide
         List<Attendance> finished = attendanceRepository.findFinishedByProfessionalBetween(professionalId,
-                period.fromAt().minusDays(1), period.toAt().plusDays(1));
-        java.util.Set<UUID> paidOutside = debts.stream().filter(d -> d.getOrigin() == DebtOrigin.PAID_OUTSIDE)
-                .map(ProfessionalDebt::getAttendanceId).collect(Collectors.toSet());
-        boolean feesActive = feeService.active(professionalId);
+                        period.fromAt().minusDays(1), period.toAt().plusDays(1)).stream()
+                .filter(a -> period.contains(endOf(a)))
+                .filter(a -> a.getEffectivePaymentStatus() != PaymentStatus.REFUNDED
+                        && (a.getEffectivePaymentStatus() == null || !a.getEffectivePaymentStatus().isOpen()))
+                .toList();
+        if (finished.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, BigDecimal> owed = byAttendance(debts, DebtOrigin.PAID_OUTSIDE);
+        Map<UUID, BigDecimal> abated = byAttendance(debts, DebtOrigin.ABATEMENT);
+        Map<UUID, BigDecimal> fines = new HashMap<>();
+        penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(finished.stream().map(Attendance::getId).toList()).stream()
+                .filter(p -> p.getAmount() != null && p.getAmount().signum() > 0)
+                .forEach(p -> fines.merge(p.getChargedAttendanceId(), p.getAmount(), BigDecimal::add));
         List<Line> lines = new ArrayList<>();
         for (Attendance a : finished) {
-            OffsetDateTime at = a.getEndTime() != null ? a.getEndTime() : a.getScheduledTime();
-            if (!period.contains(at)) {
+            BigDecimal fine = fines.getOrDefault(a.getId(), BigDecimal.ZERO);
+            boolean outside = !ProfessionalDebtService.paidViaGateway(a);
+            List<Part> parts = outside ? outsideParts(a, fine, owed.getOrDefault(a.getId(), BigDecimal.ZERO))
+                    : gatewayParts(a, fine, abated.getOrDefault(a.getId(), BigDecimal.ZERO).abs());
+            if (parts.isEmpty()) {
                 continue;
             }
-            if (a.getEffectivePaymentStatus() != null && a.getEffectivePaymentStatus().isOpen()) {
-                continue;
-            }
-            BigDecimal amount = paidOutside.contains(a.getId())
-                    ? (a.getReceivedAmount() != null ? a.getReceivedAmount() : a.getAmountDue())
-                    : ProfessionalFeeService.entitled(a, feesActive);
-            if (amount == null) {
-                amount = a.getTotalValue();
-            }
-            if (amount == null || amount.signum() <= 0) {
-                continue;
-            }
-            lines.add(new Line(at, Origin.SERVICE, Type.CUT, Direction.IN, amount, serviceTitle(a),
-                    a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName(), null, a.getId()));
+            BigDecimal paid = parts.stream().map(Part::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal mine = parts.stream().filter(p -> p.owner() == Owner.PROFESSIONAL).map(Part::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal discount = a.getDiscount() != null && a.getDiscount().signum() > 0 ? a.getDiscount() : null;
+            lines.add(new Line(endOf(a), Origin.SERVICE, Type.CUT, Direction.IN, outside ? paid : mine, serviceTitle(a),
+                    a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName(), null, a.getId(), outside, paid, discount,
+                    parts));
         }
         return lines;
+    }
+
+    private static OffsetDateTime endOf(Attendance a) {
+        return a.getEndTime() != null ? a.getEndTime() : a.getScheduledTime();
+    }
+
+    private static Map<UUID, BigDecimal> byAttendance(List<ProfessionalDebt> debts, DebtOrigin origin) {
+        Map<UUID, BigDecimal> sums = new HashMap<>();
+        debts.stream().filter(d -> d.getOrigin() == origin && d.getStatus() != DebtStatus.WAIVED)
+                .forEach(d -> sums.merge(d.getAttendanceId(), d.getAmount(), BigDecimal::add));
+        return sums;
+    }
+
+    /**
+     * Pelo app: o profissional recebe o split menos o abatimento; a multa e do app e o que sobra do pago e a taxa. Sem split, nada chegou
+     * a ele: sem linha.
+     */
+    private static List<Part> gatewayParts(Attendance a, BigDecimal fine, BigDecimal abated) {
+        BigDecimal split = a.getAsaasSplitAmount();
+        if (split == null || split.signum() <= 0) {
+            return List.of();
+        }
+        BigDecimal fee = a.getAmountDue().subtract(split);
+        List<Part> parts = new ArrayList<>();
+        add(parts, PartType.SERVICE, Owner.PROFESSIONAL, split.subtract(abated));
+        add(parts, PartType.APP_FEE, Owner.APP, fee);
+        add(parts, PartType.PENALTY, Owner.APP, fine);
+        add(parts, PartType.DEBT_ABATEMENT, Owner.APP, abated);
+        return parts;
+    }
+
+    /**
+     * Por fora: ele recebeu tudo, com a multa (menos no SPLIT_PIX, em que ela vai em outro Pix, direto ao app). A parte do app e so o que
+     * virou divida; sem gateway nada vira divida e tudo e dele (DEC-411). Na divida, primeiro a taxa e depois a multa.
+     */
+    private List<Part> outsideParts(Attendance a, BigDecimal fine, BigDecimal owed) {
+        BigDecimal received = a.getReceivedAmount() != null ? a.getReceivedAmount()
+                : a.getAmountDue().add(paymentMode.splitPix() ? BigDecimal.ZERO : fine);
+        BigDecimal ofApp = owed.min(received).max(BigDecimal.ZERO);
+        BigDecimal entitled = a.getProReceives() == null ? a.getAmountDue() : a.getProReceives().add(a.getFitInProfessionalShare());
+        BigDecimal fee = a.getAmountDue().subtract(entitled).max(BigDecimal.ZERO);
+        BigDecimal penalty = ofApp.subtract(fee).max(BigDecimal.ZERO).min(fine);
+        List<Part> parts = new ArrayList<>();
+        add(parts, PartType.SERVICE, Owner.PROFESSIONAL, received.subtract(ofApp));
+        add(parts, PartType.APP_FEE, Owner.APP, ofApp.subtract(penalty));
+        add(parts, PartType.PENALTY, Owner.APP, penalty);
+        return parts;
+    }
+
+    private static void add(List<Part> parts, PartType type, Owner owner, BigDecimal amount) {
+        if (amount.signum() > 0) {
+            parts.add(new Part(type, owner, amount));
+        }
     }
 
     private static String serviceTitle(Attendance a) {
@@ -238,15 +329,9 @@ public class ProfessionalBalanceService {
         return names.isEmpty() ? null : String.join(" + ", names);
     }
 
-    /** Saidas da divida (DEC-403): cada abatimento e cada acerto (as linhas quitadas juntas), no periodo. */
+    /** O acerto da divida, no periodo. O abatimento nao tem linha: e uma parte do corte (DEC-409). */
     private static List<Line> debtLines(List<ProfessionalDebt> debts, Period period) {
         List<Line> lines = new ArrayList<>();
-        for (ProfessionalDebt d : debts) {
-            if (d.getOrigin() == DebtOrigin.ABATEMENT && d.getStatus() != DebtStatus.WAIVED && period.contains(d.getCreatedAt())) {
-                lines.add(new Line(d.getCreatedAt(), Origin.SERVICE, Type.DEBT_ABATEMENT, Direction.OUT, d.getAmount().abs(),
-                        null, null, null, d.getAttendanceId()));
-            }
-        }
         // o acerto paga a divida aberta inteira de uma vez: uma linha por momento de quitacao, o valor ja descontado dos abatimentos
         Map<OffsetDateTime, BigDecimal> settled = new HashMap<>();
         for (ProfessionalDebt d : debts) {
@@ -256,7 +341,7 @@ public class ProfessionalBalanceService {
         }
         settled.forEach((at, amount) -> {
             if (amount.signum() > 0) {
-                lines.add(new Line(at, Origin.SERVICE, Type.DEBT_SETTLED, Direction.OUT, amount, null, null, null, null));
+                lines.add(new Line(at, Origin.SERVICE, Type.DEBT_SETTLED, Direction.OUT, amount, null));
             }
         });
         return lines;
@@ -275,7 +360,7 @@ public class ProfessionalBalanceService {
             Type type = bonus ? (reversal ? Type.BONUS_REVERSAL : Type.BONUS)
                     : (reversal ? Type.COUPON_REFUND_REVERSAL : Type.COUPON_REFUND);
             lines.add(new Line(p.getPaidAt(), bonus ? Origin.BONUS : Origin.SERVICE, type,
-                    reversal ? Direction.OUT : Direction.IN, p.getAmount().abs(), null, null, c == null ? null : c.getName(), null));
+                    reversal ? Direction.OUT : Direction.IN, p.getAmount().abs(), c == null ? null : c.getName()));
         }
         return lines;
     }
@@ -288,7 +373,7 @@ public class ProfessionalBalanceService {
         return campaignRepository.findAllById(distinct).stream().collect(Collectors.toMap(Campaign::getId, Function.identity()));
     }
 
-    /** Pendentes, de hoje: o a receber (mais antigo primeiro) e depois o a pagar. */
+    /** O Balanco, de hoje: o a receber (mais antigo primeiro) e depois o a pagar. */
     List<Pending> pending(UUID professionalId) {
         List<ReferralCredit> referral = referralCreditRepository.findByBeneficiaryIdOrderByCreatedAtDesc(professionalId).stream()
                 .filter(c -> c.getPaidAt() == null && !c.isTest()).toList();

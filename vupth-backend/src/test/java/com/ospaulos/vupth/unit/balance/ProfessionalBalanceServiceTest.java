@@ -19,7 +19,10 @@ import com.ospaulos.vupth.domain.debt.model.DebtStatus;
 import com.ospaulos.vupth.domain.debt.model.ProfessionalDebt;
 import com.ospaulos.vupth.domain.debt.repository.ProfessionalDebtRepository;
 import com.ospaulos.vupth.domain.establishment.exception.InvalidShowcaseFilterException;
-import com.ospaulos.vupth.domain.feature.ProfessionalFeeService;
+import com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent;
+import com.ospaulos.vupth.domain.client.repository.ClientPenaltyEventRepository;
+import com.ospaulos.vupth.domain.balance.ProfessionalBalanceService.Part;
+import com.ospaulos.vupth.infrastructure.config.PaymentMode;
 import com.ospaulos.vupth.domain.payment.PaymentStatus;
 import com.ospaulos.vupth.domain.referral.model.ProfessionalPayment;
 import com.ospaulos.vupth.domain.referral.model.ReferralCredit;
@@ -55,9 +58,9 @@ class ProfessionalBalanceServiceTest {
     private final CampaignRepository campaigns = mock(CampaignRepository.class);
     private final ReferralCreditRepository referralCredits = mock(ReferralCreditRepository.class);
     private final CouponCreditRepository couponCredits = mock(CouponCreditRepository.class);
-    private final ProfessionalFeeService fees = mock(ProfessionalFeeService.class);
+    private final ClientPenaltyEventRepository penalties = mock(ClientPenaltyEventRepository.class);
     private final ProfessionalBalanceService service = new ProfessionalBalanceService(attendances, debts, payments, campaigns,
-            referralCredits, couponCredits, fees);
+            referralCredits, couponCredits, penalties, new PaymentMode("TEST_PIX_TOTAL"));
 
     private final UUID pro = UUID.randomUUID();
     private final LocalDate day = LocalDate.of(2026, 12, 15); // terca
@@ -77,6 +80,7 @@ class ProfessionalBalanceServiceTest {
         when(a.getAmountDue()).thenReturn(new BigDecimal(total));
         when(a.getEffectivePaymentStatus()).thenReturn(status);
         when(a.getGuestName()).thenReturn("Joao");
+        when(a.getFitInProfessionalShare()).thenReturn(BigDecimal.ZERO);
         return a;
     }
 
@@ -109,13 +113,42 @@ class ProfessionalBalanceServiceTest {
         return c;
     }
 
+    private void gateway(Attendance a, String split) {
+        when(a.getAsaasPaymentId()).thenReturn("pay_1");
+        when(a.getAsaasStatus()).thenReturn("RECEIVED");
+        when(a.getAsaasSplitAmount()).thenReturn(split == null ? null : new BigDecimal(split));
+    }
+
+    private void fine(Attendance a, String amount) {
+        UUID id = a.getId();
+        ClientPenaltyEvent p = mock(ClientPenaltyEvent.class);
+        when(p.getChargedAttendanceId()).thenReturn(id);
+        when(p.getAmount()).thenReturn(new BigDecimal(amount));
+        when(penalties.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(p, mock(ClientPenaltyEvent.class)));
+    }
+
+    /** So este corte no extrato, com as dividas dadas. */
+    private List<Line> only(Attendance a, ProfessionalDebt... rows) {
+        when(attendances.findFinishedByProfessionalBetween(eq(pro), any(), any())).thenReturn(List.of(a));
+        when(debts.findByProfessionalIdOrderByCreatedAtDesc(pro)).thenReturn(List.of(rows));
+        when(payments.findByProfessionalIdOrderByPaidAtDesc(pro)).thenReturn(List.of());
+        List<Line> lines = service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), null, null, null).items();
+        lines.forEach(l -> assertThat(l.parts().stream().map(Part::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .as("as partes somam o pago").isEqualByComparingTo(l.paidAmount()));
+        return lines;
+    }
+
+    private static List<String> parts(Line line) {
+        return line.parts().stream().map(p -> p.type() + " " + p.owner() + " " + p.amount().setScale(2)).toList();
+    }
+
     private Attendance asaas;
     private Attendance outside;
 
     @BeforeEach
     void setUp() {
-        when(fees.active(pro)).thenReturn(true);
         asaas = cut(at(14, 10), "50.00", "42.90", PaymentStatus.PAID);
+        gateway(asaas, "42.90");
         outside = cut(at(13, 10), "40.00", "34.00", PaymentStatus.PAID);
         Attendance open = cut(at(14, 11), "30.00", "25.00", PaymentStatus.AWAITING_CONFIRMATION);
         Attendance otherMonth = cut(at(1, 10).minusDays(2), "30.00", "25.00", PaymentStatus.PAID);
@@ -150,21 +183,21 @@ class ProfessionalBalanceServiceTest {
     }
 
     @Test
-    @DisplayName("extrato: corte pelo Asaas com a parte dele, corte por fora com o valor cheio, abatimento e acerto saem, bonificacao e estorno, cupom e servico; pagamento em aberto e outro mes ficam de fora")
+    @DisplayName("extrato: corte pelo Asaas com a parte dele, corte por fora com o valor cheio, o abatimento e parte do corte (sem linha), o acerto sai, bonificacao e estorno, cupom e servico; pagamento em aberto e outro mes ficam de fora")
     void statementLines() {
         var st = service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), null, null, null);
 
         assertThat(st.items()).extracting(Line::type).containsExactly(
-                Type.COUPON_REFUND, Type.DEBT_SETTLED, Type.BONUS_REVERSAL, Type.BONUS, Type.DEBT_ABATEMENT, Type.CUT, Type.CUT);
-        Line asaasCut = st.items().get(5);
-        assertThat(asaasCut.amount()).isEqualByComparingTo("42.90");
+                Type.COUPON_REFUND, Type.DEBT_SETTLED, Type.BONUS_REVERSAL, Type.BONUS, Type.CUT, Type.CUT);
+        Line asaasCut = st.items().get(4);
+        assertThat(asaasCut.amount()).as("42,90 menos 5,00 abatidos").isEqualByComparingTo("37.90");
         assertThat(asaasCut.clientFirstName()).isEqualTo("Joao");
-        assertThat(st.items().get(6).amount()).as("por fora: o valor cheio").isEqualByComparingTo("40.00");
+        assertThat(st.items().get(5).amount()).as("por fora: o valor cheio").isEqualByComparingTo("40.00");
         assertThat(st.items().get(1).amount()).as("acerto: 6 menos 5 abatidos").isEqualByComparingTo("1.00");
         assertThat(st.items().get(1).direction()).isEqualTo(Direction.OUT);
         assertThat(st.items().get(0).origin()).as("DEC-400: cupom e servico").isEqualTo(Origin.SERVICE);
         assertThat(st.items().get(3).campaignName()).isEqualTo("Verao 2026");
-        assertThat(st.total()).isEqualTo(7);
+        assertThat(st.total()).isEqualTo(6);
     }
 
     @Test
@@ -214,6 +247,99 @@ class ProfessionalBalanceServiceTest {
         assertThat(ProfessionalBalanceService.Period.of(day, day.minusDays(3)).from()).isEqualTo(day.minusDays(3));
         assertThatThrownBy(() -> service.statement(pro, null, null, null, 0, 101))
                 .isInstanceOf(InvalidShowcaseFilterException.class);
-        assertThat(service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), null, 1, 5).items()).hasSize(2);
+        assertThat(service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), null, 1, 5).items()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("DEC-410, por fora com multa: a linha mostra 37,90; 30,00 dele, taxa 2,90 e multa 5,00 do app")
+    void partsOutsideWithFine() {
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        when(a.getReceivedAmount()).thenReturn(new BigDecimal("37.90"));
+        fine(a, "5.00");
+        Line l = only(a, debt(a.getId(), "7.90", DebtOrigin.PAID_OUTSIDE, DebtStatus.OPEN, at(14, 10), null)).get(0);
+        assertThat(l.paidOutside()).isTrue();
+        assertThat(l.amount()).isEqualByComparingTo("37.90");
+        assertThat(parts(l)).containsExactly("SERVICE PROFESSIONAL 30.00", "APP_FEE APP 2.90", "PENALTY APP 5.00");
+        assertThat(l.discount()).isNull();
+    }
+
+    @Test
+    @DisplayName("DEC-411, sem gateway: tudo e dele, com a multa, sem parte do app; no SPLIT_PIX a multa foi direto ao app; valor digitado abaixo: so a taxa")
+    void partsOutsideOtherCases() {
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        fine(a, "5.00");
+        assertThat(parts(only(a).get(0))).containsExactly("SERVICE PROFESSIONAL 37.90");
+
+        var splitPix = new ProfessionalBalanceService(attendances, debts, payments, campaigns, referralCredits, couponCredits,
+                penalties, new PaymentMode("SPLIT_PIX"));
+        assertThat(splitPix.statement(pro, day, day, null, null, null).items()).isEmpty();
+        assertThat(splitPix.statement(pro, day.minusDays(1), day, null, null, null).items().get(0).paidAmount())
+                .isEqualByComparingTo("32.90");
+
+        when(a.getReceivedAmount()).thenReturn(new BigDecimal("32.90"));
+        assertThat(parts(only(a, debt(a.getId(), "2.90", DebtOrigin.PAID_OUTSIDE, DebtStatus.OPEN, at(14, 10), null)).get(0)))
+                .containsExactly("SERVICE PROFESSIONAL 30.00", "APP_FEE APP 2.90");
+        assertThat(parts(only(a, debt(a.getId(), "2.90", DebtOrigin.PAID_OUTSIDE, DebtStatus.WAIVED, at(14, 10), null)).get(0)))
+                .as("divida perdoada: ele ficou com tudo").containsExactly("SERVICE PROFESSIONAL 32.90");
+    }
+
+    @Test
+    @DisplayName("DEC-409, pelo app com multa e divida: pagou 37,90 e recebeu 25,00; abatida a parte inteira, a linha fica com 0,00")
+    void partsGateway() {
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        gateway(a, "30.00");
+        fine(a, "5.00");
+        Line l = only(a, debt(a.getId(), "-5.00", DebtOrigin.ABATEMENT, DebtStatus.OPEN, at(14, 10), null)).get(0);
+        assertThat(l.paidOutside()).isFalse();
+        assertThat(l.amount()).isEqualByComparingTo("25.00");
+        assertThat(l.paidAmount()).isEqualByComparingTo("37.90");
+        assertThat(parts(l)).containsExactly("SERVICE PROFESSIONAL 25.00", "APP_FEE APP 2.90", "PENALTY APP 5.00", "DEBT_ABATEMENT APP 5.00");
+
+        Attendance small = cut(at(14, 10), "7.90", "5.00", PaymentStatus.PAID);
+        gateway(small, "5.00");
+        Line all = only(small, debt(small.getId(), "-5.00", DebtOrigin.ABATEMENT, DebtStatus.OPEN, at(14, 10), null)).get(0);
+        assertThat(all.amount()).isEqualByComparingTo("0");
+        assertThat(parts(all)).containsExactly("APP_FEE APP 2.90", "DEBT_ABATEMENT APP 5.00");
+    }
+
+    @Test
+    @DisplayName("com cupom de 10: pelo app entra so o split (20,91) e por fora o recebido (22,90); o reembolso entra depois, uma vez so")
+    void couponIsNotCountedTwice() {
+        Attendance app = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        when(app.getAmountDue()).thenReturn(new BigDecimal("22.90"));
+        when(app.getDiscount()).thenReturn(new BigDecimal("10.00"));
+        gateway(app, "20.91");
+        Line l = only(app).get(0);
+        assertThat(l.amount()).isEqualByComparingTo("20.91");
+        assertThat(l.discount()).isEqualByComparingTo("10.00");
+        assertThat(parts(l)).containsExactly("SERVICE PROFESSIONAL 20.91", "APP_FEE APP 1.99");
+
+        Attendance cash = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        when(cash.getAmountDue()).thenReturn(new BigDecimal("22.90"));
+        assertThat(only(cash).get(0).amount()).isEqualByComparingTo("22.90");
+        when(cash.getReceivedAmount()).thenReturn(new BigDecimal("27.90"));
+        fine(cash, "5.00");
+        assertThat(parts(only(cash, debt(cash.getId(), "5.00", DebtOrigin.PAID_OUTSIDE, DebtStatus.OPEN, at(14, 10), null)).get(0)))
+                .containsExactly("SERVICE PROFESSIONAL 22.90", "PENALTY APP 5.00");
+    }
+
+    @Test
+    @DisplayName("nao entra: cobranca do Asaas sem split e corte estornado; cobranca aberta paga em dinheiro e por fora; servico antigo, tudo dele")
+    void whoReceived() {
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        gateway(a, null);
+        assertThat(only(a)).isEmpty();
+        gateway(a, "0.00");
+        assertThat(only(a)).isEmpty();
+
+        when(a.getPaymentMarkedBy()).thenReturn(pro);
+        assertThat(only(a).get(0).paidOutside()).isTrue();
+
+        when(a.getEffectivePaymentStatus()).thenReturn(PaymentStatus.REFUNDED);
+        assertThat(only(a)).isEmpty();
+
+        Attendance legacy = cut(at(14, 10), "32.90", "30.00", null);
+        when(legacy.getProReceives()).thenReturn(null);
+        assertThat(parts(only(legacy).get(0))).containsExactly("SERVICE PROFESSIONAL 32.90");
     }
 }

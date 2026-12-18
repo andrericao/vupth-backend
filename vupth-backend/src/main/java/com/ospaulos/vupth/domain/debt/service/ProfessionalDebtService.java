@@ -154,7 +154,7 @@ public class ProfessionalDebtService {
      * Quitado pela cobranca do Asaas, e nao pelo "Recebi" de uma pessoa (DEC-406). Com o Asaas ligado a cobranca nasce quando o cliente
      * abre o pagamento; se ele paga por fora, ela ainda existe na hora do "Recebi" (so depois e cancelada) e o corte e por fora.
      */
-    private static boolean paidViaGateway(Attendance attendance) {
+    public static boolean paidViaGateway(Attendance attendance) {
         return attendance.getAsaasPaymentId() != null && attendance.getPaymentMarkedBy() == null
                 && !"DELETED".equals(attendance.getAsaasStatus());
     }

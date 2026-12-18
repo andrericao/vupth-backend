@@ -28,7 +28,7 @@ public class ProfessionalBalanceController {
 
     private final ProfessionalBalanceService service;
 
-    /** Aba Saldo (o total do periodo, por origem) e aba Pendentes (de hoje, nao segue o periodo). */
+    /** Aba Saldo (o total do periodo, por origem) e aba Balanco (de hoje, nao segue o periodo). */
     @GetMapping("/balance")
     public ResponseEntity<Balance> balance(@AuthenticationPrincipal UserDetailsImpl user,
                                            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,

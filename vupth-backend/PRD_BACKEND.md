@@ -1598,7 +1598,7 @@ Atualizacao parcial do proprio perfil profissional (nome e/ou especialidade).
 ---
 
 ### GET /professional/me/balance e GET /professional/me/statement (saldo-com-filtro, BAK-13)
-O saldo do profissional em duas abas (DEC-399): **Saldo** (o que ja foi pago) e **Pendentes**. So le o que ja existe; sem migracao.
+O saldo do profissional em duas abas (DEC-399/410): **Saldo** (o que ele recebeu) e **Balanco** (`to_receive`, `to_pay` e `pending[]`). So le o que ja existe; sem migracao.
 
 **Acesso:** PROFESSIONAL (cliente → 403; sem token → 401)
 
@@ -1611,13 +1611,24 @@ O saldo do profissional em duas abas (DEC-399): **Saldo** (o que ja foi pago) e 
 
 | type | origin | direction | O que e |
 |------|--------|-----------|---------|
-| `CUT` | SERVICE | IN | Corte pago, pelo fim do atendimento. Pelo Asaas, a parte do profissional; recebido por fora, o valor cheio (a parte do app vira divida). Pagamento em aberto fica de fora |
+| `CUT` | SERVICE | IN | Corte pago, pelo fim do atendimento. Pelo app, o split ja sem o abatimento; por fora, tudo o que ele recebeu (a parte do app vira divida). Ficam de fora: pagamento em aberto, estornado e cobranca do Asaas sem split |
 | `COUPON_REFUND` / `COUPON_REFUND_REVERSAL` | SERVICE | IN / OUT | O app paga o desconto do cupom (DEC-400: e servico) / estorno |
-| `DEBT_ABATEMENT` | SERVICE | OUT | Ate R$ 5 da divida abatidos num corte (DEC-403) |
 | `DEBT_SETTLED` | SERVICE | OUT | O acerto da divida pelo Pix, ja sem os abatimentos |
 | `BONUS` / `BONUS_REVERSAL` | BONUS | IN / OUT | Bonificacao por link paga pelo Painel / estorno |
 
-**Testes:** unitario (`ProfessionalBalanceServiceTest`) + Postman (pasta 26)
+**So no `CUT`** (DEC-409/410): `paid_outside`, `paid_amount` (o que o cliente pagou), `discount` (se houve cupom) e `parts[]`. Cada parte: `type`, `owner` (`PROFESSIONAL` ou `APP`) e `amount` positivo. **As partes sempre somam o `paid_amount`.** Pelo app, o `amount` da linha e a soma das partes do profissional; por fora, e o `paid_amount`.
+
+| parte | owner | Pelo app: 32,90 + multa 5,00, com divida | Por fora: 32,90 + multa 5,00 |
+|-------|-------|------|------|
+| `SERVICE` | PROFESSIONAL | 25,00 | 30,00 |
+| `APP_FEE` | APP | 2,90 | 2,90 (vai para a divida) |
+| `PENALTY` | APP | 5,00 | 5,00 (vai para a divida) |
+| `DEBT_ABATEMENT` | APP | 5,00 (o abatimento nao tem linha propria) | — |
+| `amount` da linha | | **25,00** | **37,90** |
+
+Sem gateway (DEC-411) nada vira divida: por fora so vem `SERVICE`, com tudo. Com cupom, o corte entra so com o que chegou (pelo app, o split; por fora, o recebido) e o reembolso entra depois, em `COUPON_REFUND`.
+
+**Testes:** unitario (`ProfessionalBalanceServiceTest`) + Postman (pasta 26) + contas (`testar.sh --so-contas`: as partes de cada corte)
 
 ---
 

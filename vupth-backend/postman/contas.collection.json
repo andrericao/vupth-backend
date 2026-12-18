@@ -1016,6 +1016,55 @@
    ]
   },
   {
+   "name": "o extrato",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/me/statement",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — o extrato: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "const igual = (nome, veio, esperado) => pm.test(rotulo + ' — ' + nome + ' = ' + esperado, () => pm.expect(Number(veio)).to.be.closeTo(esperado, 0.001));",
+       "const passos = pm.iterationData.get('steps');",
+       "const k = Number(pm.collectionVariables.get('i'));",
+       "const antes = k ? passos[k - 1].debt : 0;",
+       "const fora = passo.via !== 'APP';",
+       "const l = pm.response.json().items.find(x => x.attendance_id === pm.collectionVariables.get('atend')) || { parts: [] };",
+       "const soma = (f) => l.parts.filter(f).reduce((s, x) => s + x.amount, 0);",
+       "pm.test(rotulo + ' — extrato: por fora = ' + fora, () => pm.expect(l.paid_outside).to.equal(fora));",
+       "igual('extrato: o cliente pagou', l.paid_amount, passo.typed || passo.amount);",
+       "igual('extrato: entrou', l.amount, fora ? (passo.typed || passo.amount) : passo.split);",
+       "igual('extrato: as partes somam o pago', soma(() => true), passo.typed || passo.amount);",
+       "if (fora) igual('extrato: a parte do app e a divida do corte', soma(x => x.owner === 'APP'), Number((passo.debt - antes).toFixed(2)));",
+       "else {",
+       "  igual('extrato: abatimento', soma(x => x.type === 'DEBT_ABATEMENT'), Number((antes - passo.debt).toFixed(2)));",
+       "  igual('extrato: multa', soma(x => x.type === 'PENALTY'), passo.fine ? 5 : 0);",
+       "}"
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "a divida",
    "request": {
     "method": "GET",
