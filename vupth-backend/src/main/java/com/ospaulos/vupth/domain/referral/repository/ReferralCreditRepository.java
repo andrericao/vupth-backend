@@ -86,6 +86,32 @@ public interface ReferralCreditRepository extends JpaRepository<ReferralCredit, 
         """)
     List<ReferralPayoutRow> findUnpaidPayouts();
 
+    /** O mesmo, so do que foi ganho antes de {@code before} (DEC-404: a semana fechada no domingo). */
+    @Query("""
+        SELECT new com.ospaulos.vupth.domain.referral.repository.ReferralPayoutRow(
+            c.campaignId, c.beneficiaryId, SUM(c.amount), COUNT(c))
+        FROM ReferralCredit c WHERE c.paidAt IS NULL AND c.releasedAt IS NOT NULL AND c.test = false AND c.createdAt < :before
+        GROUP BY c.campaignId, c.beneficiaryId
+        """)
+    List<ReferralPayoutRow> findUnpaidPayoutsBefore(@Param("before") OffsetDateTime before);
+
+    @Modifying
+    @Query("""
+        UPDATE ReferralCredit c SET c.paidAt = :now
+        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.releasedAt IS NOT NULL
+          AND c.test = false AND c.createdAt < :before
+        """)
+    int markPaidBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                       @Param("before") OffsetDateTime before);
+
+    @Query("""
+        SELECT COALESCE(SUM(c.amount), 0) FROM ReferralCredit c
+        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.releasedAt IS NOT NULL
+          AND c.test = false AND c.createdAt < :before
+        """)
+    BigDecimal sumToPayBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId,
+                              @Param("before") OffsetDateTime before);
+
     /** Os premios travados, por campanha e por pessoa, para o Andre decidir o que liberar. */
     @Query("""
         SELECT new com.ospaulos.vupth.domain.referral.repository.ReferralPayoutRow(

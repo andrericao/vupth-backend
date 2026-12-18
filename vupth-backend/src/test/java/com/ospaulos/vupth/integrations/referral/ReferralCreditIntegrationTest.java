@@ -237,6 +237,19 @@ class ReferralCreditIntegrationTest {
 
         // O painel ve o que pagar, paga a mao e marca; o "a receber" zera
         String row = "$[?(@.beneficiary_id == '" + pro.id() + "')]";
+
+        // DEC-404: com closed_week, so o ganho ate o domingo passado; o premio de agora fica para a proxima quarta
+        mvc.perform(get("/admin/referrals/payouts").param("closed_week", "true").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(row).isEmpty());
+        mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).param("closed_week", "true").header("Authorization", admin))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REFERRAL_NOTHING_TO_PAY"));
+        jdbc.update("UPDATE referral_credit SET created_at = created_at - INTERVAL '8 days' WHERE campaign_id = ?",
+                UUID.fromString(campaignId));
+        mvc.perform(get("/admin/referrals/payouts").param("closed_week", "true").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(row + ".amount").value(5.0));
         String payouts = mvc.perform(get("/admin/referrals/payouts").header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(row + ".amount").value(5.0))
@@ -317,8 +330,8 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments").param("professional_id", pro.id()).header("Authorization", admin))
                 .andExpect(jsonPath("$.length()").value(2));
 
-        // pagar tudo da pessoa quita as campanhas dela pelo valor exato; sem nada aberto, 404
-        mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).header("Authorization", admin))
+        // pagar tudo da pessoa quita as campanhas dela pelo valor exato; sem nada aberto, 404 (com o corte de DEC-404: o premio e de 8 dias atras)
+        mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).param("closed_week", "true").header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paid_credits").value(1));
         mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).header("Authorization", admin))
