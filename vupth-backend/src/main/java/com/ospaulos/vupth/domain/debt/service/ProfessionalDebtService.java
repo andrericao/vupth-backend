@@ -145,8 +145,7 @@ public class ProfessionalDebtService {
             return;
         }
         boolean simulated = !feeKey && !isReal();
-        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
-                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
+        saveOutside(attendance, amount, simulated);
         log.info("[Debt] corte por fora — professional={} attendance={} R$ {} simulada={}",
                 attendance.getProfessional().getId(), attendance.getId(), amount, simulated);
     }
@@ -160,14 +159,25 @@ public class ProfessionalDebtService {
                 && !"DELETED".equals(attendance.getAsaasStatus());
     }
 
+    private void saveOutside(Attendance attendance, BigDecimal amount, boolean simulated) {
+        ProfessionalDebt unused = repository.findByAttendanceIdAndOriginAndStatusIn(attendance.getId(), DebtOrigin.ABATEMENT,
+                List.of(DebtStatus.PENDING, DebtStatus.CANCELED)).stream().findFirst().orElse(null);
+        if (unused != null) {
+            unused.becomePaidOutside(amount, simulated, OffsetDateTime.now());
+            repository.save(unused);
+            return;
+        }
+        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
+                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
+    }
+
     /** So a metade do app no adicional do encaixe (DEC-136), quando nao ha outra divida do corte. */
     private void saveDebt(Attendance attendance, BigDecimal amount, boolean simulatedByKey) {
         if (amount == null || amount.signum() <= 0) {
             return;
         }
         boolean simulated = simulatedByKey && !isReal();
-        repository.save(new ProfessionalDebt(attendance.getProfessional().getId(), attendance.getId(), amount,
-                DebtOrigin.PAID_OUTSIDE, simulated, OffsetDateTime.now()));
+        saveOutside(attendance, amount, simulated);
         log.info("[Debt] adicional do encaixe — professional={} attendance={} R$ {} simulada={}",
                 attendance.getProfessional().getId(), attendance.getId(), amount, simulated);
     }

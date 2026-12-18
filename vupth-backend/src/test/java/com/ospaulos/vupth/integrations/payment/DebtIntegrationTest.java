@@ -324,6 +324,28 @@ class DebtIntegrationTest {
     }
 
     @Test
+    @DisplayName("cobranca aberta com abatimento reservado e paga em dinheiro: a reserva nao vale, a divida soma, sem erro")
+    void reservedAbatementPaidOutside() throws Exception {
+        shop();
+        UUID pro = UUID.fromString(professionalId);
+        doReturn(true).when(features).isEnabled(eq("profissional_paga_taxa"), any());
+        try {
+            Attendance first = finishedUnpaid(new Case("por fora", "5.00", null, null, false, null, null, null));
+            paymentService.confirm(first.getId(), pro, PaymentMethod.DINHEIRO);
+            Attendance second = finishedUnpaid(new Case("cobranca aberta", null, null, null, true, null, null, null));
+            debtService.reserveAbatement(second, debtService.abatementFor(second, new BigDecimal("30.00")));
+            mvc.perform(post("/attendances/{id}/payment/confirm", second.getId()).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"method\":\"DINHEIRO\"}").header("Authorization", ownerToken))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAID"));
+            assertThat(outsideDebtOf(second)).isEqualByComparingTo("2.90");
+            assertThat(debtRepository.sumOpen(pro, false)).isEqualByComparingTo("10.80");
+            assertThat(debtRepository.findByAttendanceIdIn(java.util.List.of(second.getId()))).hasSize(1);
+        } finally {
+            org.mockito.Mockito.reset(features);
+        }
+    }
+
+    @Test
     @DisplayName("Asaas desligado (DEC-186): com multa por fora nao ha divida e o recebido fica o de sempre")
     void keyOffNoDebtWithPenalty() throws Exception {
         shop();
