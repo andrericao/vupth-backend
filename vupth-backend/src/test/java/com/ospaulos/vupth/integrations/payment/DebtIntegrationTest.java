@@ -205,4 +205,131 @@ class DebtIntegrationTest {
         assertThat(debtRepository.existsByAttendanceIdAndOrigin(base.getId(),
                 com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE)).as("o abatimento nao e divida do corte").isFalse();
     }
+
+    @Autowired com.ospaulos.vupth.domain.client.repository.ClientPenaltyEventRepository penaltyEvents;
+
+    /** Um caso da conta por fora: multa, desconto e adicional do encaixe no atendimento; o que se espera na divida e no recebido. */
+    private record Case(String name, String fine, String discount, String fitIn, boolean liveCharge, String body, String debt,
+                        String received) {}
+
+    /** Um corte de R$ 32,90 (o profissional recebe R$ 30,00) terminado e ainda sem pagamento. */
+    private Attendance finishedUnpaid(Case c) throws Exception {
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String body = "{\"professionalId\":\"" + professionalId + "\",\"establishmentId\":\"" + establishmentId
+                + "\",\"clientId\":\"" + client.id() + "\",\"serviceItemIds\":[\"" + service + "\"],\"scheduledTime\":\""
+                + OffsetDateTime.now() + "\"}";
+        String created = mvc.perform(post("/attendances").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", client.token()).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Attendance a = attendanceRepository.findById(UUID.fromString(mapper.readTree(created).get("id").asText())).orElseThrow();
+        a.setStatus(AttendanceStatus.FINISHED);
+        a.setEndTime(OffsetDateTime.now());
+        if (c.discount() != null) {
+            a.setDiscount(new BigDecimal(c.discount()));
+        }
+        if (c.fitIn() != null) {
+            a.setFitInExtra(new BigDecimal(c.fitIn()));
+        }
+        if (c.liveCharge()) {
+            a.setAsaasPaymentId("pay_" + a.getId());
+            a.setAsaasStatus("PENDING");
+            a.setAsaasSplitAmount(new BigDecimal("30.00"));
+        }
+        a = attendanceRepository.save(a);
+        if (c.fine() != null) {
+            var fine = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent(a.getClient(),
+                    com.ospaulos.vupth.domain.client.model.PenaltyType.LATE_ARRIVAL, null, 0, new BigDecimal(c.fine()));
+            fine.setChargedAttendanceId(a.getId());
+            penaltyEvents.save(fine);
+        }
+        return a;
+    }
+
+    private BigDecimal outsideDebtOf(Attendance a) {
+        return debtRepository.findByAttendanceIdIn(java.util.List.of(a.getId())).stream()
+                .filter(d -> d.getOrigin() == com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE)
+                .map(com.ospaulos.vupth.domain.debt.model.ProfessionalDebt::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Test
+    @DisplayName("divida-por-fora-com-multa (DEC-406/408): servico + taxas + multa por fora, com cupom, encaixe e cobranca do Asaas aberta")
+    void outsideMatrix() throws Exception {
+        shop();
+        doReturn(true).when(features).isEnabled(eq("profissional_paga_taxa"), any());
+        String cash = "{\"method\":\"DINHEIRO\"}";
+        var cases = java.util.List.of(
+                new Case("sem multa", null, null, null, false, cash, "2.90", null),
+                new Case("o exemplo do Andre: multa de 5", "5.00", null, null, false, cash, "7.90", "37.90"),
+                new Case("multa de 3 no cartao", "3.00", null, null, false, "{\"method\":\"CARTAO\"}", "5.90", "35.90"),
+                new Case("duas multas somadas (5 + 3) na nota", "8.00", null, null, false, "{\"method\":\"NOTA\"}", "10.90", "40.90"),
+                new Case("Pix direto ao profissional tambem e por fora", "5.00", null, null, false, "{\"method\":\"PIX\"}", "7.90", "37.90"),
+                new Case("sem dizer a forma", "5.00", null, null, false, "{}", "7.90", "37.90"),
+                new Case("cupom de 10, sem multa: nada a dever", null, "10.00", null, false, cash, "0", null),
+                new Case("cupom de 10 com multa: so a multa", "5.00", "10.00", null, false, cash, "5.00", "27.90"),
+                new Case("cupom de 1 com multa", "5.00", "1.00", null, false, cash, "6.90", "36.90"),
+                new Case("borda: cupom igual a taxa (2,90)", null, "2.90", null, false, cash, "0", null),
+                new Case("borda: cupom igual a taxa, com multa", "5.00", "2.90", null, false, cash, "5.00", "35.00"),
+                new Case("borda: cupom do preco inteiro, com multa", "5.00", "32.90", null, false, cash, "5.00", "5.00"),
+                new Case("encaixe de 15,01 com multa (2,90 + 7,51 + 5,00)", "5.00", null, "15.01", false, cash, "15.41", "52.91"),
+                new Case("cobranca do Asaas aberta e pago em dinheiro", null, null, null, true, cash, "2.90", null),
+                new Case("cobranca do Asaas aberta, dinheiro e multa", "5.00", null, null, true, cash, "7.90", "37.90"),
+                new Case("valor digitado com a multa", "5.00", null, null, false, "{\"method\":\"DINHEIRO\",\"received_amount\":37.90}", "7.90", "37.90"),
+                new Case("valor digitado sem a multa: vale o digitado", "5.00", null, null, false, "{\"method\":\"DINHEIRO\",\"received_amount\":32.90}", "2.90", "32.90"));
+        BigDecimal total = BigDecimal.ZERO;
+        try {
+            for (Case c : cases) {
+                Attendance a = finishedUnpaid(c);
+                mvc.perform(post("/attendances/{id}/payment/confirm", a.getId()).contentType(MediaType.APPLICATION_JSON)
+                                .content(c.body()).header("Authorization", ownerToken))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAID"));
+                assertThat(outsideDebtOf(a)).as("divida — " + c.name()).isEqualByComparingTo(c.debt());
+                BigDecimal received = attendanceRepository.findById(a.getId()).orElseThrow().getReceivedAmount();
+                if (c.received() == null) {
+                    assertThat(received).as("recebido — " + c.name()).isNull();
+                } else {
+                    assertThat(received).as("recebido — " + c.name()).isEqualByComparingTo(c.received());
+                }
+                total = total.add(new BigDecimal(c.debt()));
+            }
+            mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.open_amount").value(total.doubleValue()));
+        } finally {
+            org.mockito.Mockito.reset(features);
+        }
+    }
+
+    @Test
+    @DisplayName("DEC-406, o exemplo inteiro: por fora com multa deve 7,90; os proximos dois pelo Asaas abatem 5,00 e 2,90; zera")
+    void exampleUntilZero() throws Exception {
+        shop();
+        UUID pro = UUID.fromString(professionalId);
+        doReturn(true).when(features).isEnabled(eq("profissional_paga_taxa"), any());
+        try {
+            Attendance outside = finishedUnpaid(new Case("por fora", "5.00", null, null, false, null, null, null));
+            paymentService.confirm(outside.getId(), pro, PaymentMethod.DINHEIRO);
+            assertThat(debtRepository.sumOpen(pro, false)).isEqualByComparingTo("7.90");
+
+            for (String[] step : new String[][]{{"5.00", "2.90"}, {"2.90", "0"}}) {
+                Attendance viaApp = finishedUnpaid(new Case("pelo app", null, null, null, true, null, null, null));
+                BigDecimal abated = debtService.abatementFor(viaApp, new BigDecimal("30.00"));
+                assertThat(abated).isEqualByComparingTo(step[0]);
+                debtService.reserveAbatement(viaApp, abated);
+                assertThat(paymentService.onGatewayEvent(viaApp.getId(), viaApp.getAsaasPaymentId(), "RECEIVED", true)).isTrue();
+                assertThat(outsideDebtOf(viaApp)).as("pago pelo Asaas nao gera divida").isEqualByComparingTo("0");
+                assertThat(debtRepository.sumOpen(pro, false)).isEqualByComparingTo(step[1]);
+            }
+        } finally {
+            org.mockito.Mockito.reset(features);
+        }
+    }
+
+    @Test
+    @DisplayName("Asaas desligado (DEC-186): com multa por fora nao ha divida e o recebido fica o de sempre")
+    void keyOffNoDebtWithPenalty() throws Exception {
+        shop();
+        Attendance a = finishedUnpaid(new Case("chave desligada", "5.00", null, null, false, null, null, null));
+        paymentService.confirm(a.getId(), UUID.fromString(professionalId), PaymentMethod.DINHEIRO);
+        assertThat(outsideDebtOf(a)).isEqualByComparingTo("0");
+        assertThat(attendanceRepository.findById(a.getId()).orElseThrow().getReceivedAmount()).isNull();
+    }
 }
