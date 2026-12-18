@@ -25,8 +25,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _body(self):
-        size = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(size) or b"{}")
+        if "chunked" not in (self.headers.get("Transfer-Encoding") or ""):
+            return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        data = b""
+        while size := int(self.rfile.readline().split(b";")[0], 16):
+            data += self.rfile.read(size)
+            self.rfile.readline()
+        self.rfile.readline()
+        return json.loads(data or b"{}")
 
     def _handle(self):
         body = self._body() if self.command in ("POST", "PUT") else {}
