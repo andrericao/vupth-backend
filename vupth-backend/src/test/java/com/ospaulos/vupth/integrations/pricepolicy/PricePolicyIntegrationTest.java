@@ -30,8 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo de 7 dias, abrir a loja e a fila e barrado (409
- * PRICE_POLICY_ACK_REQUIRED); registrar a ciencia libera. Nao publica a politica de verdade aqui (isso reajusta todos os servicos do
+ * politica-de-preco-com-ciencia (DEC-414): a falta da ciencia nao bloqueia nada. Nao publica a politica de verdade aqui (isso reajusta todos os servicos do
  * banco): grava a versao e o aviso direto, como a publicacao faria.
  */
 @SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -49,8 +48,8 @@ class PricePolicyIntegrationTest {
     private final Faker faker = new Faker();
 
     @Test
-    @DisplayName("sem ciencia no prazo: nao vira WORKING, nao abre a fila e nao abre a loja (409 com versao e prazo); registrar a ciencia libera")
-    void gateAndAcknowledge() throws Exception {
+    @DisplayName("DEC-414: prazo vencido sem ciencia nao bloqueia status, fila nem loja; registrar a ciencia e idempotente")
+    void neverBlocksAndAcknowledges() throws Exception {
         var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         var estab = TestUserUtils.becomeOwner(mvc, mapper, faker, owner.token());
         TestUserUtils.becomeProfessional(mvc, mapper, faker, owner.token(), estab.id(), "Dono Profissional");
@@ -69,23 +68,20 @@ class PricePolicyIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(version))
                 .andExpect(jsonPath("$.acknowledged").value(false))
-                .andExpect(jsonPath("$.blocked").value(true))
+                .andExpect(jsonPath("$.blocked").value(false))
                 .andExpect(jsonPath("$.deadline_at").isNotEmpty());
 
-        mvc.perform(patch("/professional/me/status").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"status\":\"WORKING\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PRICE_POLICY_ACK_REQUIRED"))
-                .andExpect(jsonPath("$.policy_version").value(version))
-                .andExpect(jsonPath("$.deadline_at").isNotEmpty());
+        // DEC-414: o prazo venceu sem a ciencia e nada e barrado por isso (outra regra de abertura pode responder, mas nao esta)
         mvc.perform(patch("/professional/me/accepting-new").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", owner.token()).content("{\"value\":true}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PRICE_POLICY_ACK_REQUIRED"));
-        mvc.perform(patch("/establishment/{id}/open-status", estab.id()).contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"openStatus\":\"OPEN\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PRICE_POLICY_ACK_REQUIRED"));
+                .andExpect(status().isOk());
+        for (String body : new String[]{
+                mvc.perform(patch("/professional/me/status").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", owner.token()).content("{\"status\":\"WORKING\"}")).andReturn().getResponse().getContentAsString(),
+                mvc.perform(patch("/establishment/{id}/open-status", estab.id()).contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", owner.token()).content("{\"openStatus\":\"OPEN\"}")).andReturn().getResponse().getContentAsString()}) {
+            org.assertj.core.api.Assertions.assertThat(body).doesNotContain("PRICE_POLICY");
+        }
 
         // ciencia de versao que nao existe / de quem nao foi avisado
         mvc.perform(post("/professional/me/price-policy/ack").contentType(MediaType.APPLICATION_JSON)
@@ -105,11 +101,6 @@ class PricePolicyIntegrationTest {
         // de novo e idempotente
         mvc.perform(post("/professional/me/price-policy/ack").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", owner.token()).content("{\"version\":" + version + "}"))
-                .andExpect(status().isOk());
-
-        // com a ciencia, o gate deixa de barrar (outras regras de abertura podem responder outra coisa, mas nao esta)
-        mvc.perform(patch("/professional/me/accepting-new").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"value\":true}"))
                 .andExpect(status().isOk());
 
         jdbc.update("DELETE FROM professional_price_ack WHERE policy_version = ?", version);

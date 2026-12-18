@@ -503,16 +503,14 @@ public class GlobalExceptionHandler {
             com.ospaulos.vupth.domain.pricepolicy.exception.PricePolicyException ex, HttpServletRequest req) {
         log.warn("[{}] PricePolicy {} | {} {}", ex.getStatus(), ex.getCode(), req.getMethod(), req.getRequestURI());
         return ResponseEntity.status(ex.getStatus()).body(new PricePolicyErrorResponse(
-                ex.getStatus(), ex.getMessage(), ex.getCode(), OffsetDateTime.now(), ex.getPolicyVersion(), ex.getDeadlineAt()));
+                ex.getStatus(), ex.getMessage(), ex.getCode(), OffsetDateTime.now()));
     }
 
     public record PricePolicyErrorResponse(
             int status,
             String message,
             String code,
-            OffsetDateTime timestamp,
-            @com.fasterxml.jackson.annotation.JsonProperty("policy_version") Integer policyVersion,
-            @com.fasterxml.jackson.annotation.JsonProperty("deadline_at") OffsetDateTime deadlineAt) {
+            OffsetDateTime timestamp) {
     }
 
     @ExceptionHandler(ProfessionalNotFoundException.class)

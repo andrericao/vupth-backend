@@ -26,8 +26,8 @@ import java.util.UUID;
 /**
  * politica-de-preco-com-ciencia (DEC-100). O ADMIN publica a politica de precos: o preco de cada servico e reajustado sozinho para a
  * regra de agora (o profissional recebe o mesmo; o preco do cliente sobe para o menor X,90 que passa na prova real) e cada
- * profissional com servico recebe push e e-mail, com 7 dias para ler e registrar a ciencia. Passado o prazo sem a ciencia, abrir a
- * loja e a fila e barrado ({@link #assertAcknowledged}). Nada acontece sozinho: so o ADMIN publica, e o {@link #preview} mostra o
+ * profissional com servico recebe push e e-mail, com 7 dias para ler e registrar a ciencia. A falta da ciencia nao bloqueia nada
+ * (DEC-414): nem a loja, nem a fila. Nada acontece sozinho: so o ADMIN publica, e o {@link #preview} mostra o
  * que mudaria antes.
  *
  * <p>Servico legado (sem a divisao gravada): ninguem sabe quanto ele absorveu, entao o valor antigo vira o que o profissional
@@ -146,7 +146,7 @@ public class PricePolicyService {
         return new Published(version, now, updated, professionals.size());
     }
 
-    /** A ultima politica e a situacao do profissional: ciencia feita, prazo e se ja esta barrado. */
+    /** A ultima politica e a situacao do profissional: ciencia feita e prazo. */
     @Transactional(readOnly = true)
     public Status status(UUID professionalId) {
         List<Status> rows = jdbc.query("""
@@ -163,7 +163,7 @@ public class PricePolicyService {
             return new Status(rs.getInt("version"), rs.getObject("published_at", OffsetDateTime.class),
                     rs.getString("summary"), deadline == null || ackAt != null, ackAt,
                     rs.getObject("notified_at", OffsetDateTime.class), deadline, left,
-                    pending && !deadline.isAfter(now));
+                    false); // DEC-414: nada bloqueia; o campo fica para o app antigo
         }, professionalId);
         return rows.isEmpty() ? new Status(null, null, null, true, null, null, null, null, false) : rows.get(0);
     }
@@ -206,23 +206,6 @@ public class PricePolicyService {
                 rs.getLong("pending")));
     }
 
-    /** Barra (409 PRICE_POLICY_ACK_REQUIRED) quem passou do prazo sem registrar a ciencia; nao barra quem nao foi avisado. */
-    @Transactional(readOnly = true)
-    public void assertAcknowledged(UUID userId) {
-        if (userId == null) {
-            return;
-        }
-        List<Object[]> overdue = jdbc.query("""
-                SELECT policy_version, deadline_at FROM professional_price_ack
-                 WHERE professional_id = ? AND acknowledged_at IS NULL AND deadline_at <= ?
-                 ORDER BY deadline_at ASC LIMIT 1
-                """, (rs, i) -> new Object[]{rs.getInt("policy_version"), rs.getObject("deadline_at", OffsetDateTime.class)},
-                userId, ts(OffsetDateTime.now(clock)));
-        if (!overdue.isEmpty()) {
-            throw PricePolicyException.ackRequired((Integer) overdue.get(0)[0], (OffsetDateTime) overdue.get(0)[1]);
-        }
-    }
-
     /** O reajuste de um servico, ou {@code null} se ja esta na regra de agora. */
     Plan plan(ServiceItem item) {
         if (item.getPrice() == null || item.getPrice().signum() <= 0) {
@@ -249,7 +232,7 @@ public class PricePolicyService {
 
     private void notifyProfessional(UUID id, String email, int version, String summary) {
         String body = "Atualizamos a política de preços e os seus serviços foram ajustados sozinhos. Leia e registre a ciência em "
-                + ACK_DAYS + " dias para continuar abrindo a loja e a fila.";
+                + ACK_DAYS + " dias.";
         try {
             push.notifyUser(id, "Nova política de preços", body,
                     Map.of("type", "PRICE_POLICY", "policyVersion", String.valueOf(version)));
