@@ -17,6 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -109,6 +111,21 @@ class ProfessionalIntervalServiceTest {
             assertThat(lunch.getIsActive()).isTrue();
             assertThat(lunch.getActualStartTime()).isNotNull();
         }
+    }
+
+    @ParameterizedTest(name = "horario marcado a {0} min do toque")
+    @ValueSource(ints = {95, 0, -3, -40})
+    @DisplayName("startInterval conta do toque em Iniciar: antes da hora, na hora e com atraso (DEC-390)")
+    void start_countsFromTheTap(int scheduledInMinutes) {
+        OffsetDateTime before = OffsetDateTime.now();
+        ProfessionalInterval dinner = meal(BusinessClock.timeAt(before.plusMinutes(scheduledInMinutes)));
+        when(intervalRepository.findById(dinner.getId())).thenReturn(Optional.of(dinner));
+        saveReturnsArgument();
+
+        intervalService.startInterval(professionalId, dinner.getId());
+
+        assertThat(dinner.getActualStartTime()).isBetween(before, OffsetDateTime.now());
+        assertThat(dinner.getPlannedEndTime()).isEqualTo(dinner.getActualStartTime().plusMinutes(60));
     }
 
     @Test
