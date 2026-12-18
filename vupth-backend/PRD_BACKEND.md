@@ -2739,6 +2739,29 @@ Profissional adiciona um sinonimo a um tipo. **Acesso:** PROFESSIONAL.
 
 ## 16. Endpoints — User Address
 
+### GET /admin/investigate e POST /admin/investigate/resolve (eventos-para-investigar, BAK-14, DEC-416)
+O que e realmente estranho nos pagamentos do Asaas, so para olhar: sem alerta e sem corrigir nada. Sai dos avisos que o webhook ja guarda (`asaas_event`) e do atendimento da cobranca.
+
+**Acesso:** ADMIN (sem o papel → 403)
+
+**GET**, filtros opcionais: `from`, `to` (dias inclusos; sem datas, os ultimos 30; ate 366), `type`, `status` (`OPEN` ou `RESOLVED`), `page`, `size` (padrao 20, maximo 100). **200:** `from`, `to`, `page`, `size`, `total` e `items[]`, da mais nova a mais antiga: `type`, `date`, `reason` (texto pronto), `amount` (a cobranca), `professional_amount` (a parte dele, se gravada), `professional_id`, `professional_name`, `attendance_id`, `payment_id`, `status`, `resolved_at`, `resolved_by`, `note`. Cobranca sem atendimento: os campos do profissional e do atendimento vem nulos.
+
+| type | Quando |
+|------|--------|
+| `SPLIT_CANCELED` | Aviso `PAYMENT_SPLIT_CANCELLED` |
+| `SPLIT_BLOCKED` | Aviso `PAYMENT_SPLIT_DIVERGENCE_BLOCK` |
+| `CHARGEBACK` | Aviso `PAYMENT_CHARGEBACK_REQUESTED` |
+| `CHARGE_WITHOUT_SPLIT` | Cobranca paga pelo app sem a parte do profissional |
+| `PAID_TWICE` | Pago a mao e tambem pelo Asaas, sem estorno |
+
+Uma ocorrencia e um tipo numa cobranca. Os tres primeiros so chegam se o evento estiver marcado no webhook do Asaas.
+
+**POST resolve** `{ "type", "payment_id", "note"? }` (nota ate 300): devolve a ocorrencia resolvida. De novo, vale a primeira marcacao. 404 `INVESTIGATION_NOT_FOUND`.
+
+**Testes:** `InvestigationServiceTest` + `InvestigationIntegrationTest` + Postman (403)
+
+---
+
 ### POST /users/me/addresses
 Cria endereco para o usuario autenticado.
 

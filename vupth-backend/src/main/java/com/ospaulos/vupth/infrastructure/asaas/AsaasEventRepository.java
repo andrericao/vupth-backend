@@ -22,6 +22,23 @@ public interface AsaasEventRepository extends JpaRepository<AsaasEvent, UUID> {
             """, nativeQuery = true)
     int insertIgnoringDuplicate(@Param("e") AsaasEvent e);
 
+    /** eventos-para-investigar (DEC-416): os avisos destes tipos no periodo, do mais antigo ao mais novo. */
+    List<AsaasEvent> findByEventInAndReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
+            java.util.Collection<String> events, OffsetDateTime from, OffsetDateTime to);
+
+    List<AsaasEvent> findByPaymentIdOrderByReceivedAtAsc(String paymentId);
+
+    /** Os avisos de cobranca paga cujo atendimento esta sem a parte do profissional ou tambem foi pago a mao, e nao foi estornado. */
+    @Query("""
+            SELECT e FROM AsaasEvent e, Attendance a
+            WHERE a.asaasPaymentId = e.paymentId AND e.event IN :events AND e.receivedAt >= :from AND e.receivedAt < :to
+              AND a.refundedAt IS NULL
+              AND (a.paymentMarkedBy IS NOT NULL OR a.asaasSplitAmount IS NULL OR a.asaasSplitAmount = 0)
+            ORDER BY e.receivedAt
+            """)
+    List<AsaasEvent> findStrangePaid(@Param("events") java.util.Collection<String> events, @Param("from") OffsetDateTime from,
+                                     @Param("to") OffsetDateTime to);
+
     boolean existsByEventId(String eventId);
 
     List<AsaasEvent> findByReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
