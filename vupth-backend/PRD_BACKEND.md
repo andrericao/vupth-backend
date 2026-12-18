@@ -1614,6 +1614,7 @@ O saldo do profissional em duas abas (DEC-399/410): **Saldo** (o que ele recebeu
 | `CUT` | SERVICE | IN | Corte pago, pelo fim do atendimento. Pelo app, o split ja sem o abatimento; por fora, tudo o que ele recebeu (a parte do app vira divida). Ficam de fora: pagamento em aberto, estornado e cobranca do Asaas sem split |
 | `COUPON_REFUND` / `COUPON_REFUND_REVERSAL` | SERVICE | IN / OUT | O app paga o desconto do cupom (DEC-400: e servico) / estorno |
 | `DEBT_SETTLED` | SERVICE | OUT | O acerto da divida pelo Pix, ja sem os abatimentos |
+| `SPLIT_CANCELED` | SERVICE | OUT | O Asaas cancelou o split depois (DEC-415): sai o que tinha entrado no corte, no dia do aviso. Traz `attendance_id` e `reason` = "cancelada pelo próprio Asaas"; sem `parts`. O `CUT` nao muda. Exige o evento `PAYMENT_SPLIT_CANCELLED` marcado no webhook do Asaas |
 | `BONUS` / `BONUS_REVERSAL` | BONUS | IN / OUT | Bonificacao por link paga pelo Painel / estorno |
 
 **So no `CUT`** (DEC-409/410): `paid_outside`, `paid_amount` (o que o cliente pagou), `discount` (se houve cupom) e `parts[]`. Cada parte: `type`, `owner` (`PROFESSIONAL` ou `APP`) e `amount` positivo. **As partes sempre somam o `paid_amount`.** Pelo app, o `amount` da linha e a soma das partes do profissional; por fora, e o `paid_amount`.

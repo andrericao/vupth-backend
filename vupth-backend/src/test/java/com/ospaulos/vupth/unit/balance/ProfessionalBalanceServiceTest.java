@@ -30,6 +30,8 @@ import com.ospaulos.vupth.domain.referral.repository.ProfessionalPaymentReposito
 import com.ospaulos.vupth.domain.referral.repository.ReferralCreditRepository;
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import org.junit.jupiter.api.BeforeEach;
+import com.ospaulos.vupth.infrastructure.asaas.AsaasEvent;
+import com.ospaulos.vupth.infrastructure.asaas.AsaasEventRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -59,8 +61,9 @@ class ProfessionalBalanceServiceTest {
     private final ReferralCreditRepository referralCredits = mock(ReferralCreditRepository.class);
     private final CouponCreditRepository couponCredits = mock(CouponCreditRepository.class);
     private final ClientPenaltyEventRepository penalties = mock(ClientPenaltyEventRepository.class);
+    private final AsaasEventRepository asaasEvents = mock(AsaasEventRepository.class);
     private final ProfessionalBalanceService service = new ProfessionalBalanceService(attendances, debts, payments, campaigns,
-            referralCredits, couponCredits, penalties, new PaymentMode("TEST_PIX_TOTAL"));
+            referralCredits, couponCredits, penalties, new PaymentMode("TEST_PIX_TOTAL"), asaasEvents);
 
     private final UUID pro = UUID.randomUUID();
     private final LocalDate day = LocalDate.of(2026, 12, 15); // terca
@@ -134,7 +137,7 @@ class ProfessionalBalanceServiceTest {
         when(debts.findByProfessionalIdOrderByCreatedAtDesc(pro)).thenReturn(List.of(rows));
         when(payments.findByProfessionalIdOrderByPaidAtDesc(pro)).thenReturn(List.of());
         List<Line> lines = service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), null, null, null).items();
-        lines.forEach(l -> assertThat(l.parts().stream().map(Part::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+        lines.stream().filter(l -> l.parts() != null).forEach(l -> assertThat(l.parts().stream().map(Part::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
                 .as("as partes somam o pago").isEqualByComparingTo(l.paidAmount()));
         return lines;
     }
@@ -272,7 +275,7 @@ class ProfessionalBalanceServiceTest {
         assertThat(parts(only(a).get(0))).containsExactly("SERVICE PROFESSIONAL 37.90");
 
         var splitPix = new ProfessionalBalanceService(attendances, debts, payments, campaigns, referralCredits, couponCredits,
-                penalties, new PaymentMode("SPLIT_PIX"));
+                penalties, new PaymentMode("SPLIT_PIX"), asaasEvents);
         assertThat(splitPix.statement(pro, day, day, null, null, null).items()).isEmpty();
         assertThat(splitPix.statement(pro, day.minusDays(1), day, null, null, null).items().get(0).paidAmount())
                 .isEqualByComparingTo("32.90");
@@ -370,5 +373,54 @@ class ProfessionalBalanceServiceTest {
         fine(a, "5.00");
         gateway(a, "35.00");
         assertThat(parts(only(a).get(0))).containsExactly("SERVICE PROFESSIONAL 35.00", "APP_FEE APP 7.90", "PENALTY APP 5.00");
+    }
+
+    private AsaasEvent splitCancelled(String reference, OffsetDateTime when) {
+        AsaasEvent e = new AsaasEvent();
+        e.setEvent("PAYMENT_SPLIT_CANCELLED");
+        e.setPaymentId("pay_1");
+        e.setExternalReference(reference);
+        e.setReceivedAt(when);
+        return e;
+    }
+
+    @Test
+    @DisplayName("DEC-415: o Asaas cancelou o split — o corte fica e sai o que tinha entrado (25,00, ja sem o abatimento), com o motivo, uma vez")
+    void splitCancelledByAsaas() {
+        var professional = mock(com.ospaulos.vupth.domain.professional.model.Professional.class);
+        when(professional.getId()).thenReturn(pro);
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        when(a.getProfessional()).thenReturn(professional);
+        when(a.getStatus()).thenReturn(com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED);
+        gateway(a, "30.00");
+        String id = a.getId().toString();
+        when(asaasEvents.findByEventAndReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
+                eq("PAYMENT_SPLIT_CANCELLED"), any(), any())).thenReturn(List.of(splitCancelled(null, at(15, 8)),
+                splitCancelled("teste-do-admin", at(15, 8)), splitCancelled(id, at(15, 9)), splitCancelled(id, at(15, 11))));
+        when(attendances.findAllById(any())).thenReturn(List.of(a));
+        ProfessionalDebt abatement = debt(a.getId(), "-5.00", DebtOrigin.ABATEMENT, DebtStatus.OPEN, at(14, 10), null);
+
+        List<Line> lines = only(a, abatement);
+        assertThat(lines).hasSize(2);
+        Line out = lines.get(0);
+        assertThat(out.type()).isEqualTo(ProfessionalBalanceService.Type.SPLIT_CANCELED);
+        assertThat(out.direction()).isEqualTo(ProfessionalBalanceService.Direction.OUT);
+        assertThat(out.amount()).isEqualByComparingTo("25.00");
+        assertThat(out.reason()).isEqualTo("cancelada pelo próprio Asaas");
+        assertThat(out.date()).isEqualTo(at(15, 9));
+        assertThat(out.attendanceId()).isEqualTo(a.getId());
+        assertThat(out.parts()).isNull();
+        assertThat(lines.get(1).amount()).isEqualByComparingTo("25.00");
+        assertThat(lines.get(1).reason()).isNull();
+
+        // estornado, de outra cobranca ou de outro profissional: sem saida
+        when(a.getEffectivePaymentStatus()).thenReturn(PaymentStatus.REFUNDED);
+        assertThat(only(a)).isEmpty();
+        when(a.getEffectivePaymentStatus()).thenReturn(PaymentStatus.PAID);
+        when(a.getAsaasPaymentId()).thenReturn("pay_2");
+        assertThat(only(a)).hasSize(1);
+        when(a.getAsaasPaymentId()).thenReturn("pay_1");
+        when(professional.getId()).thenReturn(UUID.randomUUID());
+        assertThat(only(a)).hasSize(1);
     }
 }
