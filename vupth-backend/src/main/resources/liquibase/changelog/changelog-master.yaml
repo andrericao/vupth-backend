@@ -710,3 +710,6 @@ databaseChangeLog:
   - include:
       file: changesets/50-establishment/094-price-change-notice.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/97-finance/095-investigation-resolution.yaml
+      relativeToChangeLogFile: true

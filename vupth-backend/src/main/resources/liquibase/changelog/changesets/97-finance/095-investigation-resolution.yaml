@@ -1,0 +1,25 @@
+databaseChangeLog:
+  # eventos-para-investigar (DEC-416, Andre, 18/12): a lista "Investigar" do Painel sai do que ja existe (asaas_event e attendance);
+  # aqui fica so o "marcar como resolvido": uma linha por ocorrencia (tipo + cobranca), com quem marcou, quando e uma nota curta.
+  - changeSet:
+      id: 095-create-investigation_resolution
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: investigation_resolution
+      changes:
+        - createTable:
+            tableName: investigation_resolution
+            columns:
+              - column: {name: id, type: UUID, constraints: {primaryKey: true, primaryKeyName: pk_investigation_resolution, nullable: false}}
+              - column: {name: type, type: VARCHAR(40), constraints: {nullable: false}}
+              - column: {name: payment_id, type: VARCHAR(60), constraints: {nullable: false}}
+              - column: {name: note, type: VARCHAR(300)}
+              - column: {name: resolved_by, type: UUID, constraints: {nullable: false}}
+              - column: {name: resolved_at, type: TIMESTAMP WITH TIME ZONE, constraints: {nullable: false}}
+        - addUniqueConstraint:
+            tableName: investigation_resolution
+            columnNames: type, payment_id
+            constraintName: uk_investigation_resolution
