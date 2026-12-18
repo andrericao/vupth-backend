@@ -809,6 +809,8 @@ class PaymentServiceTest {
     void receivedDefaultWithPenalty() {
         var fees = mock(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "feeService", fees);
+        when(fees.gatewayTable()).thenReturn(new com.ospaulos.vupth.domain.feature.ProfessionalFeeService.GatewayTable(
+                new BigDecimal("1.99"), new BigDecimal("0.49"), new BigDecimal("0.0299")));
         ClientPenaltyEvent fine = new ClientPenaltyEvent(client, PenaltyType.LATE_ARRIVAL, null, 0, new BigDecimal("5.00"));
         when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenAnswer(call -> {
             java.util.Collection<UUID> ids = call.getArgument(0);
@@ -817,8 +819,6 @@ class PaymentServiceTest {
         });
         assertThat(receivedAfterConfirm(false, "30.00")).as("chave desligada").isNull();
         when(fees.active(professionalId)).thenReturn(true);
-        when(fees.gatewayTable()).thenReturn(new com.ospaulos.vupth.domain.feature.ProfessionalFeeService.GatewayTable(
-                new BigDecimal("1.99"), new BigDecimal("0.49"), new BigDecimal("0.0299")));
         assertThat(receivedAfterConfirm(false, "30.00")).isEqualByComparingTo("45.00");
         assertThat(receivedAfterConfirm(true, "30.00")).as("atendimento de teste").isNull();
         assertThat(receivedAfterConfirm(false, null)).as("servico legado").isNull();
