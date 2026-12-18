@@ -71,6 +71,27 @@ public class SwapOfferController {
         return ResponseEntity.ok(swapOfferService.accept(offerId, principal.getUserId()));
     }
 
+    /** PATCH /swap-offers/{id}/refuse — recuso o pedido (DEC-294): some da minha lista; quem pediu e avisado. */
+    @PatchMapping("/{offerId}/refuse")
+    public ResponseEntity<Void> refuse(
+            @PathVariable UUID offerId,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+
+        log.info("SWAP-OFFER CONTROLLER REFUSE — offer={} by client={}", offerId, principal.getUserId());
+        swapOfferService.refuse(offerId, principal.getUserId());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** POST /swap-offers/{id}/seen — o app mostrou o pedido (DEC-294): sai das ondas de push. */
+    @PostMapping("/{offerId}/seen")
+    public ResponseEntity<Void> seen(
+            @PathVariable UUID offerId,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+
+        swapOfferService.markSeen(offerId, principal.getUserId());
+        return ResponseEntity.noContent().build();
+    }
+
     /** DELETE /swap-offers/{id} — o solicitante cancela a propria oferta. */
     @DeleteMapping("/{offerId}")
     public ResponseEntity<Void> cancel(

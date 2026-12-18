@@ -107,7 +107,8 @@ public class ReferralCreditService {
     /** Cria o credito, se o corte for o primeiro concluido de um cliente indicado e houver campanha que valha. */
     public void credit(UUID attendanceId) {
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId).orElse(null);
-        if (attendance == null || attendance.getClient() == null || attendance.getStatus() != AttendanceStatus.FINISHED) {
+        if (attendance == null || attendance.getClient() == null || attendance.getStatus() != AttendanceStatus.FINISHED
+                || attendance.benefitsOnHold()) { // DEC-303: so depois que o cliente confirma o inicio sem codigo
             return;
         }
         UUID clientId = attendance.getClient().getId();

@@ -26,19 +26,26 @@ public record QueueNotification(
         String message,
         UUID cutRequestId,
         OffsetDateTime graceUntil,
-        Instant timestamp
+        Instant timestamp,
+        /** So nos eventos de encerramento do pedido de troca (SWAP_OFFER_CLOSED / SWAP_REQUEST_CLOSED, DEC-282). */
+        UUID swapId
 ) {
     public static QueueNotification of(String type, UUID attendanceId, UUID establishmentId, String message) {
-        return new QueueNotification(type, attendanceId, establishmentId, message, null, null, Instant.now());
+        return new QueueNotification(type, attendanceId, establishmentId, message, null, null, Instant.now(), null);
+    }
+
+    /** Anexa o {@code swapId} (o pedido de troca encerrado, para a tela tirá-lo da lista). */
+    public QueueNotification withSwapId(UUID swapId) {
+        return new QueueNotification(type, attendanceId, establishmentId, message, cutRequestId, graceUntil, timestamp, swapId);
     }
 
     /** Anexa o {@code cutRequestId} a esta notificacao (eventos de pedido de corte). */
     public QueueNotification withCutRequestId(UUID cutRequestId) {
-        return new QueueNotification(type, attendanceId, establishmentId, message, cutRequestId, graceUntil, timestamp);
+        return new QueueNotification(type, attendanceId, establishmentId, message, cutRequestId, graceUntil, timestamp, swapId);
     }
 
     /** Anexa o {@code graceUntil} a esta notificacao (prompt de auto-fechamento — CLOSING_PROMPT). */
     public QueueNotification withGraceUntil(OffsetDateTime graceUntil) {
-        return new QueueNotification(type, attendanceId, establishmentId, message, cutRequestId, graceUntil, timestamp);
+        return new QueueNotification(type, attendanceId, establishmentId, message, cutRequestId, graceUntil, timestamp, swapId);
     }
 }

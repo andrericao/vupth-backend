@@ -22,8 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * politica-de-preco-com-ciencia (DEC-100): o ADMIN ve o que mudaria ({@code /preview}), publica a politica (reajusta os servicos,
- * avisa os profissionais e abre o prazo de 7 dias) e acompanha quem ja registrou a ciencia. Nada acontece sozinho.
+ * aviso-de-preco-7-dias (DEC-414): o ADMIN ve o que mudaria ({@code /preview}), publica a politica (avisa quem tem conta ativa e algum
+ * preco que muda; o preco so entra 7 dias depois) e acompanha quem ja leu.
  */
 @RestController
 @RequiredArgsConstructor

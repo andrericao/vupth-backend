@@ -52,10 +52,6 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
     private final OwnerRepository ownerRepository;
 
-    /** politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo de 7 dias, abrir a loja e barrado. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.domain.pricepolicy.service.PricePolicyService pricePolicy;
-
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.AccountCompleteGate accountGate;
 
@@ -93,9 +89,10 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
     @Override
     public List<EstablishmentResponse> findMine(UUID ownerId) {
-        boolean lockActive = cpfLockActive();
-        return establishmentRepository.findByOwnerId(ownerId).stream()
-                .map(e -> withCpfLock(EstablishmentResponse.fromEntity(e), e, lockActive))
+        List<Establishment> mine = establishmentRepository.findByOwnerId(ownerId);
+        java.util.Set<UUID> locked = lockedStores(mine);
+        return mine.stream()
+                .map(e -> withCpfLock(EstablishmentResponse.fromEntity(e), e, locked))
                 .toList();
     }
 
@@ -126,9 +123,10 @@ public class EstablishmentServiceImpl implements EstablishmentService {
         LocationFilter scope = hasText(name) ? null : location;
 
         List<Establishment> found = inLocation(findByFilters(name, serviceType, neighborhood), scope);
-        // DEC-273: loja do dono sem CPF depois do prazo do Asaas some da lista e da busca
-        if (cpfLockActive()) {
-            found = found.stream().filter(e -> !com.ospaulos.vupth.domain.payment.service.CpfLock.ownerWithoutCpf(e)).toList();
+        // DEC-273 e DEC-327: loja do dono sem CPF depois do prazo dele (leitura dos termos + 7 dias) some da lista e da busca
+        java.util.Set<UUID> locked = lockedStores(found);
+        if (!locked.isEmpty()) {
+            found = found.stream().filter(e -> !locked.contains(e.getId())).toList();
         }
 
         // B10: UM resumo para a lista inteira. Antes era uma chamada ao use case de DETALHE por
@@ -396,9 +394,9 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
         // Gate de abertura (só ao virar OPEN):
         if (newStatus == OpenStatus.OPEN) {
-            // politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo, nao abre
-            if (pricePolicy != null) {
-                pricePolicy.assertAcknowledged(requesterId);
+            // termos-como-pendencia (DEC-362): quem abre precisa ter lido os termos (409 TERMS_NOT_READ)
+            if (termsReading != null) {
+                termsReading.assertRead(requesterId);
             }
             // virada-do-gateway (DEC-163/164): com o recebimento pelo app valendo, sem CPF nao abre
             if (accountGate != null) {
@@ -495,20 +493,20 @@ public class EstablishmentServiceImpl implements EstablishmentService {
          Establishment establishment = establishmentRepository.findByIdEager(id)
                 .orElseThrow(() -> new EstablishmentNotFoundException(id));
 
-         return withCpfLock(EstablishmentResponse.fromEntity(establishment), establishment, cpfLockActive());
+         return withCpfLock(EstablishmentResponse.fromEntity(establishment), establishment, lockedStores(List.of(establishment)));
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.CpfLock cpfLock;
 
-    private boolean cpfLockActive() {
-        return cpfLock != null && cpfLock.active();
+    private java.util.Set<UUID> lockedStores(java.util.Collection<Establishment> establishments) {
+        return cpfLock == null ? java.util.Set.of() : cpfLock.lockedStores(establishments);
     }
 
     /** DEC-273: o link direto e o "minhas lojas" mostram a loja travada com available=false e o motivo. */
-    private static EstablishmentResponse withCpfLock(EstablishmentResponse response, Establishment establishment, boolean lockActive) {
-        return lockActive && com.ospaulos.vupth.domain.payment.service.CpfLock.ownerWithoutCpf(establishment)
-                ? response.lockedByCpf() : response;
+    private static EstablishmentResponse withCpfLock(EstablishmentResponse response, Establishment establishment,
+                                                     java.util.Set<UUID> locked) {
+        return locked.contains(establishment.getId()) ? response.lockedByCpf() : response;
     }
 
     @Override
@@ -519,4 +517,8 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
         return establishment.getServicesItemByEstablishment();
     }
+
+    /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 }

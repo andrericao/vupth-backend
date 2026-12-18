@@ -78,13 +78,30 @@ public class AdminReferralService {
         return new AutoPaid(markPaid(adminId, campaignId, userId, "Asaas " + transferId), transferId, row.amount());
     }
 
+    /**
+     * DEC-404: a semana da bonificacao fecha no domingo (23:59, hora da loja) e e paga na quarta. Devolve o fim da semana
+     * fechada mais recente: a segunda 00:00 da semana de {@code now}. O que foi ganho dali em diante fica para a proxima.
+     */
+    public static OffsetDateTime closedWeekEnd(OffsetDateTime now) {
+        LocalDate monday = BusinessClock.dateAt(now).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        return BusinessClock.at(monday, java.time.LocalTime.MIDNIGHT);
+    }
+
     /** O que falta pagar, o pagamento mais proximo primeiro. */
     @Transactional(readOnly = true)
     public List<AdminReferralPayoutResponse> payouts() {
+        return payouts(null);
+    }
+
+    /** O mesmo, so do que foi ganho antes de {@code before} ({@code null} = tudo). */
+    @Transactional(readOnly = true)
+    public List<AdminReferralPayoutResponse> payouts(OffsetDateTime before) {
         LocalDate today = LocalDate.now(BusinessClock.zone());
         // a bonificacao por link e o desconto dos cupons (cupom-ativado-em-configuracoes) saem no mesmo painel, somados por pessoa e campanha
         java.util.Map<String, ReferralPayoutRow> merged = new java.util.LinkedHashMap<>();
-        Stream.concat(creditRepository.findUnpaidPayouts().stream(), couponCreditRepository.findUnpaidPayouts().stream())
+        Stream.concat(
+                        (before == null ? creditRepository.findUnpaidPayouts() : creditRepository.findUnpaidPayoutsBefore(before)).stream(),
+                        (before == null ? couponCreditRepository.findUnpaidPayouts() : couponCreditRepository.findUnpaidPayoutsBefore(before)).stream())
                 .forEach(row -> merged.merge(row.campaignId() + ":" + row.beneficiaryId(), row,
                         (a, b) -> new ReferralPayoutRow(a.campaignId(), a.beneficiaryId(), a.amount().add(b.amount()),
                                 a.credits() + b.credits())));
@@ -118,10 +135,24 @@ public class AdminReferralService {
 
     /** Marca pago tudo o que esta a pagar da pessoa na campanha e grava a linha do historico ({@code note}: a nota ou o ID do PIX). */
     public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note) {
+        return markPaid(adminId, campaignId, userId, note, null);
+    }
+
+    /** O mesmo, so do que foi ganho antes de {@code before} ({@code null} = tudo; DEC-404). */
+    public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
         // em microssegundos, como o banco guarda: o estorno acha os premios pagos por esta data exata
         OffsetDateTime now = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        java.math.BigDecimal amount = creditRepository.sumToPay(campaignId, userId).add(couponCreditRepository.sumToPay(campaignId, userId));
-        int paid = creditRepository.markPaid(campaignId, userId, now) + couponCreditRepository.markPaid(campaignId, userId, now);
+        java.math.BigDecimal amount;
+        int paid;
+        if (before == null) {
+            amount = creditRepository.sumToPay(campaignId, userId).add(couponCreditRepository.sumToPay(campaignId, userId));
+            paid = creditRepository.markPaid(campaignId, userId, now) + couponCreditRepository.markPaid(campaignId, userId, now);
+        } else {
+            amount = creditRepository.sumToPayBefore(campaignId, userId, before)
+                    .add(couponCreditRepository.sumToPayBefore(campaignId, userId, before));
+            paid = creditRepository.markPaidBefore(campaignId, userId, now, before)
+                    + couponCreditRepository.markPaidBefore(campaignId, userId, now, before);
+        }
         if (paid == 0) {
             throw ReferralException.nothingToPay();
         }
@@ -135,7 +166,12 @@ public class AdminReferralService {
      * sempre o exato de cada campanha. Quem nao quita tudo paga uma campanha escolhida ({@link #markPaid}).
      */
     public AdminReferralPaidResponse markAllPaid(UUID adminId, UUID userId, String note) {
-        List<UUID> campaigns = payouts().stream().filter(p -> userId.equals(p.beneficiaryId()))
+        return markAllPaid(adminId, userId, note, null);
+    }
+
+    /** O mesmo, so do que foi ganho antes de {@code before} ({@code null} = tudo; DEC-404). */
+    public AdminReferralPaidResponse markAllPaid(UUID adminId, UUID userId, String note, OffsetDateTime before) {
+        List<UUID> campaigns = payouts(before).stream().filter(p -> userId.equals(p.beneficiaryId()))
                 .map(AdminReferralPayoutResponse::campaignId).distinct().toList();
         if (campaigns.isEmpty()) {
             throw ReferralException.nothingToPay();
@@ -143,7 +179,7 @@ public class AdminReferralService {
         int paid = 0;
         OffsetDateTime paidAt = null;
         for (UUID campaignId : campaigns) {
-            AdminReferralPaidResponse one = markPaid(adminId, campaignId, userId, note);
+            AdminReferralPaidResponse one = markPaid(adminId, campaignId, userId, note, before);
             paid += one.paidCredits();
             paidAt = one.paidAt();
         }

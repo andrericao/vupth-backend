@@ -40,6 +40,10 @@ public class PaymentAccountService {
     private final AsaasClient client;
     private final AsaasProperties properties;
 
+    /** Avisa que a conta ficou ativa (DEC-414). Opcional (testes de unidade). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(
             @JsonProperty("status") String status,
@@ -53,17 +57,22 @@ public class PaymentAccountService {
         if (existing.isPresent()) {
             return toState(existing.get());
         }
-        if (!properties.sandbox()) {
+        if (!properties.sandbox() && !properties.realTest()) {
             // o real pede o aceite real, o CPF/CNPJ do profissional e a verificacao da conta: ainda nao (fatia 4)
             throw new AsaasException(HttpStatus.CONFLICT, "PAYMENT_ACCOUNT_REAL_NOT_READY",
                     "A conta de recebimento real ainda não está disponível.");
         }
         BaseUser user = users.findById(userId).orElseThrow(() -> new AsaasException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND",
                 "Usuário não encontrado."));
-        AsaasClient.Subaccount sub = client.createSubaccount(testSubaccountBody(user));
+        // BAK-21: no teste real acompanhado, a subconta e da pessoa de verdade (os dados do cadastro); no sandbox, ficticia
+        AsaasClient.Subaccount sub = client.createSubaccount(properties.sandbox() ? testSubaccountBody(user)
+                : realSubaccountBody(user, realTestIncome));
         PaymentAccount saved = accounts.save(new PaymentAccount(userId, sub.id(), sub.walletId(), properties.mode(), acceptVersion,
                 OffsetDateTime.now(), ip, true));
         log.info("[PaymentAccount] subconta de teste aberta — user={} modo={}", userId, saved.getMode());
+        if (events != null) {
+            events.publishEvent(new com.ospaulos.vupth.domain.payment.PaymentAccountActivatedEvent(userId));
+        }
         return toState(saved);
     }
 
@@ -82,6 +91,48 @@ public class PaymentAccountService {
 
     private static State toState(PaymentAccount a) {
         return new State(a.getStatus(), a.getMode(), a.isTest(), a.getAcceptVersion(), a.getAcceptedAt());
+    }
+
+    /** BAK-21: a renda declarada da pessoa do teste real (o Asaas pede); vem da variavel, nunca do repositorio. */
+    @org.springframework.beans.factory.annotation.Value("${ASAAS_REAL_TEST_INCOME:0}")
+    private int realTestIncome;
+
+    /**
+     * BAK-21 (teste real acompanhado): a subconta com os dados do cadastro. Falta algum: 422 PAYMENT_ACCOUNT_REAL_DATA_MISSING com os
+     * campos, para a pessoa completar antes. Nada disso vai ao log.
+     */
+    static Map<String, Object> realSubaccountBody(BaseUser user, int income) {
+        var main = user.getAddress().stream().filter(a -> Boolean.TRUE.equals(a.getIsMain())).findFirst()
+                .map(com.ospaulos.vupth.domain.user.model.UserAddress::getAddress).orElse(null);
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (blank(user.getFirstName())) missing.add("nome");
+        if (blank(user.getEmail())) missing.add("e-mail");
+        if (blank(user.getCpf())) missing.add("CPF");
+        if (user.getBirthDate() == null) missing.add("data de nascimento");
+        if (blank(user.getPhone())) missing.add("telefone");
+        if (main == null || blank(main.getStreet()) || blank(main.getNumber()) || blank(main.getNeighborhood())
+                || blank(main.getZipCode())) missing.add("endereço principal");
+        if (income <= 0) missing.add("renda (ASAAS_REAL_TEST_INCOME)");
+        if (!missing.isEmpty()) {
+            throw new AsaasException(HttpStatus.UNPROCESSABLE_ENTITY, "PAYMENT_ACCOUNT_REAL_DATA_MISSING",
+                    "Para abrir a conta real faltam: " + String.join(", ", missing) + ".");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", (user.getFirstName() + " " + (user.getLastName() == null ? "" : user.getLastName())).trim());
+        body.put("email", user.getEmail().trim());
+        body.put("cpfCnpj", user.getCpf().replaceAll("\\D", ""));
+        body.put("birthDate", user.getBirthDate().toString());
+        body.put("mobilePhone", user.getPhone().replaceAll("\\D", ""));
+        body.put("incomeValue", income);
+        body.put("address", main.getStreet());
+        body.put("addressNumber", main.getNumber());
+        body.put("province", main.getNeighborhood());
+        body.put("postalCode", main.getZipCode().replaceAll("\\D", ""));
+        return body;
+    }
+
+    private static boolean blank(String v) {
+        return v == null || v.isBlank();
     }
 
     /** Dados ficticios validos: so o nome e o e-mail (com a marca de teste, unico por pessoa) vem do cadastro. */

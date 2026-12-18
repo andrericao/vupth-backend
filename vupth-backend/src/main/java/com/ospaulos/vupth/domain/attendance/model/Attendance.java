@@ -261,6 +261,29 @@ public class Attendance implements Serializable {
     private OffsetDateTime targetTime;
 
     /**
+     * agenda-pelo-profissional (DEC-299): o profissional marcou este horario. Horario garantido: bloqueia o mesmo horario no app do
+     * cliente, e na entrada da fila quem nao marcou so fica na frente se o servico terminar antes dele.
+     */
+    @Column(name = "booked_by_professional", nullable = false)
+    private boolean bookedByProfessional = false;
+
+    /** DEC-313: a tolerancia padrao do agendado (min): quem e da fila so passa a frente se ele ainda comecar ate horario + ela. */
+    public static final int DEFAULT_WAIT_TOLERANCE_MINUTES = 30;
+
+    /** DEC-313: a tolerancia escolhida por quem agendou (cliente ou profissional); nula = o padrao. */
+    @Column(name = "wait_tolerance_minutes")
+    private Integer waitToleranceMinutes;
+
+    /** A tolerancia que vale para este agendado: a escolhida, ou o padrao. */
+    public int effectiveWaitToleranceMinutes() {
+        return waitToleranceMinutes != null ? waitToleranceMinutes : DEFAULT_WAIT_TOLERANCE_MINUTES;
+    }
+
+    /** Telefone opcional de quem o profissional agendou sem app. */
+    @Column(name = "guest_phone", length = 20)
+    private String guestPhone;
+
+    /**
      * Intencao de atendimento (backlog #4 / status {@link AttendanceStatus#INTENTION}): horario
      * PRETENDIDO pelo cliente (ex.: 17:00 de amanha). Preenchido apenas quando o atendimento nasce
      * como INTENTION (fora da fila). Diferente do {@code targetTime} do #40 (que vive DENTRO da fila
@@ -342,6 +365,30 @@ public class Attendance implements Serializable {
      */
     @Column(name = "test", nullable = false)
     private boolean test;
+
+    /** codigo-de-inicio (DEC-303): o codigo de 3 digitos que o cliente informa ao profissional. Nulo ate o app do cliente pedir. */
+    @Column(name = "start_code", length = 3)
+    private String startCode;
+
+    /** Tentativas erradas do codigo; no teto, so o "Iniciar sem codigo". */
+    @Column(name = "start_code_attempts", nullable = false)
+    private int startCodeAttempts;
+
+    /** O profissional iniciou sem o codigo, com motivo (DEC-303). */
+    @Column(name = "started_without_code", nullable = false)
+    private boolean startedWithoutCode;
+
+    @Column(name = "start_without_code_reason", length = 300)
+    private String startWithoutCodeReason;
+
+    /** A resposta do cliente ao inicio sem codigo: nulo = nao respondeu; false = contestou. */
+    @Column(name = "start_client_confirmed")
+    private Boolean startClientConfirmed;
+
+    /** DEC-303: iniciado sem codigo e sem a confirmacao do cliente, o corte nao rende cupom, bonificacao nem premio. */
+    public boolean benefitsOnHold() {
+        return startedWithoutCode && !Boolean.TRUE.equals(startClientConfirmed);
+    }
 
     /** A rodada de teste (test_run) a que este atendimento pertence; nulo fora de teste. */
     @Column(name = "test_run_id")

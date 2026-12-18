@@ -128,6 +128,10 @@ public class CutRequestServiceImpl implements CutRequestService {
         OffsetDateTime now = OffsetDateTime.now(clock);
         // solicitar-agendamento: o dia pedido nao esta liberado na agenda do profissional (fechado para ele ou para a loja)
         boolean agendaRequested = isAgendaClosedOn(professional, request.desiredTime());
+        // DEC-302: o pedido segura o horario; cruzamento de ate 10 min ajusta o de quem pediu depois, acima disso 409
+        OffsetDateTime desiredTime = agendaRequested && request.desiredTime() != null
+                ? fitAmongRequests(professional.getId(), request.desiredTime(), minutesOf(serviceItems))
+                : request.desiredTime();
         boolean firstAgendaRequest = agendaRequested && cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professional.getId(), CutRequestStatus.PENDING).isEmpty();
         CutRequest cut = new CutRequest();
@@ -139,8 +143,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         cut.setServiceItems(serviceItems);
         cut.setStatus(CutRequestStatus.PENDING);
         cut.setCreatedAt(now);
-        cut.setExpiresAt(expiresAtFor(request.desiredTime(), now, professional.getWorkStatus()));
-        cut.setDesiredTime(request.desiredTime());
+        cut.setExpiresAt(expiresAtFor(desiredTime, now, professional.getWorkStatus()));
+        cut.setDesiredTime(desiredTime);
         CutRequest saved = cutRequestRepository.save(cut);
 
         notifyProfessional(saved);
@@ -166,6 +170,12 @@ public class CutRequestServiceImpl implements CutRequestService {
     // sem isso o rollback padrao da RuntimeException desfaz o flip e o pedido volta a PENDING.
     @Transactional(noRollbackFor = CutRequestExpiredException.class)
     public CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId) {
+        return acceptCutRequest(cutRequestId, professionalId, true);
+    }
+
+    @Override
+    @Transactional(noRollbackFor = CutRequestExpiredException.class)
+    public CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId, boolean expireOpenedDays) {
         log.info("[CutRequest] accept — id={} professional={}", cutRequestId, professionalId);
         CutRequest cut = loadOwnedPending(cutRequestId, professionalId);
 
@@ -218,7 +228,7 @@ public class CutRequestServiceImpl implements CutRequestService {
                         "attendanceStatus", String.valueOf(attendance.getStatus()),
                         "establishmentId", String.valueOf(cut.getEstablishment().getId())));
 
-        if (otherDay && cut.isAgendaRequested()) {
+        if (otherDay && cut.isAgendaRequested() && expireOpenedDays) {
             expireRequestsForOpenedDays(professionalId); // os outros pedidos desse dia agora agendam direto
         }
 
@@ -395,6 +405,101 @@ public class CutRequestServiceImpl implements CutRequestService {
         professional.applyWorkingHours(professional.getWorkingHours().withException(date, hours, BusinessClock.today()));
         professionalRepository.save(professional);
         log.info("[CutRequest] agenda aberta pelo aceite — professional={} dia={}", professional.getId(), date);
+    }
+
+    /** DEC-302: cruzamento de horario ate aqui e ajustado sem aviso; acima, vence quem pediu primeiro. */
+    static final int CROSSING_TOLERANCE_MINUTES = 10;
+
+    static int minutesOf(List<ServiceItem> items) {
+        return items == null ? 0 : items.stream().filter(java.util.Objects::nonNull)
+                .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0).sum();
+    }
+
+    /**
+     * DEC-302: encaixa o horario pedido entre os pedidos pendentes de dia sem agenda do mesmo profissional. Cruzou ate
+     * {@value #CROSSING_TOLERANCE_MINUTES} min: o novo pedido anda para antes ou depois do outro (no total, ate 10 min do pedido).
+     * Acima disso: 409 {@code AGENDA_SLOT_REQUESTED}.
+     */
+    OffsetDateTime fitAmongRequests(UUID professionalId, OffsetDateTime wanted, int minutes) {
+        List<CutRequest> held = cutRequestRepository
+                .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professionalId, CutRequestStatus.PENDING).stream()
+                .filter(c -> c.getDesiredTime() != null)
+                .toList();
+        OffsetDateTime start = wanted;
+        for (int round = 0; round <= held.size(); round++) {
+            OffsetDateTime end = start.plusMinutes(minutes);
+            CutRequest hit = null;
+            for (CutRequest c : held) {
+                OffsetDateTime cStart = c.getDesiredTime();
+                OffsetDateTime cEnd = cStart.plusMinutes(minutesOf(c.getServiceItems()));
+                if (start.isBefore(cEnd) && cStart.isBefore(end)) {
+                    hit = c;
+                    break;
+                }
+            }
+            if (hit == null) {
+                return start;
+            }
+            OffsetDateTime hitStart = hit.getDesiredTime();
+            OffsetDateTime hitEnd = hitStart.plusMinutes(minutesOf(hit.getServiceItems()));
+            OffsetDateTime moved = start.isBefore(hitStart) ? hitStart.minusMinutes(minutes) : hitEnd;
+            if (java.time.Duration.between(wanted, moved).abs().toMinutes() > CROSSING_TOLERANCE_MINUTES) {
+                throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException(hitStart);
+            }
+            start = moved;
+        }
+        throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException(wanted);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CutRequestResponse> acceptPreview(UUID cutRequestId, UUID professionalId) {
+        CutRequest cut = loadOwnedPending(cutRequestId, professionalId);
+        List<CutRequestResponse> entering = new java.util.ArrayList<>();
+        entering.add(CutRequestResponse.fromEntity(cut));
+        sameDayRequests(cut).forEach(c -> entering.add(CutRequestResponse.fromEntity(c)));
+        return entering;
+    }
+
+    /** Os outros pedidos pendentes de dia sem agenda no mesmo dia do pedido, pelo horario. Vazio se o pedido nao abre dia. */
+    private List<CutRequest> sameDayRequests(CutRequest cut) {
+        if (!cut.isAgendaRequested() || !isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock))) {
+            return List.of();
+        }
+        java.time.LocalDate day = BusinessClock.dateAt(cut.getDesiredTime());
+        return cutRequestRepository
+                .findByProfessionalIdAndStatusAndAgendaRequestedTrue(cut.getProfessional().getId(), CutRequestStatus.PENDING).stream()
+                .filter(c -> !c.getId().equals(cut.getId()) && c.getDesiredTime() != null
+                        && BusinessClock.dateAt(c.getDesiredTime()).equals(day))
+                .sorted(java.util.Comparator.comparing(CutRequest::getDesiredTime))
+                .toList();
+    }
+
+    @Override
+    public CutRequestResponse cancelByClient(UUID cutRequestId, UUID clientId) {
+        CutRequest cut = cutRequestRepository.findByIdEager(cutRequestId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("cut request not found: " + cutRequestId));
+        if (cut.getClient() == null || !cut.getClient().getId().equals(clientId)) {
+            throw new EstablishmentAccessDeniedException("You can only cancel your own cut requests.");
+        }
+        if (cut.getStatus() != CutRequestStatus.PENDING) {
+            throw new CutRequestNotPendingException(cutRequestId, String.valueOf(cut.getStatus()));
+        }
+        cut.setStatus(CutRequestStatus.CANCELLED);
+        cut.setRespondedAt(OffsetDateTime.now(clock));
+        CutRequest saved = cutRequestRepository.save(cut);
+        queuePublisher.notifyClient(cut.getProfessional().getId(), QueueNotification.of(
+                "CUT_CANCELLED", null, cut.getEstablishment().getId(),
+                "O cliente cancelou o pedido de atendimento.").withCutRequestId(cut.getId()));
+        log.info("[CutRequest] cancel — id={} PENDING -> CANCELLED (cliente)", cutRequestId);
+        return CutRequestResponse.fromEntity(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CutRequestResponse> listPendingForClient(UUID clientId) {
+        return cutRequestRepository.findByClientIdAndStatusOrderByCreatedAtAsc(clientId, CutRequestStatus.PENDING).stream()
+                .map(CutRequestResponse::fromEntity).toList();
     }
 
     @Override

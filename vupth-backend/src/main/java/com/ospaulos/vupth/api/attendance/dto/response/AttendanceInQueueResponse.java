@@ -44,6 +44,15 @@ public record AttendanceInQueueResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("client_photo_url") String clientPhotoUrl
 ) {
 
+    /**
+     * DEC-303 e 313 (pedido do Partner, 10/12): o cliente tem o app (conta propria). Sem app (convidado ou agendado pelo nome), o
+     * Partner pula o codigo de inicio, e o agendado pode comecar antes da hora sem ele.
+     */
+    @com.fasterxml.jackson.annotation.JsonProperty("has_app")
+    public boolean hasApp() {
+        return clientId != null;
+    }
+
     /** A mesma linha com a foto do cliente (so o {@code ClientPhotoService} chama, para quem pode ver). */
     public AttendanceInQueueResponse withClientPhotoUrl(String url) {
         return new AttendanceInQueueResponse(id, establishmentId, establishmentName, professionalId, professionalName,

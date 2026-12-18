@@ -100,6 +100,14 @@ public class SwapOffer implements Serializable {
     @Column(name = "responded_at")
     private OffsetDateTime respondedAt;
 
+    /** pedido-de-fora-da-fila (DEC-289): ate quando o pedido de fora da fila vale; nulo dentro da fila. */
+    @Column(name = "expires_at")
+    private OffsetDateTime expiresAt;
+
+    /** pedido-unico-de-troca (DEC-294): quando saiu o push da recusa a quem pediu (uma vez por pedido). */
+    @Column(name = "refusal_pushed_at")
+    private OffsetDateTime refusalPushedAt;
+
     /** Solicitante na fila (posicao explicita) vs. fora da fila (posicao implicita = fim). */
     public boolean isFromQueue() {
         return requesterAttendance != null;

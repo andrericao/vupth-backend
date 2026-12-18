@@ -58,7 +58,7 @@ class ClientPhotoServiceTest {
 
     private ProfessionalWithQueueResponse pro(UUID id, AttendanceInQueueResponse current, List<AttendanceInQueueResponse> waiting) {
         return new ProfessionalWithQueueResponse(id, "Pro", null, null, true, null, true, null, current, waiting,
-                waiting.size(), 0, null, 0, List.of(), null, null, null, true);
+                waiting.size(), 0, null, 0, List.of(), null, null, null, true, null);
     }
 
     private EstablishmentWithProfessionalsResponse snapshot() {

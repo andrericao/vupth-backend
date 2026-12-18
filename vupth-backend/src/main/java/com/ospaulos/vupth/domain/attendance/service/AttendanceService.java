@@ -137,8 +137,15 @@ public interface AttendanceService {
     }
 
     /** Como acima, com o cupom ativado que o cliente escolheu usar neste corte (cupom-ativado-em-configuracoes); nulo = sem cupom. */
+    default IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
+                                              java.time.OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId) {
+        return createIntention(professionalId, serviceItemIds, desiredTime, clientId, couponCampaignId, null);
+    }
+
+    /** Como acima, com a tolerancia escolhida pelo cliente (DEC-313); nula = o padrao de 30 min. */
     IntentionResponse createIntention(UUID professionalId, List<UUID> serviceItemIds,
-                                      java.time.OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId);
+                                      java.time.OffsetDateTime desiredTime, UUID clientId, UUID couponCampaignId,
+                                      Integer toleranceMinutes);
 
     /**
      * Backlog #4 (fatia 3) — editar uma intencao. O cliente dono (por JWT) altera o {@code desiredTime}.
@@ -153,8 +160,12 @@ public interface AttendanceService {
      * cliente dono (por JWT). So enquanto {@code status = INTENTION} (400 {@code ATTENDANCE_INVALID_STATUS}
      * se ja promovido/cancelado); 403 se nao for o dono. Como a INTENTION esta fora da fila viva, o
      * cancelamento nao mexe em fila/broadcast.
+     *
+     * <p>DEC-211 (multa-ao-cancelar-agendamento): cancelar com menos de 1h do horario cobra como a saida
+     * da fila (R$ 3,00; com 30 min ou menos, R$ 5,00). {@code acknowledgedPenalty} e o "Sim" do aviso:
+     * sem ele, ou menor que o valor de agora, 409 {@code EXIT_PENALTY_NOT_ACKNOWLEDGED} com o valor certo.
      */
-    public void cancelIntention(UUID attendanceId, UUID clientId);
+    public void cancelIntention(UUID attendanceId, UUID clientId, java.math.BigDecimal acknowledgedPenalty);
 
     /** DEC-273: o sistema cancela o agendamento, sem multa (loja ou profissional travado pelo CPF). */
     void cancelIntentionWithoutFine(com.ospaulos.vupth.domain.attendance.model.Attendance attendance);

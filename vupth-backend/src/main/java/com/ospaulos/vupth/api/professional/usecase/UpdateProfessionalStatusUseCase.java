@@ -51,12 +51,11 @@ public class UpdateProfessionalStatusUseCase {
     private final AttendanceRepository attendanceRepository;
     private final EstablishmentOpenStatusService openStatusService;
 
-    /** politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo de 7 dias, abrir a loja e a fila e barrado. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.domain.pricepolicy.service.PricePolicyService pricePolicy;
-
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.AccountCompleteGate accountGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 
     @Transactional
     public ProfessionalQuickCreateResponse execute(UUID userId, UpdateProfessionalStatusRequest request) {
@@ -67,8 +66,9 @@ public class UpdateProfessionalStatusUseCase {
                 .findByIdWithBaseUserAndEstablishment(userId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(userId));
 
-        if (target.countsAsOpen() && pricePolicy != null) {
-            pricePolicy.assertAcknowledged(userId);
+        // termos-como-pendencia (DEC-362): sem ler os termos, nao vai para Trabalhando (409 TERMS_NOT_READ)
+        if (target == ProfessionalStatus.WORKING && termsReading != null) {
+            termsReading.assertRead(userId);
         }
         // virada-do-gateway (DEC-163/164): com o recebimento pelo app valendo, sem CPF nao entra em expediente
         if (target.countsAsOpen() && accountGate != null) {
@@ -81,7 +81,7 @@ public class UpdateProfessionalStatusUseCase {
 
         if (target == ProfessionalStatus.OFF
                 && attendanceRepository.existsByProfessional_IdAndStatusIn(userId, ACTIVE_STATUSES)) {
-            throw new ProfessionalHasActiveAttendancesException(userId);
+            throw ProfessionalHasActiveAttendancesException.goingOff();
         }
 
         // Decisao do Andre (09/09): ir para Fora FECHA a fila, e voltar NAO a reabre — quem fechou
