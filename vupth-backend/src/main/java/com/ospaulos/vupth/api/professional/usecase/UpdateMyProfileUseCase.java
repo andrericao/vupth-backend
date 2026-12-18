@@ -19,6 +19,7 @@ import java.util.UUID;
  * - specialty → specialty do Professional
  * - contact_phone → contato exposto ao cliente (em branco deixa de expor)
  * - show_position → interruptor "expor a posicao na fila"
+ * - instagram → Instagram mostrado ao cliente (em branco deixa de mostrar; DEC-405)
  *
  * Campos null/em branco sao ignorados. Para specialty, a string e trimada
  * (em branco vira null para limpar a especialidade).
@@ -57,6 +58,11 @@ public class UpdateMyProfileUseCase {
             professional.setContactPhone(trimmed.isBlank() ? null : trimmed);
         }
 
+        if (request.instagram() != null) {
+            String trimmed = request.instagram().trim();
+            professional.setInstagram(trimmed.isBlank() ? null : trimmed);
+        }
+
         if (request.cpf() != null) {
             String trimmed = request.cpf().trim();
             professional.getBaseUser().setCpf(trimmed.isBlank() ? null : com.ospaulos.vupth.domain.user.Cpf.normalize(trimmed));
@@ -85,6 +91,6 @@ public class UpdateMyProfileUseCase {
                 null,
                 professional.getContactPhone(),
                 professional.getShowPosition()
-        );
+        ).withInstagram(professional.getInstagram());
     }
 }

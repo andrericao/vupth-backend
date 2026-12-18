@@ -86,6 +86,10 @@ public class PaymentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.feature.ProfessionalFeeService feeService;
 
+    /** O credito do cupom refeito com o que o profissional recebeu (DEC-412). Opcional (testes de unidade). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.campaign.service.CouponCreditService couponCredits;
+
     private boolean splitPix() {
         return paymentMode != null && paymentMode.splitPix();
     }
@@ -563,6 +567,8 @@ public class PaymentService {
         attendance.setPaymentContestReason(null);
         if (receivedAmount != null && receivedAmount.signum() >= 0) {
             attendance.setReceivedAmount(receivedAmount.setScale(2, java.math.RoundingMode.HALF_UP));
+        } else if (markedBy != null && attendance.getReceivedAmount() == null) {
+            attendance.setReceivedAmount(outsideDefaultWithPenalty(attendance));
         }
         attendance.setPaymentStatus(PaymentStatus.PAID);
         if (method != null) {
@@ -572,6 +578,9 @@ public class PaymentService {
         attendanceRepository.save(attendance);
         if (debtService != null) {
             debtService.recordOnReceived(attendance, attendance.getPaymentMethod());
+        }
+        if (couponCredits != null) {
+            couponCredits.onPaid(attendance);
         }
         if (lateArrival != null && attendance.getClient() != null
                 && penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(List.of(attendance.getId())).stream()
@@ -584,6 +593,21 @@ public class PaymentService {
             appLedger.record(attendance, penaltiesOf(List.of(attendance.getId())).get(attendance.getId()),
                     attendance.getPaymentConfirmedAt());
         }
+    }
+
+    /**
+     * divida-por-fora-com-multa (DEC-406): pago por fora, o profissional recebeu o servico, as taxas e a multa que o atendimento carrega
+     * (R$ 32,90 + R$ 5,00), entao a multa, que e do app, entra na divida dele sem depender do valor digitado. Nulo = o padrao de sempre
+     * (o valor do servico): sem multa, teste, servico legado, chave de taxa desligada (DEC-186: nao ha divida) ou SPLIT_PIX (a multa
+     * foi por outro Pix, direto ao app).
+     */
+    private BigDecimal outsideDefaultWithPenalty(Attendance attendance) {
+        if (attendance.isTest() || attendance.getProReceives() == null || attendance.getProfessional() == null || splitPix()
+                || feeService == null || !feeService.active(attendance.getProfessional().getId())) {
+            return null;
+        }
+        BigDecimal penalty = penaltiesOf(List.of(attendance.getId())).getOrDefault(attendance.getId(), ZERO);
+        return penalty.signum() > 0 ? attendance.getAmountDue().add(penalty).setScale(2, java.math.RoundingMode.HALF_UP) : null;
     }
 
     private void assertAvailable(Attendance attendance) {

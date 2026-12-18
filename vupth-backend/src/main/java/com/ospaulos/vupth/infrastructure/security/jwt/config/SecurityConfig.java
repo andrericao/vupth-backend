@@ -174,6 +174,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/professional").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/professional/me/reports").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/professional/me/reports/queue").hasRole("PROFESSIONAL") // DEC-310
+                        .requestMatchers(HttpMethod.GET, "/professional/me/balance", "/professional/me/statement").hasRole("PROFESSIONAL") // saldo-com-filtro
                         .requestMatchers("/professional/me/fee-notice/**").hasRole("PROFESSIONAL") // chave-profissional-paga-taxa
                         .requestMatchers(HttpMethod.GET, "/professional/me").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.GET, "/establishment/*/affiliations").hasRole("OWNER")

@@ -212,6 +212,70 @@ class ProfessionalContactPhoneIntegrationTest {
                 .andExpect(jsonPath("$.show_position").value(true));
     }
 
+    @Test
+    @Order(60)
+    @DisplayName("DEC-405: instagram vem null por padrao no /professional/me e no professionals-with-queue")
+    void instagram_nullByDefault() throws Exception {
+        mvc.perform(get("/professional/me").header("Authorization", ownerProfToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.instagram").value(nullValue()));
+        mvc.perform(get("/establishment/id/{id}/professionals-with-queue", establishmentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.professionals[0].instagram").value(nullValue()));
+    }
+
+    @Test
+    @Order(61)
+    @DisplayName("DEC-405: PATCH grava o instagram; o profissional le no /me e o cliente no professionals-with-queue")
+    void instagram_setAndReadByClient() throws Exception {
+        mvc.perform(patch("/professional/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerProfToken)
+                        .content("{\"instagram\":\" @carlao.barbeiro \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.instagram").value("@carlao.barbeiro"));
+
+        mvc.perform(get("/professional/me").header("Authorization", ownerProfToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.instagram").value("@carlao.barbeiro"));
+        mvc.perform(get("/establishment/id/{id}/professionals-with-queue", establishmentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.professionals[0].instagram").value("@carlao.barbeiro"));
+    }
+
+    @Test
+    @Order(62)
+    @DisplayName("DEC-405: PATCH de outro campo nao apaga o instagram; mais de 100 caracteres -> 422")
+    void instagram_keptAndValidated() throws Exception {
+        mvc.perform(patch("/professional/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerProfToken)
+                        .content("{\"specialty\":\"Corte\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.instagram").value("@carlao.barbeiro"));
+
+        mvc.perform(patch("/professional/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerProfToken)
+                        .content("{\"instagram\":\"" + "a".repeat(101) + "\"}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    @Order(63)
+    @DisplayName("DEC-405: instagram em branco deixa de mostrar ao cliente")
+    void instagram_blankClears() throws Exception {
+        mvc.perform(patch("/professional/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerProfToken)
+                        .content("{\"instagram\":\"\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.instagram").value(nullValue()));
+        mvc.perform(get("/establishment/id/{id}/professionals-with-queue", establishmentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.professionals[0].instagram").value(nullValue()));
+    }
+
     @AfterAll
     void tearDown() {
         serviceItemRepository.deleteAll();

@@ -803,4 +803,36 @@ class PaymentServiceTest {
         service.confirm(withCancel.getId(), professionalId);
         verify(lateArrival, never()).resetOnPenaltyPaid(any());
     }
+
+    @Test
+    @DisplayName("DEC-406: o recebido padrao leva a multa so com a chave de taxa ligada, fora do SPLIT_PIX e do teste")
+    void receivedDefaultWithPenalty() {
+        var fees = mock(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "feeService", fees);
+        when(fees.gatewayTable()).thenReturn(new com.ospaulos.vupth.domain.feature.ProfessionalFeeService.GatewayTable(
+                new BigDecimal("1.99"), new BigDecimal("0.49"), new BigDecimal("0.0299")));
+        ClientPenaltyEvent fine = new ClientPenaltyEvent(client, PenaltyType.LATE_ARRIVAL, null, 0, new BigDecimal("5.00"));
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenAnswer(call -> {
+            java.util.Collection<UUID> ids = call.getArgument(0);
+            fine.setChargedAttendanceId(ids.iterator().next());
+            return List.of(fine);
+        });
+        assertThat(receivedAfterConfirm(false, "30.00")).as("chave desligada").isNull();
+        when(fees.active(professionalId)).thenReturn(true);
+        assertThat(receivedAfterConfirm(false, "30.00")).isEqualByComparingTo("45.00");
+        assertThat(receivedAfterConfirm(true, "30.00")).as("atendimento de teste").isNull();
+        assertThat(receivedAfterConfirm(false, null)).as("servico legado").isNull();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentMode",
+                new com.ospaulos.vupth.infrastructure.config.PaymentMode("SPLIT_PIX"));
+        assertThat(receivedAfterConfirm(false, "30.00")).as("SPLIT_PIX: a multa vai por outro Pix ao app").isNull();
+    }
+
+    private BigDecimal receivedAfterConfirm(boolean test, String proReceives) {
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setTest(test);
+        org.springframework.test.util.ReflectionTestUtils.setField(a, "proReceives",
+                proReceives == null ? null : new BigDecimal(proReceives));
+        service.confirm(a.getId(), professionalId);
+        return a.getReceivedAmount();
+    }
 }

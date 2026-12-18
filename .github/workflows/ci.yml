@@ -105,8 +105,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # ci-deploy-commit-exato (DEC-413): pede o commit deste push, e nao "a branch configurada no Render". Em 18/12 o servico tinha
+      # caido na main e o staging subia codigo velho a cada merge na dev.
       - name: Deploy to Render (HOMOLOG)
-        run: curl -X POST ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+        run: |
+          if [ -z "$RENDER_API_KEY" ] || [ -z "$RENDER_SERVICE_ID" ]; then
+            echo "::error::RENDER_API_KEY/RENDER_SERVICE_ID nao configurados — sem eles nao da para pedir o commit exato ao Render."
+            exit 1
+          fi
+          echo "Pedindo ao Render o commit $GITHUB_SHA"
+          curl --fail-with-body -sS -w '\nRender respondeu %{http_code}\n' \
+            -X POST "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys" \
+            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"commitId\":\"$GITHUB_SHA\"}"
 
 
   # =========================
