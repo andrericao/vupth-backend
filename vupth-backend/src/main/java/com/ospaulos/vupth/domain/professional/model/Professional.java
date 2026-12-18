@@ -69,6 +69,10 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      * pix-so-confirma (DEC-129/138): o profissional escolhe oferecer a chave Pix do dono quando nao tem a propria. Padrao
      * desligado: sem chave propria e sem o interruptor, o pagamento nao mostra Pix e o cliente so confirma "ja paguei".
      */
+    /** DEC-302: o profissional pediu para nao ver mais o lembrete de liberar a agenda da semana seguinte. */
+    @Column(name = "next_week_reminder_hidden", nullable = false)
+    private boolean nextWeekReminderHidden;
+
     @Column(name = "offers_owner_pix", nullable = false)
     private Boolean offersOwnerPix = false;
 
@@ -96,6 +100,10 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      */
     @Column(name = "contact_phone", length = 20)
     private String contactPhone;
+
+    /** Instagram que o proprio profissional mostra ao cliente (DEC-405); {@code null} = nao mostra. */
+    @Column(name = "instagram", length = 100)
+    private String instagram;
 
     /**
      * Interruptor "expor a posicao na fila" (decisao de 05/09): {@code true} (padrao) o cliente ve a

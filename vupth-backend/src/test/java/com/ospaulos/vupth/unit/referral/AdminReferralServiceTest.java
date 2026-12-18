@@ -121,6 +121,40 @@ class AdminReferralServiceTest {
                         e -> assertThat(e.getCode()).isEqualTo("REFERRAL_NOTHING_TO_PAY"));
     }
     @Test
+    @DisplayName("DEC-404: a semana fechada acaba na segunda 00:00 (hora da loja) da semana de agora; segunda conta a semana anterior inteira")
+    void closedWeekEnd() {
+        java.time.ZoneId zone = com.ospaulos.vupth.domain.shared.BusinessClock.zone();
+        java.time.OffsetDateTime monday = java.time.ZonedDateTime.of(2026, 12, 14, 0, 0, 0, 0, zone).toOffsetDateTime();
+        java.time.OffsetDateTime wednesday = java.time.ZonedDateTime.of(2026, 12, 16, 10, 30, 0, 0, zone).toOffsetDateTime();
+        java.time.OffsetDateTime sundayNight = java.time.ZonedDateTime.of(2026, 12, 20, 23, 59, 0, 0, zone).toOffsetDateTime();
+
+        assertThat(AdminReferralService.closedWeekEnd(wednesday)).isEqualTo(monday);
+        assertThat(AdminReferralService.closedWeekEnd(monday)).isEqualTo(monday);
+        assertThat(AdminReferralService.closedWeekEnd(sundayNight)).isEqualTo(monday);
+        assertThat(AdminReferralService.closedWeekEnd(sundayNight.plusMinutes(1))).isEqualTo(monday.plusDays(7));
+    }
+
+    @Test
+    @DisplayName("DEC-404: com o corte, lista e paga so pelas consultas da semana fechada; sem corte, as de sempre")
+    void markPaidBefore() {
+        UUID campaignId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        java.time.OffsetDateTime before = java.time.OffsetDateTime.now().minusDays(2);
+        when(creditRepository.sumToPayBefore(campaignId, userId, before)).thenReturn(new BigDecimal("5.00"));
+        when(couponCreditRepository.sumToPayBefore(campaignId, userId, before)).thenReturn(BigDecimal.ZERO);
+        when(creditRepository.markPaidBefore(eq(campaignId), eq(userId), any(), eq(before))).thenReturn(1);
+
+        assertThat(service.markPaid(UUID.randomUUID(), campaignId, userId, "PIX", before).paidCredits()).isEqualTo(1);
+        verify(creditRepository, never()).markPaid(any(), any(), any());
+        verify(paymentRepository).save(argThat(p -> new BigDecimal("5.00").compareTo(p.getAmount()) == 0));
+
+        when(creditRepository.findUnpaidPayoutsBefore(before)).thenReturn(List.of());
+        when(couponCreditRepository.findUnpaidPayoutsBefore(before)).thenReturn(List.of());
+        assertThat(service.payouts(before)).isEmpty();
+        verify(creditRepository, never()).findUnpaidPayouts();
+    }
+
+    @Test
     @DisplayName("repasse automatico (DEC-132): desligado por padrao 409 e nada transferido; ligado, transfere pelo Pix do Asaas e registra o pago como no manual; sem chave Pix 422")
     void payAuto() {
         UUID campaignId = UUID.randomUUID();

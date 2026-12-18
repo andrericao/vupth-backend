@@ -310,6 +310,32 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("modal-com-gateway (DEC-337): com a cobranca do gateway, o cliente ve so o Pix dela; o profissional segue vendo o dele")
+    void gatewayHidesProfessionalPixForClient() {
+        withPixKey();
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setAsaasPaymentId("pay_1");
+        a.setAsaasMode("SANDBOX");
+        a.setAsaasStatus("PENDING");
+        a.setAsaasPixPayload("000201ASAAS");
+
+        PaymentResponse forClient = service.getPayment(a.getId(), clientId);
+        assertThat(forClient.gateway()).isNotNull();
+        assertThat(forClient.gateway().pixCopyPaste()).isEqualTo("000201ASAAS");
+        assertThat(forClient.pixCopyPaste()).isNull();
+        assertThat(forClient.pixKey()).isNull();
+        assertThat(forClient.holderName()).isNull();
+        assertThat(forClient.pixOwner()).isNull();
+
+        PaymentResponse forPro = service.getPayment(a.getId(), professionalId);
+        assertThat(forPro.pixCopyPaste()).contains("beto@mail.com");
+        assertThat(forPro.pixOwner()).isEqualTo("PROFESSIONAL");
+
+        a.setAsaasPixPayload(null); // cobranca sem o QR: o Pix do profissional volta, como na DEC-129
+        assertThat(service.getPayment(a.getId(), clientId).pixCopyPaste()).contains("beto@mail.com");
+    }
+
+    @Test
     @DisplayName("GET sem chave: so o valor; cancelado pendente ou antigo da 409; inexistente 404")
     void getPaymentWithoutKey() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
@@ -776,5 +802,37 @@ class PaymentServiceTest {
         when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(cancel));
         service.confirm(withCancel.getId(), professionalId);
         verify(lateArrival, never()).resetOnPenaltyPaid(any());
+    }
+
+    @Test
+    @DisplayName("DEC-406: o recebido padrao leva a multa so com a chave de taxa ligada, fora do SPLIT_PIX e do teste")
+    void receivedDefaultWithPenalty() {
+        var fees = mock(com.ospaulos.vupth.domain.feature.ProfessionalFeeService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "feeService", fees);
+        when(fees.gatewayTable()).thenReturn(new com.ospaulos.vupth.domain.feature.ProfessionalFeeService.GatewayTable(
+                new BigDecimal("1.99"), new BigDecimal("0.49"), new BigDecimal("0.0299")));
+        ClientPenaltyEvent fine = new ClientPenaltyEvent(client, PenaltyType.LATE_ARRIVAL, null, 0, new BigDecimal("5.00"));
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenAnswer(call -> {
+            java.util.Collection<UUID> ids = call.getArgument(0);
+            fine.setChargedAttendanceId(ids.iterator().next());
+            return List.of(fine);
+        });
+        assertThat(receivedAfterConfirm(false, "30.00")).as("chave desligada").isNull();
+        when(fees.active(professionalId)).thenReturn(true);
+        assertThat(receivedAfterConfirm(false, "30.00")).isEqualByComparingTo("45.00");
+        assertThat(receivedAfterConfirm(true, "30.00")).as("atendimento de teste").isNull();
+        assertThat(receivedAfterConfirm(false, null)).as("servico legado").isNull();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentMode",
+                new com.ospaulos.vupth.infrastructure.config.PaymentMode("SPLIT_PIX"));
+        assertThat(receivedAfterConfirm(false, "30.00")).as("SPLIT_PIX: a multa vai por outro Pix ao app").isNull();
+    }
+
+    private BigDecimal receivedAfterConfirm(boolean test, String proReceives) {
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setTest(test);
+        org.springframework.test.util.ReflectionTestUtils.setField(a, "proReceives",
+                proReceives == null ? null : new BigDecimal(proReceives));
+        service.confirm(a.getId(), professionalId);
+        return a.getReceivedAmount();
     }
 }

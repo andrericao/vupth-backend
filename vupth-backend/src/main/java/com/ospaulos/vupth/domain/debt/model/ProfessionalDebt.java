@@ -60,4 +60,16 @@ public class ProfessionalDebt {
         this.simulated = simulated;
         this.createdAt = createdAt;
     }
+
+    /**
+     * A reserva do abatimento que nao valeu (a cobranca foi paga por fora) vira a divida do mesmo corte (DEC-406): a tabela aceita uma
+     * linha por atendimento. A reserva nunca contou no saldo, entao nada do historico se perde.
+     */
+    public void becomePaidOutside(BigDecimal amount, boolean simulated, OffsetDateTime at) {
+        this.origin = DebtOrigin.PAID_OUTSIDE;
+        this.status = DebtStatus.OPEN;
+        this.amount = amount;
+        this.simulated = simulated;
+        this.createdAt = at;
+    }
 }

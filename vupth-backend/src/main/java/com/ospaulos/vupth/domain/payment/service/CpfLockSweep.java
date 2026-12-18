@@ -15,7 +15,7 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 /**
- * DEC-273 (cpf-prazo-e-trava, corrigida em 30/11): com a trava valendo, todo dia de manha (a partir das 7h da loja) os agendados
+ * DEC-273 (cpf-prazo-e-trava, corrigida em 30/11; prazo por pessoa na DEC-327): com o Asaas REAL ligado, todo dia de manha (a partir das 7h da loja) os agendados
  * (INTENTION) do dia com a loja do dono sem CPF ou com o profissional sem CPF recebem o aviso de loja (ou profissional) indisponivel
  * e sao cancelados <b>sem multa</b> (senao a promocao os poria numa fila que ninguem atende). A fila viva nao e mexida: quem ja
  * esta nela e atendido e ninguem novo entra (o {@link CpfLock} recusa). Uma vez por dia (o dia gravado em {@link #SWEPT_DAY}).
@@ -31,7 +31,7 @@ public class CpfLockSweep {
     public static final String STORE_UNAVAILABLE = "STORE_UNAVAILABLE";
     public static final String PROFESSIONAL_UNAVAILABLE = "PROFESSIONAL_UNAVAILABLE";
 
-    private final PaymentGatewayService gateway;
+    private final CpfLock cpfLock;
     private final AppSettingService settings;
     private final AttendanceRepository attendances;
     private final AttendanceService attendanceService;
@@ -46,7 +46,7 @@ public class CpfLockSweep {
     public int sweepIfDue(java.time.ZonedDateTime now) {
         java.time.ZonedDateTime local = now.withZoneSameInstant(BusinessClock.zone());
         java.time.LocalDate today = local.toLocalDate();
-        if (!gateway.cpfRequired() || local.getHour() < MORNING_HOUR || today.toString().equals(settings.text(SWEPT_DAY))) {
+        if (!cpfLock.active() || local.getHour() < MORNING_HOUR || today.toString().equals(settings.text(SWEPT_DAY))) {
             return 0;
         }
         settings.setText(SWEPT_DAY, today.toString(), null);
@@ -56,8 +56,9 @@ public class CpfLockSweep {
             if (a.getDesiredTime() != null && !a.getDesiredTime().isBefore(dayEnd)) {
                 break; // ordenados pelo horario: o resto e de outro dia (avisado na manha dele)
             }
-            String reason = a.getEstablishment() != null && CpfLock.ownerWithoutCpf(a.getEstablishment()) ? STORE_UNAVAILABLE
-                    : a.getProfessional() != null && !CpfLock.hasCpf(a.getProfessional().getBaseUser()) ? PROFESSIONAL_UNAVAILABLE
+            // DEC-327: o prazo e de cada pessoa (leitura dos termos + 7 dias)
+            String reason = cpfLock.storeLocked(a.getEstablishment()) ? STORE_UNAVAILABLE
+                    : cpfLock.professionalLocked(a.getProfessional()) ? PROFESSIONAL_UNAVAILABLE
                     : null;
             if (reason == null) {
                 continue;

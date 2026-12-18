@@ -36,7 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * DEC-273 (cpf-prazo-e-trava): com a trava valendo (Asaas REAL e o prazo vencido), a loja do dono sem CPF some da lista e da busca,
  * o link direto mostra available=false, entrar devolve 409 ESTABLISHMENT_UNAVAILABLE e o Partner le o motivo. O profissional sem
- * CPF some para o cliente e recusa entrada (409 PROFESSIONAL_UNAVAILABLE). Fora da trava, nada muda.
+ * CPF some para o cliente e recusa entrada (409 PROFESSIONAL_UNAVAILABLE). Fora da trava, nada muda. DEC-327: o prazo e de cada
+ * pessoa, a leitura dos termos + 7 dias; quem nao leu fica sem prazo e sem trava.
  */
 @SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
@@ -50,6 +51,7 @@ class CpfLockIntegrationTest {
     @Autowired TransactionTemplate tx;
     @Autowired UserRepository users;
     @Autowired ProfessionalRepository professionalRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockBean PaymentGatewayService gateway;
 
     private final Faker faker = new Faker();
@@ -59,6 +61,12 @@ class CpfLockIntegrationTest {
         when(gateway.cpfRequired()).thenReturn(true);
         when(gateway.notice()).thenReturn(Optional.empty());
         when(gateway.cpfLockStartsAt()).thenReturn(java.time.OffsetDateTime.parse("2026-12-07T03:00:00Z"));
+    }
+
+    /** DEC-327: a pessoa leu a versao exigida ha {@code days} dias (o cadastro grava a leitura de agora). */
+    private void readDaysAgo(String userId, int days) {
+        jdbc.update("UPDATE user_terms_reading SET read_at = now() - make_interval(days => ?) WHERE user_id = ?",
+                days, UUID.fromString(userId));
     }
 
     private void setCpf(String userId, String cpf) {
@@ -75,6 +83,7 @@ class CpfLockIntegrationTest {
         var item = TestUserUtils.createServiceItem(mvc, mapper, estab.id(), owner.token(),
                 ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30));
         setCpf(owner.id(), ownerCpf);
+        readDaysAgo(owner.id(), 9);
         return new Store(owner, estab, item.id());
     }
 
@@ -109,7 +118,7 @@ class CpfLockIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cpf_required").value(true))
                 .andExpect(jsonPath("$.cpf_pending").value(true))
-                .andExpect(jsonPath("$.cpf_deadline").value(org.hamcrest.Matchers.startsWith("2026-12-07T03:00")));
+                .andExpect(jsonPath("$.cpf_deadline").exists());
 
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         cutRequest(client.token(), s.owner().id(), s)
@@ -147,6 +156,7 @@ class CpfLockIntegrationTest {
         Store s = store(CPF);
         var pro = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), s.estab().id(), "Prof Sem CPF");
+        readDaysAgo(pro.id(), 9);
         // a lista da loja so mostra profissional com servico (nome unico na loja: o dono ja tem "Corte")
         TestUserUtils.createServiceItem(mvc, mapper, s.estab().id(), pro.token(),
                 ServiceItemType.CORTE_MAQUINA, "Corte do segundo", BigDecimal.valueOf(30));
@@ -167,10 +177,12 @@ class CpfLockIntegrationTest {
     }
 
     @Test
-    @DisplayName("sem a trava (antes do prazo ou sandbox): dono sem CPF segue na lista e com available=true")
-    void lockOff_nothingChanges() throws Exception {
-        when(gateway.cpfRequired()).thenReturn(false);
+    @DisplayName("DEC-327: leu ha 2 dias (prazo correndo): dono sem CPF segue na lista; pendente, com o prazo dele")
+    void withinOwnDeadline_nothingChanges() throws Exception {
         Store s = store(null);
+        readDaysAgo(s.owner().id(), 2);
+        String expected = com.ospaulos.vupth.domain.payment.service.CpfLock.deadlineFrom(java.time.OffsetDateTime.now().minusDays(2))
+                .withOffsetSameInstant(java.time.ZoneOffset.UTC).toString().substring(0, 16);
 
         assertThat(mvc.perform(get("/establishment").param("name", s.estab().name())).andReturn().getResponse()
                 .getContentAsString()).contains(s.estab().id());
@@ -178,6 +190,35 @@ class CpfLockIntegrationTest {
                 .andExpect(jsonPath("$.available").value(true));
         mvc.perform(get("/payment-gateway").header("Authorization", s.owner().token()))
                 .andExpect(jsonPath("$.cpf_required").value(false))
-                .andExpect(jsonPath("$.cpf_pending").value(true));
+                .andExpect(jsonPath("$.cpf_pending").value(true))
+                .andExpect(jsonPath("$.cpf_deadline").value(org.hamcrest.Matchers.startsWith(expected)));
+    }
+
+    @Test
+    @DisplayName("DEC-327: quem nao leu os termos fica sem prazo e sem trava, mesmo sem CPF")
+    void unread_noDeadlineNoLock() throws Exception {
+        Store s = store(null);
+        jdbc.update("DELETE FROM user_terms_reading WHERE user_id = ?", UUID.fromString(s.owner().id()));
+
+        assertThat(mvc.perform(get("/establishment").param("name", s.estab().name())).andReturn().getResponse()
+                .getContentAsString()).contains(s.estab().id());
+        mvc.perform(get("/payment-gateway").header("Authorization", s.owner().token()))
+                .andExpect(jsonPath("$.cpf_required").value(false))
+                .andExpect(jsonPath("$.cpf_pending").value(false))
+                .andExpect(jsonPath("$.cpf_deadline").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("cpf-sem-asaas-ligado: Asaas desligado ou sandbox (sem prazo): dono sem CPF nao fica pendente, sem prazo e sem trava")
+    void asaasOff_noCpfSignal() throws Exception {
+        when(gateway.cpfLockStartsAt()).thenReturn(null);
+        Store s = store(null);
+
+        mvc.perform(get("/payment-gateway").header("Authorization", s.owner().token()))
+                .andExpect(jsonPath("$.cpf_required").value(false))
+                .andExpect(jsonPath("$.cpf_pending").value(false))
+                .andExpect(jsonPath("$.cpf_deadline").doesNotExist());
+        mvc.perform(get("/establishment/id/" + s.estab().id()))
+                .andExpect(jsonPath("$.available").value(true));
     }
 }

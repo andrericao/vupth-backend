@@ -387,20 +387,20 @@ class SwapOfferOutOfQueueIntegrationTest {
     }
 
     @Test @Order(34)
-    @DisplayName("Aceitar oferta ja consumida -> 422")
-    void accept_alreadyAccepted_422() throws Exception {
+    @DisplayName("Aceitar oferta ja consumida -> 409 SWAP_UNAVAILABLE (DEC-282)")
+    void accept_alreadyAccepted_409() throws Exception {
         Q a = enqueue();
         Q b = enqueue();
         C r = outsider();
         String offer = createOutOfQueueId(r.token());
 
         assertThat(accept(b.token(), offer).getResponse().getStatus()).isEqualTo(200);
-        assertThat(accept(a.token(), offer).getResponse().getStatus()).isEqualTo(422);
+        assertThat(accept(a.token(), offer).getResponse().getStatus()).isEqualTo(409);
     }
 
     @Test @Order(35)
-    @DisplayName("Solicitante entrou na fila sozinho depois de publicar -> oferta some da lista e o aceite da 422")
-    void accept_requesterJoinedQueueMeanwhile_422() throws Exception {
+    @DisplayName("Solicitante entrou na fila sozinho depois de publicar -> oferta some da lista e o aceite da 409 SWAP_UNAVAILABLE (DEC-282)")
+    void accept_requesterJoinedQueueMeanwhile_409() throws Exception {
         Q a = enqueue();
         C r = outsider();
         String offer = createOutOfQueueId(r.token());
@@ -409,7 +409,7 @@ class SwapOfferOutOfQueueIntegrationTest {
         enqueue(r);
 
         assertThat(listContains(listAcceptable(a.token()), offer)).as("some da lista").isFalse();
-        assertThat(accept(a.token(), offer).getResponse().getStatus()).isEqualTo(422);
+        assertThat(accept(a.token(), offer).getResponse().getStatus()).isEqualTo(409);
     }
 
     // ── Cancelar ──────────────────────────────────────────────────

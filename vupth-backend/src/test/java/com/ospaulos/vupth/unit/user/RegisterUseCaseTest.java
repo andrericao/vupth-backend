@@ -57,6 +57,7 @@ class RegisterUseCaseTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock EmailAvailabilitySpecification emailAvailabilitySpecification;
+    @Mock com.ospaulos.vupth.domain.terms.service.TermsReadingService termsReading;
 
     @InjectMocks RegisterUseCase registerUseCase;
 

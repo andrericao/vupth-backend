@@ -86,6 +86,10 @@ public class PaymentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.feature.ProfessionalFeeService feeService;
 
+    /** O credito do cupom refeito com o que o profissional recebeu (DEC-412). Opcional (testes de unidade). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.campaign.service.CouponCreditService couponCredits;
+
     private boolean splitPix() {
         return paymentMode != null && paymentMode.splitPix();
     }
@@ -261,6 +265,35 @@ public class PaymentService {
         attendanceRepository.save(attendance);
         log.warn("[Payment] cliente CONTESTOU o Recebi — attendance={} client={} marcadoPor={}", attendanceId, userId,
                 attendance.getPaymentMarkedBy());
+        return toPayment(attendance, true);
+    }
+
+    /**
+     * contestar-nao-recebi (DEC-304): o profissional diz que nao recebeu e o cliente pagou. O formulario vai por e-mail ao VUPTH,
+     * o atendimento fica marcado como contestado (o ADMIN ve na lista) e o cliente deixa de ser bloqueado por ele. O pagamento
+     * segue PENDING; o "Recebi" do profissional encerra a contestacao.
+     */
+    public PaymentResponse contestNotReceived(UUID attendanceId, UUID userId, String reason, byte[] receipt,
+                                              String fileName, String contentType) {
+        Attendance attendance = attendance(attendanceId);
+        if (!isClient(attendance, userId)) {
+            throw new PaymentAccessDeniedException("Só o cliente do atendimento contesta o pagamento.");
+        }
+        assertAvailable(attendance);
+        if (attendance.getPaymentStatus() != PaymentStatus.PENDING
+                || attendance.getStatus() != com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED
+                || attendance.getPaymentContestedAt() != null) {
+            throw new PaymentInvalidStatusException(attendance.getPaymentStatus(), "contestar o não recebido");
+        }
+        String trimmed = reason == null ? "" : reason.strip();
+        trimmed = trimmed.substring(0, Math.min(trimmed.length(), 1000));
+        notReceivedContestMail.send(attendance, attendance.getClient().getBaseUser().getEmail(), attendance.getAmountDue(),
+                trimmed.isEmpty() ? null : trimmed, receipt, fileName, contentType);
+        attendance.setPaymentContestedAt(OffsetDateTime.now(clock));
+        String oneLine = trimmed.replaceAll("[\\r\\n]+", " ");
+        attendance.setPaymentContestReason(oneLine.isEmpty() ? null : oneLine.substring(0, Math.min(oneLine.length(), 300)));
+        attendanceRepository.save(attendance);
+        log.warn("[Payment] cliente contestou o NAO RECEBI — attendance={} client={}", attendanceId, userId);
         return toPayment(attendance, true);
     }
 
@@ -475,7 +508,8 @@ public class PaymentService {
                         a.getAmountDue().add(penalties.getOrDefault(a.getId(), ZERO)),
                         a.getProfessional().getName(),
                         a.getEstablishment().getName(),
-                        a.getEndTime()))
+                        a.getEndTime(),
+                        a.getPaymentContestedAt() != null))
                 .toList();
         BigDecimal total = items.stream().map(PendingPaymentsResponse.Item::amount).reduce(ZERO, BigDecimal::add);
         return new PendingPaymentsResponse(items.size(), total, items);
@@ -485,7 +519,8 @@ public class PaymentService {
     @Transactional(readOnly = true)
     public void assertNoPendingPayment(UUID clientId) {
         PendingPaymentsResponse pending = pendingOfClient(clientId);
-        if (pending.count() > 0) {
+        // contestar-nao-recebi (DEC-304): o contestado continua na lista, mas nao bloqueia
+        if (pending.items().stream().anyMatch(item -> !item.contested())) {
             log.warn("[Payment] portao — client={} com {} pagamento(s) pendente(s)", clientId, pending.count());
             throw new PaymentPendingException(pending);
         }
@@ -532,6 +567,8 @@ public class PaymentService {
         attendance.setPaymentContestReason(null);
         if (receivedAmount != null && receivedAmount.signum() >= 0) {
             attendance.setReceivedAmount(receivedAmount.setScale(2, java.math.RoundingMode.HALF_UP));
+        } else if (markedBy != null && attendance.getReceivedAmount() == null) {
+            attendance.setReceivedAmount(outsideDefaultWithPenalty(attendance));
         }
         attendance.setPaymentStatus(PaymentStatus.PAID);
         if (method != null) {
@@ -541,6 +578,9 @@ public class PaymentService {
         attendanceRepository.save(attendance);
         if (debtService != null) {
             debtService.recordOnReceived(attendance, attendance.getPaymentMethod());
+        }
+        if (couponCredits != null) {
+            couponCredits.onPaid(attendance);
         }
         if (lateArrival != null && attendance.getClient() != null
                 && penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(List.of(attendance.getId())).stream()
@@ -553,6 +593,21 @@ public class PaymentService {
             appLedger.record(attendance, penaltiesOf(List.of(attendance.getId())).get(attendance.getId()),
                     attendance.getPaymentConfirmedAt());
         }
+    }
+
+    /**
+     * divida-por-fora-com-multa (DEC-406): pago por fora, o profissional recebeu o servico, as taxas e a multa que o atendimento carrega
+     * (R$ 32,90 + R$ 5,00), entao a multa, que e do app, entra na divida dele sem depender do valor digitado. Nulo = o padrao de sempre
+     * (o valor do servico): sem multa, teste, servico legado, chave de taxa desligada (DEC-186: nao ha divida) ou SPLIT_PIX (a multa
+     * foi por outro Pix, direto ao app).
+     */
+    private BigDecimal outsideDefaultWithPenalty(Attendance attendance) {
+        if (attendance.isTest() || attendance.getProReceives() == null || attendance.getProfessional() == null || splitPix()
+                || feeService == null || !feeService.active(attendance.getProfessional().getId())) {
+            return null;
+        }
+        BigDecimal penalty = penaltiesOf(List.of(attendance.getId())).getOrDefault(attendance.getId(), ZERO);
+        return penalty.signum() > 0 ? attendance.getAmountDue().add(penalty).setScale(2, java.math.RoundingMode.HALF_UP) : null;
     }
 
     private void assertAvailable(Attendance attendance) {
@@ -600,7 +655,9 @@ public class PaymentService {
             shownPenalties = ZERO;
             amount = shownServices;
         }
-        BaseUser keyOwner = pixKeyOwner(attendance);
+        // modal-com-gateway (DEC-337): com a cobranca do gateway, o cliente ve so o Pix dela; o do profissional ou da loja some
+        boolean gatewayForClient = forClient && attendance.getAsaasPaymentId() != null && attendance.getAsaasPixPayload() != null;
+        BaseUser keyOwner = gatewayForClient ? null : pixKeyOwner(attendance);
         String copyPaste = null;
         if (keyOwner != null) {
             // SPLIT_PIX: o Pix do profissional leva so o servico (a multa vai por outro Pix, ao app); fase de testes: o total
@@ -724,4 +781,8 @@ public class PaymentService {
     private static PixKeyResponse toPixKey(BaseUser person) {
         return new PixKeyResponse(person.getPixKeyType(), person.getPixKey(), person.getPixHolderName());
     }
+
+    /** contestar-nao-recebi (DEC-304); opcional so para os testes unitarios, que montam o servico na mao. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotReceivedContestMail notReceivedContestMail;
 }
