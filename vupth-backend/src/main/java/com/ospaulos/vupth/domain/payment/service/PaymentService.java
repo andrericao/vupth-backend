@@ -86,6 +86,10 @@ public class PaymentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.feature.ProfessionalFeeService feeService;
 
+    /** O credito do cupom refeito com o que o profissional recebeu (DEC-412). Opcional (testes de unidade). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.campaign.service.CouponCreditService couponCredits;
+
     private boolean splitPix() {
         return paymentMode != null && paymentMode.splitPix();
     }
@@ -574,6 +578,9 @@ public class PaymentService {
         attendanceRepository.save(attendance);
         if (debtService != null) {
             debtService.recordOnReceived(attendance, attendance.getPaymentMethod());
+        }
+        if (couponCredits != null) {
+            couponCredits.onPaid(attendance);
         }
         if (lateArrival != null && attendance.getClient() != null
                 && penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(List.of(attendance.getId())).stream()

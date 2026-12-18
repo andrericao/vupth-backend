@@ -48,4 +48,9 @@ public class CouponCredit {
         this.amount = amount;
         this.createdAt = createdAt;
     }
+
+    /** O valor acertado na hora do pagamento (DEC-412); so enquanto nao foi pago. */
+    public void adjustTo(BigDecimal amount) {
+        this.amount = amount;
+    }
 }

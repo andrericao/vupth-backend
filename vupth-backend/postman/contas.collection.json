@@ -1065,6 +1065,47 @@
    ]
   },
   {
+   "name": "o a receber do cupom",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/me/balance",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — o a receber do cupom: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "const igual = (nome, veio, esperado) => pm.test(rotulo + ' — ' + nome + ' = ' + esperado, () => pm.expect(Number(veio)).to.be.closeTo(esperado, 0.001));",
+       "const atend = pm.collectionVariables.get('atend');",
+       "const c = pm.response.json().pending.filter(x => x.type === 'COUPON_REFUND' && x.attendance_id === atend).reduce((s, x) => s + x.amount, 0);",
+       "// DEC-412: o que falta para os 30,00 dele; por fora ele ficou com o valor com desconto (a multa e a taxa sao divida)",
+       "const chegou = passo.via === 'APP' ? null : Math.min(30, 32.9 - (passo.coupon || 0) / 100);",
+       "const abatido = passo.via === 'APP' && Number(pm.collectionVariables.get('i')) ? pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i')) - 1].debt - passo.debt : 0;",
+       "const falta = passo.coupon ? 30 - (chegou === null ? passo.split + abatido : chegou) : 0;",
+       "igual('balanco: a receber do cupom', c, Number(falta.toFixed(2)));"
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "a divida",
    "request": {
     "method": "GET",
