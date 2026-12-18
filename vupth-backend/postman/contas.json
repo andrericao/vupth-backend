@@ -1,0 +1,283 @@
+[
+ {
+  "case": "exemplo do Andre: por fora com multa deve 7,90; o app abate 5,00 e 2,90; zera e nao abate mais",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 7.9,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "fine": true
+   },
+   {
+    "via": "APP",
+    "debt": 2.9,
+    "amount": 32.9,
+    "split": 25.0
+   },
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 32.9,
+    "split": 27.1
+   },
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 32.9,
+    "split": 30.0
+   }
+  ]
+ },
+ {
+  "case": "pelo app sem divida: o profissional recebe 30,00 com e sem multa",
+  "steps": [
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 32.9,
+    "split": 30.0
+   },
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 37.9,
+    "split": 30.0,
+    "fine": true
+   }
+  ]
+ },
+ {
+  "case": "pelo app com cupom: o split sai sem a tarifa do Pix",
+  "steps": [
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 22.9,
+    "split": 20.91,
+    "coupon": 1000
+   },
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 31.9,
+    "split": 29.91,
+    "coupon": 100
+   },
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 30.0,
+    "split": 28.01,
+    "coupon": 290
+   },
+   {
+    "via": "APP",
+    "debt": 0,
+    "amount": 27.9,
+    "split": 25.91,
+    "coupon": 1000,
+    "fine": true
+   }
+  ]
+ },
+ {
+  "case": "por fora com cupom: a divida e so o que passa da parte do profissional",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 0,
+    "amount": 22.9,
+    "method": "DINHEIRO",
+    "coupon": 1000
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 5.0,
+    "amount": 27.9,
+    "method": "DINHEIRO",
+    "coupon": 1000,
+    "fine": true
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 6.9,
+    "amount": 31.9,
+    "method": "DINHEIRO",
+    "coupon": 100
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 6.9,
+    "amount": 30.0,
+    "method": "DINHEIRO",
+    "coupon": 290
+   }
+  ]
+ },
+ {
+  "case": "toda forma por fora gera divida: Pix direto, cartao, nota e sem dizer",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 2.9,
+    "amount": 32.9,
+    "method": "PIX"
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 5.8,
+    "amount": 32.9,
+    "method": "CARTAO"
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 8.7,
+    "amount": 32.9,
+    "method": "NOTA"
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 11.6,
+    "amount": 32.9
+   }
+  ]
+ },
+ {
+  "case": "cobranca do Asaas aberta e pago em dinheiro: e por fora, com e sem multa",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 2.9,
+    "amount": 32.9,
+    "method": "DINHEIRO",
+    "open": true,
+    "split": 30.0
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 10.8,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "open": true,
+    "split": 27.1,
+    "fine": true
+   }
+  ]
+ },
+ {
+  "case": "o abatimento reservado numa cobranca paga por fora nao vale",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 7.9,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "fine": true
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 10.8,
+    "amount": 32.9,
+    "method": "DINHEIRO",
+    "open": true,
+    "split": 25.0
+   },
+   {
+    "via": "APP",
+    "debt": 5.8,
+    "amount": 32.9,
+    "split": 25.0
+   }
+  ]
+ },
+ {
+  "case": "divida com cupom pelo app: abate sobre o split ja com desconto",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 7.9,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "fine": true
+   },
+   {
+    "via": "APP",
+    "debt": 2.9,
+    "amount": 22.9,
+    "split": 15.91,
+    "coupon": 1000
+   }
+  ]
+ },
+ {
+  "case": "valor digitado: vale o que o profissional informou",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 2.9,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "typed": 32.9,
+    "fine": true
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 10.8,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "typed": 37.9,
+    "fine": true
+   }
+  ]
+ },
+ {
+  "case": "limite de 25: 23,70 nao avisa, 31,60 avisa; abate 5,00 por servico",
+  "steps": [
+   {
+    "via": "POR_FORA",
+    "debt": 7.9,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "fine": true
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 15.8,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "fine": true
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 23.7,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "over": false,
+    "fine": true
+   },
+   {
+    "via": "POR_FORA",
+    "debt": 31.6,
+    "amount": 37.9,
+    "method": "DINHEIRO",
+    "over": true,
+    "fine": true
+   },
+   {
+    "via": "APP",
+    "debt": 26.6,
+    "amount": 32.9,
+    "split": 25.0,
+    "over": true
+   },
+   {
+    "via": "APP",
+    "debt": 21.6,
+    "amount": 32.9,
+    "split": 25.0,
+    "over": false
+   }
+  ]
+ }
+]
