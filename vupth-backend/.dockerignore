@@ -25,7 +25,7 @@ Thumbs.db
 *.docx
 *.log
 test-results.log
-README-DOCKER
+docs/
 TEST_COVERAGE_ANALYSIS.md
 
 # Docker compose (não precisa dentro da imagem)
