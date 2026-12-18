@@ -277,19 +277,23 @@ public class ProfessionalBalanceService {
     }
 
     /**
-     * Pelo app: o profissional recebe o split menos o abatimento; a multa e do app e o que sobra do pago e a taxa. Sem split, nada chegou
-     * a ele: sem linha.
+     * Pelo app: o profissional recebe o split menos o abatimento, e o resto do pago e do app: primeiro a taxa do corte, depois a multa.
+     * Com cupom e multa, a multa cobre parte do desconto (pagou 27,90, split 25,91): sobra so 1,99 para o app. Sem split, nada chegou ao
+     * profissional: sem linha.
      */
     private static List<Part> gatewayParts(Attendance a, BigDecimal fine, BigDecimal abated) {
         BigDecimal split = a.getAsaasSplitAmount();
         if (split == null || split.signum() <= 0) {
             return List.of();
         }
-        BigDecimal fee = a.getAmountDue().subtract(split);
+        BigDecimal ofApp = a.getAmountDue().add(fine).subtract(split).max(BigDecimal.ZERO);
+        BigDecimal entitled = a.getProReceives() == null ? split : a.getProReceives().add(a.getFitInProfessionalShare());
+        BigDecimal fee = a.getTotalValue().add(a.getFitInExtra()).subtract(entitled).max(BigDecimal.ZERO);
+        BigDecimal penalty = ofApp.subtract(fee).max(BigDecimal.ZERO).min(fine);
         List<Part> parts = new ArrayList<>();
         add(parts, PartType.SERVICE, Owner.PROFESSIONAL, split.subtract(abated));
-        add(parts, PartType.APP_FEE, Owner.APP, fee);
-        add(parts, PartType.PENALTY, Owner.APP, fine);
+        add(parts, PartType.APP_FEE, Owner.APP, ofApp.subtract(penalty));
+        add(parts, PartType.PENALTY, Owner.APP, penalty);
         add(parts, PartType.DEBT_ABATEMENT, Owner.APP, abated);
         return parts;
     }

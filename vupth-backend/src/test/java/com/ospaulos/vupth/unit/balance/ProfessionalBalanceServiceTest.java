@@ -81,6 +81,7 @@ class ProfessionalBalanceServiceTest {
         when(a.getEffectivePaymentStatus()).thenReturn(status);
         when(a.getGuestName()).thenReturn("Joao");
         when(a.getFitInProfessionalShare()).thenReturn(BigDecimal.ZERO);
+        when(a.getFitInExtra()).thenReturn(BigDecimal.ZERO);
         return a;
     }
 
@@ -341,5 +342,33 @@ class ProfessionalBalanceServiceTest {
         Attendance legacy = cut(at(14, 10), "32.90", "30.00", null);
         when(legacy.getProReceives()).thenReturn(null);
         assertThat(parts(only(legacy).get(0))).containsExactly("SERVICE PROFESSIONAL 32.90");
+    }
+
+    @Test
+    @DisplayName("pelo app, cupom e multa juntos: a multa cobre parte do desconto, e as partes somam o que o cliente pagou")
+    void couponAndFine() {
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        fine(a, "5.00");
+        when(a.getAmountDue()).thenReturn(new BigDecimal("22.90"));
+        gateway(a, "25.91");
+        assertThat(parts(only(a).get(0))).containsExactly("SERVICE PROFESSIONAL 25.91", "APP_FEE APP 1.99");
+
+        when(a.getAmountDue()).thenReturn(new BigDecimal("29.90"));
+        gateway(a, "30.00");
+        Line l = only(a).get(0);
+        assertThat(l.paidAmount()).isEqualByComparingTo("34.90");
+        assertThat(parts(l)).containsExactly("SERVICE PROFESSIONAL 30.00", "APP_FEE APP 2.90", "PENALTY APP 2.00");
+    }
+
+    @Test
+    @DisplayName("pelo app, encaixe com adicional de 10: metade dele vai junto ao profissional e metade ao app")
+    void fitIn() {
+        Attendance a = cut(at(14, 10), "32.90", "30.00", PaymentStatus.PAID);
+        when(a.getAmountDue()).thenReturn(new BigDecimal("42.90"));
+        when(a.getFitInExtra()).thenReturn(new BigDecimal("10.00"));
+        when(a.getFitInProfessionalShare()).thenReturn(new BigDecimal("5.00"));
+        fine(a, "5.00");
+        gateway(a, "35.00");
+        assertThat(parts(only(a).get(0))).containsExactly("SERVICE PROFESSIONAL 35.00", "APP_FEE APP 7.90", "PENALTY APP 5.00");
     }
 }

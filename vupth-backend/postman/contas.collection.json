@@ -1057,7 +1057,7 @@
        "if (fora) igual('extrato: a parte do app e a divida do corte', soma(x => x.owner === 'APP'), Number((passo.debt - antes).toFixed(2)));",
        "else {",
        "  igual('extrato: abatimento', soma(x => x.type === 'DEBT_ABATEMENT'), Number((antes - passo.debt).toFixed(2)));",
-       "  igual('extrato: multa', soma(x => x.type === 'PENALTY'), passo.fine ? 5 : 0);",
+       "  igual('extrato: multa', soma(x => x.type === 'PENALTY'), passo.fine_part !== undefined ? passo.fine_part : passo.fine ? 5 : 0);",
        "}"
       ]
      }

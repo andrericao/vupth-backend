@@ -1626,7 +1626,7 @@ O saldo do profissional em duas abas (DEC-399/410): **Saldo** (o que ele recebeu
 | `DEBT_ABATEMENT` | APP | 5,00 (o abatimento nao tem linha propria) | — |
 | `amount` da linha | | **25,00** | **37,90** |
 
-Sem gateway (DEC-411) nada vira divida: por fora so vem `SERVICE`, com tudo. Com cupom, o corte entra so com o que chegou (pelo app, o split; por fora, o recebido) e o reembolso entra depois, em `COUPON_REFUND`.
+Sem gateway (DEC-411) nada vira divida: por fora so vem `SERVICE`, com tudo. Com cupom, o corte entra so com o que chegou (pelo app, o split; por fora, o recebido) e o reembolso entra depois, em `COUPON_REFUND`. Cupom e multa juntos, pelo app: a multa cobre parte do desconto, entao `PENALTY` vem so com o que sobrou dela (ou nao vem).
 
 **Testes:** unitario (`ProfessionalBalanceServiceTest`) + Postman (pasta 26) + contas (`testar.sh --so-contas`: as partes de cada corte)
 
