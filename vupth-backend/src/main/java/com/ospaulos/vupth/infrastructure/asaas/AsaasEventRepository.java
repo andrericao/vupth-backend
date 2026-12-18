@@ -22,11 +22,6 @@ public interface AsaasEventRepository extends JpaRepository<AsaasEvent, UUID> {
             """, nativeQuery = true)
     int insertIgnoringDuplicate(@Param("e") AsaasEvent e);
 
-    boolean existsByEventId(String eventId);
-
-    List<AsaasEvent> findByReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
-            OffsetDateTime from, OffsetDateTime to);
-
     /** eventos-para-investigar (DEC-416): os avisos destes tipos no periodo, do mais antigo ao mais novo. */
     List<AsaasEvent> findByEventInAndReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
             java.util.Collection<String> events, OffsetDateTime from, OffsetDateTime to);
@@ -43,4 +38,9 @@ public interface AsaasEventRepository extends JpaRepository<AsaasEvent, UUID> {
             """)
     List<AsaasEvent> findStrangePaid(@Param("events") java.util.Collection<String> events, @Param("from") OffsetDateTime from,
                                      @Param("to") OffsetDateTime to);
+
+    boolean existsByEventId(String eventId);
+
+    List<AsaasEvent> findByReceivedAtGreaterThanEqualAndReceivedAtLessThanOrderByReceivedAtAsc(
+            OffsetDateTime from, OffsetDateTime to);
 }
