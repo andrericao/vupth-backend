@@ -55,6 +55,16 @@ public class AppFeatureService {
     /** encaixe-diluido (DEC-190): desligada, nenhum endpoint do encaixe funciona. */
     public static final String FIT_IN = "encaixe";
 
+    /**
+     * estado-do-codigo-de-inicio (DEC-375): vem em {@code GET /features/me} quando a obrigatoriedade esta ligada; sem ela, o app nao
+     * mostra codigo nem modal. Segue a configuracao {@code vupth.start-code.required} (so o Andre liga, DEC-368): nao e uma chave de
+     * Recursos, entao nao aparece no Painel.
+     */
+    public static final String START_CODE = "codigo_de_inicio";
+
+    @org.springframework.beans.factory.annotation.Value("${vupth.start-code.required:false}")
+    private boolean startCodeRequired;
+
     private final AppFeatureRepository features;
     private final AppFeatureHistoryRepository history;
     private final UserRepository users;
@@ -78,7 +88,8 @@ public class AppFeatureService {
         java.util.stream.Stream<String> ruled = all.values().stream()
                 .filter(f -> !FOLLOW_ASAAS.contains(f.getKey()) && appliesTo(f, all, user)).map(AppFeature::getKey);
         java.util.stream.Stream<String> asaas = asaasOn() ? FOLLOW_ASAAS.stream() : java.util.stream.Stream.empty();
-        return java.util.stream.Stream.concat(ruled, asaas).sorted().toList();
+        java.util.stream.Stream<String> startCode = startCodeRequired ? java.util.stream.Stream.of(START_CODE) : java.util.stream.Stream.empty();
+        return java.util.stream.Stream.of(ruled, asaas, startCode).flatMap(Function.identity()).sorted().toList();
     }
 
     @Transactional(readOnly = true)
