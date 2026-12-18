@@ -40,6 +40,10 @@ public class PaymentAccountService {
     private final AsaasClient client;
     private final AsaasProperties properties;
 
+    /** Avisa que a conta ficou ativa (DEC-414). Opcional (testes de unidade). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(
             @JsonProperty("status") String status,
@@ -66,6 +70,9 @@ public class PaymentAccountService {
         PaymentAccount saved = accounts.save(new PaymentAccount(userId, sub.id(), sub.walletId(), properties.mode(), acceptVersion,
                 OffsetDateTime.now(), ip, true));
         log.info("[PaymentAccount] subconta de teste aberta — user={} modo={}", userId, saved.getMode());
+        if (events != null) {
+            events.publishEvent(new com.ospaulos.vupth.domain.payment.PaymentAccountActivatedEvent(userId));
+        }
         return toState(saved);
     }
 

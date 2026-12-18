@@ -30,8 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * politica-de-preco-com-ciencia (DEC-414): a falta da ciencia nao bloqueia nada. Nao publica a politica de verdade aqui (isso reajusta todos os servicos do
- * banco): grava a versao e o aviso direto, como a publicacao faria.
+ * aviso-de-preco-7-dias (DEC-414). Nao publica a politica de verdade aqui: usa a conta ativa de um profissional so deste teste.
  */
 @SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
@@ -47,64 +46,69 @@ class PricePolicyIntegrationTest {
 
     private final Faker faker = new Faker();
 
+    @Autowired com.ospaulos.vupth.domain.pricepolicy.service.PricePolicyService service;
+    @Autowired com.ospaulos.vupth.infrastructure.asaas.AsaasProperties asaas;
+
     @Test
-    @DisplayName("DEC-414: prazo vencido sem ciencia nao bloqueia status, fila nem loja; registrar a ciencia e idempotente")
-    void neverBlocksAndAcknowledges() throws Exception {
+    @DisplayName("DEC-414: conta ativa abre o aviso do servico antigo; nada bloqueia; na data X o preco novo entra e ele recebe o mesmo")
+    void noticeFromActiveAccountToTheNewPrice() throws Exception {
         var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         var estab = TestUserUtils.becomeOwner(mvc, mapper, faker, owner.token());
         TestUserUtils.becomeProfessional(mvc, mapper, faker, owner.token(), estab.id(), "Dono Profissional");
         TestUserUtils.createServiceItem(mvc, mapper, estab.id(), owner.token(), ServiceItemType.CORTE_MAQUINA, "Corte",
                 BigDecimal.valueOf(30));
         UUID proId = UUID.fromString(owner.id());
-
-        Integer next = jdbc.queryForObject("SELECT coalesce(max(version), 0) + 1 FROM price_policy", Integer.class);
-        int version = next == null ? 1 : next;
-        jdbc.update("INSERT INTO price_policy (version, published_at, summary, services_updated, professionals_notified) "
-                + "VALUES (?, now() - interval '8 days', 'Teste da politica', 1, 1)", version);
-        jdbc.update("INSERT INTO professional_price_ack (professional_id, policy_version, notified_at, deadline_at) "
-                + "VALUES (?, ?, now() - interval '8 days', now() - interval '1 day')", proId, version);
+        // servico antigo: sem o "voce recebe"
+        jdbc.update("UPDATE service_item SET price = 30.00, pro_receives = NULL, base_price = NULL WHERE professional_id = ?", proId);
 
         mvc.perform(get("/professional/me/price-policy").header("Authorization", owner.token()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(version))
+                .andExpect(jsonPath("$.acknowledged").value(true))
+                .andExpect(jsonPath("$.changes").isEmpty());
+
+        jdbc.update("INSERT INTO payment_account (user_id, provider, provider_account_id, wallet_id, mode, status, accept_version, "
+                + "accepted_at, test, created_at) VALUES (?, 'ASAAS', 'acc_preco', 'wallet_preco', ?, 'ACTIVE', 'v1', now(), true, now())",
+                proId, asaas.mode());
+        service.onAccountActive(new com.ospaulos.vupth.domain.payment.PaymentAccountActivatedEvent(proId));
+
+        mvc.perform(get("/professional/me/price-policy").header("Authorization", owner.token()))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.acknowledged").value(false))
                 .andExpect(jsonPath("$.blocked").value(false))
-                .andExpect(jsonPath("$.deadline_at").isNotEmpty());
-
-        // DEC-414: o prazo venceu sem a ciencia e nada e barrado por isso (outra regra de abertura pode responder, mas nao esta)
+                .andExpect(jsonPath("$.deadline_at").isNotEmpty())
+                .andExpect(jsonPath("$.changes[0].old_price").value(30.0))
+                .andExpect(jsonPath("$.changes[0].new_price").value(32.9))
+                .andExpect(jsonPath("$.changes[0].pro_receives").value(30.0));
         mvc.perform(patch("/professional/me/accepting-new").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", owner.token()).content("{\"value\":true}"))
                 .andExpect(status().isOk());
-        for (String body : new String[]{
-                mvc.perform(patch("/professional/me/status").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"status\":\"WORKING\"}")).andReturn().getResponse().getContentAsString(),
-                mvc.perform(patch("/establishment/{id}/open-status", estab.id()).contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"openStatus\":\"OPEN\"}")).andReturn().getResponse().getContentAsString()}) {
-            org.assertj.core.api.Assertions.assertThat(body).doesNotContain("PRICE_POLICY");
-        }
 
-        // ciencia de versao que nao existe / de quem nao foi avisado
         mvc.perform(post("/professional/me/price-policy/ack").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"version\":" + (version + 1000) + "}"))
+                        .header("Authorization", owner.token()).content("{\"version\":999999}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("PRICE_POLICY_NOT_FOUND"));
         mvc.perform(post("/professional/me/price-policy/ack").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", owner.token()).content("{}"))
                 .andExpect(status().isUnprocessableEntity());
-
         mvc.perform(post("/professional/me/price-policy/ack").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"version\":" + version + "}"))
+                        .header("Authorization", owner.token()).content("{\"version\":0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.acknowledged").value(true))
-                .andExpect(jsonPath("$.blocked").value(false))
-                .andExpect(jsonPath("$.acknowledged_at").isNotEmpty());
-        // de novo e idempotente
-        mvc.perform(post("/professional/me/price-policy/ack").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", owner.token()).content("{\"version\":" + version + "}"))
-                .andExpect(status().isOk());
+                .andExpect(jsonPath("$.changes[0].new_price").value(32.9));
 
-        jdbc.update("DELETE FROM professional_price_ack WHERE policy_version = ?", version);
-        jdbc.update("DELETE FROM price_policy WHERE version = ?", version);
+        service.applyDue(); // antes da data X nada muda
+        org.assertj.core.api.Assertions.assertThat(priceOf(proId)).isEqualByComparingTo("30.00");
+        jdbc.update("UPDATE price_change_notice SET applies_at = now() - interval '1 minute' WHERE professional_id = ?", proId);
+        service.applyDue();
+        org.assertj.core.api.Assertions.assertThat(priceOf(proId)).isEqualByComparingTo("32.90");
+        mvc.perform(get("/professional/me/price-policy").header("Authorization", owner.token()))
+                .andExpect(jsonPath("$.acknowledged").value(true))
+                .andExpect(jsonPath("$.changes").isEmpty());
+        jdbc.update("DELETE FROM payment_account WHERE user_id = ?", proId);
+    }
+
+    private BigDecimal priceOf(UUID proId) {
+        return jdbc.queryForObject("SELECT price FROM service_item WHERE professional_id = ?", BigDecimal.class, proId);
     }
 
     @Test
