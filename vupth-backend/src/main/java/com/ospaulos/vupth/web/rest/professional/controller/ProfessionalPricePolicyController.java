@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.OffsetDateTime;
 
 /**
- * politica-de-preco-com-ciencia: o profissional le a situacao da politica de precos e registra a ciencia. A falta dela nao bloqueia
+ * aviso-de-preco-7-dias: os precos que vao mudar, com a data X, e o registro de que ele leu. A falta da leitura nao bloqueia
  * nada (DEC-414); {@code blocked} vem sempre {@code false}, para o app antigo.
  */
 @RestController
@@ -37,10 +37,11 @@ public class ProfessionalPricePolicyController {
             @JsonProperty("noticed_at") OffsetDateTime noticedAt,
             @JsonProperty("deadline_at") OffsetDateTime deadlineAt,
             @JsonProperty("days_left") Long daysLeft,
-            @JsonProperty("blocked") boolean blocked) {
+            @JsonProperty("blocked") boolean blocked,
+            @JsonProperty("changes") java.util.List<PricePolicyService.Change> changes) {
         static StatusResponse of(Status s) {
             return new StatusResponse(s.version(), s.publishedAt(), s.summary(), s.acknowledged(), s.acknowledgedAt(),
-                    s.noticedAt(), s.deadlineAt(), s.daysLeft(), s.blocked());
+                    s.noticedAt(), s.deadlineAt(), s.daysLeft(), s.blocked(), s.changes());
         }
     }
 

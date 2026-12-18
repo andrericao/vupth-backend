@@ -1669,6 +1669,19 @@ novo e o certo.
 
 ---
 
+### GET /professional/me/price-policy e POST /professional/me/price-policy/ack (aviso-de-preco-7-dias, DEC-413/414/415)
+O preco e recalculado sobre o que o profissional quer receber. So e avisado quem tem conta de recebimento ativa e algum preco que muda. O prazo de 7 dias comeca quando a conta fica ativa; com taxas novas depois, quando o ADMIN publica (`POST /admin/price-policy`). Ate a data X vale o preco de hoje; nela o novo entra sozinho, se ele nao mudou o servico antes. Nada bloqueia a loja nem a fila. Atendimento ja marcado guarda o preco com que nasceu.
+
+**GET (200):** `version` (0 se o aviso veio da conta ativa e nada foi publicado), `published_at`, `summary`, `acknowledged`, `acknowledged_at`, `noticed_at`, `deadline_at` (a data X), `days_left`, `blocked` (sempre `false`) e `changes[]`: `service_id`, `name`, `old_price`, `new_price`, `pro_receives`, `applies_at`. Nada a mudar: `changes` vazio e `acknowledged: true`.
+
+**POST ack** `{ "version": n }`: so registra que ele leu; o preco novo entra do mesmo jeito. 404 `PRICE_POLICY_NOT_FOUND`; 409 `PRICE_POLICY_NOTHING_TO_ACK` sem aviso aberto.
+
+Servico antigo, sem `pro_receives`: o preco de hoje vira o que ele recebe (30,00 → 32,90 para o cliente, 30,00 para ele).
+
+**Testes:** `PricePolicyServiceTest` + `PricePolicyIntegrationTest`
+
+---
+
 ### POST /professional/register
 Cria perfil profissional SEM establishment (fluxo app parceiro).
 
