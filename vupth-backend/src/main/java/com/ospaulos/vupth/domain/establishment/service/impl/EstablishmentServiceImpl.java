@@ -52,10 +52,6 @@ public class EstablishmentServiceImpl implements EstablishmentService {
 
     private final OwnerRepository ownerRepository;
 
-    /** politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo de 7 dias, abrir a loja e barrado. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.domain.pricepolicy.service.PricePolicyService pricePolicy;
-
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.AccountCompleteGate accountGate;
 
@@ -401,10 +397,6 @@ public class EstablishmentServiceImpl implements EstablishmentService {
             // termos-como-pendencia (DEC-362): quem abre precisa ter lido os termos (409 TERMS_NOT_READ)
             if (termsReading != null) {
                 termsReading.assertRead(requesterId);
-            }
-            // politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo, nao abre
-            if (pricePolicy != null) {
-                pricePolicy.assertAcknowledged(requesterId);
             }
             // virada-do-gateway (DEC-163/164): com o recebimento pelo app valendo, sem CPF nao abre
             if (accountGate != null) {

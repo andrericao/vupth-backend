@@ -10,12 +10,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +31,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@DisplayName("politica-de-preco-com-ciencia (DEC-100): reajuste sozinho, aviso, 7 dias e trava")
+@DisplayName("politica-de-preco-com-ciencia (DEC-100): reajuste sozinho, aviso, 7 dias e sem bloqueio (DEC-414)")
 class PricePolicyServiceTest {
 
     private final ServiceItemRepository items = mock(ServiceItemRepository.class);
@@ -131,28 +129,6 @@ class PricePolicyServiceTest {
         org.mockito.Mockito.doThrow(new IllegalStateException("smtp fora")).when(mail).send(anyString(), anyString(), anyString());
 
         assertThat(service.publish("x", null).professionalsNotified()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("prazo vencido sem ciencia: 409 PRICE_POLICY_ACK_REQUIRED com versao e prazo; dentro do prazo ou sem aviso, passa")
-    @SuppressWarnings("unchecked")
-    void gate() {
-        UUID pro = UUID.randomUUID();
-        OffsetDateTime deadline = OffsetDateTime.parse("2026-10-22T12:00:00Z");
-        when(jdbc.query(anyString(), any(RowMapper.class), eq(pro), any())).thenReturn(List.<Object[]>of(new Object[]{4, deadline}));
-
-        assertThatThrownBy(() -> service.assertAcknowledged(pro))
-                .isInstanceOfSatisfying(PricePolicyException.class, e -> {
-                    assertThat(e.getCode()).isEqualTo("PRICE_POLICY_ACK_REQUIRED");
-                    assertThat(e.getStatus()).isEqualTo(409);
-                    assertThat(e.getPolicyVersion()).isEqualTo(4);
-                    assertThat(e.getDeadlineAt()).isEqualTo(deadline);
-                });
-
-        UUID free = UUID.randomUUID();
-        when(jdbc.query(anyString(), any(RowMapper.class), eq(free), any())).thenReturn(List.of());
-        service.assertAcknowledged(free);
-        service.assertAcknowledged(null);
     }
 
     @Test

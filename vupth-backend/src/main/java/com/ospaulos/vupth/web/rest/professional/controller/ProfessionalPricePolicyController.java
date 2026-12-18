@@ -18,8 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.OffsetDateTime;
 
 /**
- * politica-de-preco-com-ciencia (DEC-100): o profissional le a situacao da politica de precos e registra a ciencia. Sem a ciencia
- * no prazo de 7 dias, abrir a loja e a fila responde 409 {@code PRICE_POLICY_ACK_REQUIRED}.
+ * politica-de-preco-com-ciencia: o profissional le a situacao da politica de precos e registra a ciencia. A falta dela nao bloqueia
+ * nada (DEC-414); {@code blocked} vem sempre {@code false}, para o app antigo.
  */
 @RestController
 @RequiredArgsConstructor

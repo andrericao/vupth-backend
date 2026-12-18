@@ -51,10 +51,6 @@ public class UpdateProfessionalStatusUseCase {
     private final AttendanceRepository attendanceRepository;
     private final EstablishmentOpenStatusService openStatusService;
 
-    /** politica-de-preco-com-ciencia (DEC-100): sem a ciencia no prazo de 7 dias, abrir a loja e a fila e barrado. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.domain.pricepolicy.service.PricePolicyService pricePolicy;
-
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.AccountCompleteGate accountGate;
 
@@ -73,9 +69,6 @@ public class UpdateProfessionalStatusUseCase {
         // termos-como-pendencia (DEC-362): sem ler os termos, nao vai para Trabalhando (409 TERMS_NOT_READ)
         if (target == ProfessionalStatus.WORKING && termsReading != null) {
             termsReading.assertRead(userId);
-        }
-        if (target.countsAsOpen() && pricePolicy != null) {
-            pricePolicy.assertAcknowledged(userId);
         }
         // virada-do-gateway (DEC-163/164): com o recebimento pelo app valendo, sem CPF nao entra em expediente
         if (target.countsAsOpen() && accountGate != null) {
