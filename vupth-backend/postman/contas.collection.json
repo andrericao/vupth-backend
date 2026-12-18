@@ -1,0 +1,1073 @@
+{
+ "info": {
+  "name": "VUPTH - contas (conta-bate-por-teste)",
+  "description": "DEC-408: cada linha de postman/contas.json e um profissional novo, com a divida zerada, e uma sequencia de cortes. So no PC, pelo testar.sh, com o Asaas falso.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "item": [
+  {
+   "name": "cadastrar pro",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{base_url}}/auth/register",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"email\": \"{{pro_email}}\", \"password\": \"Senha@123\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.collectionVariables.set('i', 0);",
+       "pm.collectionVariables.set('pro_email', 'contas_pro_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '@vupth.test');"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — cadastrar pro: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "entrar (pro)",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{base_url}}/auth/login",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"email\": \"{{pro_email}}\", \"password\": \"Senha@123\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — entrar (pro): 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "pm.collectionVariables.set('pro_token', pm.response.json().tokens.access_token); pm.collectionVariables.set('pro_refresh', pm.response.json().tokens.refresh_token); pm.collectionVariables.set('pro_id', pm.response.json().user.id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "perfil (pro)",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/profile/general-infos",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"first_name\": \"Prof\", \"last_name\": \"Contas\", \"phone\": \"11999990001\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — perfil (pro): 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "loja",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/establishment/quick-create",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"name\": \"Contas {{$timestamp}}\", \"serviceType\": \"BARBER\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — loja: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+       "pm.collectionVariables.set('estab', pm.response.json().id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "o dono atende",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/quick-create",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"name\":\"Prof Contas\",\"specialty\":\"Barber\",\"establishmentId\":\"{{estab}}\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — o dono atende: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "token com os papeis",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{base_url}}/auth/refresh",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"refresh_token\":\"{{pro_refresh}}\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — token com os papeis: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const t = pm.response.json();",
+       "pm.collectionVariables.set('pro_token', t.access_token || t.accessToken);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "horario 24h",
+   "request": {
+    "method": "PUT",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/establishment/{{estab}}/hours/weekly",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"days\": [{\"day\": \"MONDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"TUESDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"WEDNESDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"THURSDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"FRIDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"SATURDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"SUNDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}]}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — horario 24h: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "servico de 32,90 (recebe 30,00)",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/establishment/{{estab}}/service-items",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"serviceItemType\": \"CORTE_MAQUINA\", \"customName\": \"Corte\", \"price\": 32.9, \"estimatedMinutes\": 30, \"client_price\": 32.9, \"uses_platform_pricing\": true, \"pro_receives\": 30.0, \"base_price\": 30.0}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — servico de 32,90 (recebe 30,00): 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+       "pm.collectionVariables.set('servico', pm.response.json().id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "abrir a loja",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/establishment/{{estab}}/open-status",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"openStatus\": \"OPEN\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — abrir a loja: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "chegar",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/me/status",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"status\": \"WORKING\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — chegar: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "abrir a fila",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/me/accepting-new",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"value\": true}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — abrir a fila: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "conta de recebimento",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/me/payment-account",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"accept\": true, \"accept_version\": \"contas\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — conta de recebimento: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "cadastrar cli",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{base_url}}/auth/register",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"email\": \"{{cli_email}}\", \"password\": \"Senha@123\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.collectionVariables.set('cli_email', 'contas_cli_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '@vupth.test');"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — cadastrar cli: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "entrar (cli)",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{base_url}}/auth/login",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"email\": \"{{cli_email}}\", \"password\": \"Senha@123\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — entrar (cli): 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "pm.collectionVariables.set('cli_token', pm.response.json().tokens.access_token); pm.collectionVariables.set('cli_refresh', pm.response.json().tokens.refresh_token); pm.collectionVariables.set('cli_id', pm.response.json().user.id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "perfil (cli)",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{cli_token}}"
+     }
+    ],
+    "url": "{{base_url}}/profile/general-infos",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"first_name\": \"Cliente\", \"last_name\": \"Contas\", \"phone\": \"11999990002\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — perfil (cli): 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "multa de 5,00",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{cli_token}}"
+     }
+    ],
+    "url": "{{base_url}}/test/penalties",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "if (!(passo.fine)) pm.execution.skipRequest();"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — multa de 5,00: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "ativar o cupom",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{cli_token}}"
+     }
+    ],
+    "url": "{{base_url}}/campaigns/redeem",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"code\":\"CONTAS{{cupom}}\"}"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "pm.collectionVariables.set('cupom_id', '');",
+       "pm.collectionVariables.set('cupom', passo.coupon || '');",
+       "if (!passo.coupon) pm.execution.skipRequest();"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — ativar o cupom: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+       "pm.collectionVariables.set('cupom_id', pm.response.json().id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "entrar na fila",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{cli_token}}"
+     }
+    ],
+    "url": "{{base_url}}/attendances",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{{corpo}}"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const c = { professionalId: pm.collectionVariables.get('pro_id'), establishmentId: pm.collectionVariables.get('estab'), serviceItemIds: [pm.collectionVariables.get('servico')], scheduledTime: new Date().toISOString() };",
+       "if (pm.collectionVariables.get('cupom_id')) c.coupon_campaign_id = pm.collectionVariables.get('cupom_id');",
+       "pm.collectionVariables.set('corpo', JSON.stringify(c));"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — entrar na fila: 201', () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+       "pm.collectionVariables.set('atend', pm.response.json().id);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "iniciar",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/attendances/{{atend}}/start",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — iniciar: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "finalizar",
+   "request": {
+    "method": "PATCH",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/attendances/{{atend}}/finish",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — finalizar: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "o cliente abre o pagamento",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{cli_token}}"
+     }
+    ],
+    "url": "{{base_url}}/attendances/{{atend}}/payment",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "if (!(passo.via === 'APP' || passo.open)) pm.execution.skipRequest();"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — o cliente abre o pagamento: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "const igual = (nome, veio, esperado) => pm.test(rotulo + ' — ' + nome + ' = ' + esperado, () => pm.expect(Number(veio)).to.be.closeTo(esperado, 0.001));",
+       "igual('o cliente paga', pm.response.json().amount, passo.amount);",
+       "const pix = JSON.stringify(pm.response.json()).match(/pay_contas_\\d+/);",
+       "pm.test(rotulo + ' — a cobranca do Asaas nasceu', () => pm.expect(pix).to.not.equal(null));",
+       "pm.collectionVariables.set('cobranca', pix ? pix[0] : 'nenhuma');"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "o split que o Asaas recebeu",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{asaas_url}}/payments/{{cobranca}}",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "if (!(passo.via === 'APP' || passo.open)) pm.execution.skipRequest();"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — o split que o Asaas recebeu: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "const igual = (nome, veio, esperado) => pm.test(rotulo + ' — ' + nome + ' = ' + esperado, () => pm.expect(Number(veio)).to.be.closeTo(esperado, 0.001));",
+       "const c = pm.response.json();",
+       "igual('cobrado', c.value, passo.amount);",
+       "igual('split do profissional', (c.split || []).reduce((s, x) => s + x.fixedValue, 0), passo.split);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Pix recebido pelo Asaas",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "asaas-access-token",
+      "value": "{{webhook_token}}"
+     }
+    ],
+    "url": "{{base_url}}/webhooks/asaas",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{\"id\":\"evt_{{atend}}\",\"event\":\"PAYMENT_RECEIVED\",\"payment\":{\"id\":\"{{cobranca}}\",\"status\":\"RECEIVED\",\"externalReference\":\"{{atend}}\"}}"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "if (!(passo.via === 'APP')) pm.execution.skipRequest();"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — Pix recebido pelo Asaas: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Recebi por fora",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/attendances/{{atend}}/payment/confirm",
+    "auth": {
+     "type": "noauth"
+    },
+    "body": {
+     "mode": "raw",
+     "raw": "{{corpo}}"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "if (passo.via !== 'POR_FORA') pm.execution.skipRequest();",
+       "const b = {};",
+       "if (passo.method) b.method = passo.method;",
+       "if (passo.typed) b.received_amount = passo.typed;",
+       "pm.collectionVariables.set('corpo', JSON.stringify(b));"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — Recebi por fora: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a cobranca aberta foi cancelada",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "url": "{{asaas_url}}/payments/{{cobranca}}",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "prerequest",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "if (!(passo.open)) pm.execution.skipRequest();"
+      ]
+     }
+    },
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — a cobranca aberta foi cancelada: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "pm.test(rotulo + ' — ninguem paga duas vezes', () => pm.expect(pm.response.json().status).to.equal('DELETED'));"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "o pagamento do cliente",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{cli_token}}"
+     }
+    ],
+    "url": "{{base_url}}/attendances/{{atend}}/payment",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — o pagamento do cliente: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "const igual = (nome, veio, esperado) => pm.test(rotulo + ' — ' + nome + ' = ' + esperado, () => pm.expect(Number(veio)).to.be.closeTo(esperado, 0.001));",
+       "pm.test(rotulo + ' — pago', () => pm.expect(pm.response.json().status).to.equal('PAID'));",
+       "igual('o cliente pagou', pm.response.json().amount, passo.amount);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a divida",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     },
+     {
+      "key": "Authorization",
+      "value": "Bearer {{pro_token}}"
+     }
+    ],
+    "url": "{{base_url}}/professional/me/debt",
+    "auth": {
+     "type": "noauth"
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const rotulo = pm.iterationData.get('case').slice(0, 60) + ' [' + (Number(pm.collectionVariables.get('i')) + 1) + ']';",
+       "pm.test(rotulo + ' — a divida: 200', () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+       "const passo = pm.iterationData.get('steps')[Number(pm.collectionVariables.get('i'))];",
+       "const igual = (nome, veio, esperado) => pm.test(rotulo + ' — ' + nome + ' = ' + esperado, () => pm.expect(Number(veio)).to.be.closeTo(esperado, 0.001));",
+       "const d = pm.response.json();",
+       "igual('divida', d.open_amount, passo.debt);",
+       "pm.test(rotulo + ' — as linhas somam a divida', () => pm.expect(d.items.reduce((s, x) => s + x.amount, 0)).to.be.closeTo(passo.debt, 0.001));",
+       "if (passo.over !== undefined) pm.test(rotulo + ' — avisa o limite: ' + passo.over, () => pm.expect(d.over_limit).to.equal(passo.over));",
+       "const i = Number(pm.collectionVariables.get('i')) + 1;",
+       "if (i < pm.iterationData.get('steps').length) { pm.collectionVariables.set('i', i); pm.execution.setNextRequest('cadastrar cli'); }"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "variable": [
+  {
+   "key": "base_url",
+   "value": "http://localhost:8080"
+  },
+  {
+   "key": "asaas_url",
+   "value": "http://localhost:9099/sandbox/v3"
+  },
+  {
+   "key": "webhook_token",
+   "value": "token-falso-do-testar-sh"
+  }
+ ]
+}
