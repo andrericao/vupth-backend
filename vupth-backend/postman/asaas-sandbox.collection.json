@@ -1,7 +1,7 @@
 {
  "info": {
   "name": "VUPTH — Asaas sandbox: passo a passo do admin (newman-asaas)",
-  "description": "Executa DE VERDADE, contra o sandbox do Asaas no Render, o passo a passo do admin (orquestrador, passo O). Separada do postman/collection.json (depende de rede, da chave e de um token de ADMIN). O token vem pela variavel ADMIN_TOKEN (login pelo Authorize do Swagger) e NUNCA fica no repositorio. Duas pastas: '1 montar' (agora) e '2 verificar' (depois de simular o pagamento das cobrancas no painel do Asaas). Rode com asaas-sandbox.sh.",
+  "description": "Executa DE VERDADE, contra o sandbox do Asaas no Render, o passo a passo do admin (orquestrador, passo O). Separada do postman/collection.json (depende de rede, da chave e de um token de ADMIN). O token vem pela variavel ADMIN_TOKEN (login pelo Authorize do Swagger) e NUNCA fica no repositorio. Duas pastas: '1 montar' (agora) e '2 verificar' (depois de simular o pagamento das cobrancas no painel do Asaas). Rode com scripts/asaas-sandbox.sh.",
   "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
  },
  "item": [
@@ -16,7 +16,7 @@
        "script": {
         "type": "text/javascript",
         "exec": [
-         "pm.test(\"ADMIN_TOKEN veio pela variavel (o login e do Authorize do Swagger; o token nunca vai ao repositorio)\", () => pm.expect(pm.variables.get(\"ADMIN_TOKEN\"), \"passe ADMIN_TOKEN (use asaas-sandbox.sh)\").to.be.a(\"string\").and.not.empty);",
+         "pm.test(\"ADMIN_TOKEN veio pela variavel (o login e do Authorize do Swagger; o token nunca vai ao repositorio)\", () => pm.expect(pm.variables.get(\"ADMIN_TOKEN\"), \"passe ADMIN_TOKEN (use scripts/asaas-sandbox.sh)\").to.be.a(\"string\").and.not.empty);",
          "pm.test(\"staging acordado (readiness UP)\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql(\"UP\"); });"
         ]
        }
@@ -2140,7 +2140,7 @@
        "script": {
         "type": "text/javascript",
         "exec": [
-         "console.log(\"PAGUE AS 3 COBRANCAS PIX DE ATENDIMENTO (e as avulsas, se quiser) NO PAINEL DO ASAAS SANDBOX: simule o pagamento, espere o aviso (webhook) e rode: bash asaas-sandbox.sh verificar\");",
+         "console.log(\"PAGUE AS 3 COBRANCAS PIX DE ATENDIMENTO (e as avulsas, se quiser) NO PAINEL DO ASAAS SANDBOX: simule o pagamento, espere o aviso (webhook) e rode: bash scripts/asaas-sandbox.sh verificar\");",
          "pm.test(\"montagem pronta\", () => pm.response.to.have.status(200));"
         ]
        }
@@ -2175,7 +2175,7 @@
         "type": "text/javascript",
         "exec": [
          "pm.test(\"ADMIN_TOKEN fornecido\", () => pm.expect(pm.variables.get(\"ADMIN_TOKEN\")).to.be.a(\"string\").and.not.empty);",
-         "pm.test(\"a montagem rodou antes (arquivo de estado .asaas-state.json)\", () => pm.expect(pm.environment.get(\"ca_attendance_id\"), \"rode primeiro: bash asaas-sandbox.sh\").to.be.a(\"string\"));",
+         "pm.test(\"a montagem rodou antes (arquivo de estado .asaas-state.json)\", () => pm.expect(pm.environment.get(\"ca_attendance_id\"), \"rode primeiro: bash scripts/asaas-sandbox.sh\").to.be.a(\"string\"));",
          "pm.test(\"staging acordado\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
         ]
        }
