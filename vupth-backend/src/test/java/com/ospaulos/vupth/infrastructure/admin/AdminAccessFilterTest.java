@@ -23,6 +23,8 @@ class AdminAccessFilterTest {
         assertThat(AdminPermission.forPath("/admin/finance")).isEqualTo(AdminPermission.FINANCE);
         assertThat(AdminPermission.forPath("/admin/referrals/payouts")).isEqualTo(AdminPermission.FINANCE);
         assertThat(AdminPermission.forPath("/admin/test-accounts")).isEqualTo(AdminPermission.FINANCE);
+        assertThat(AdminPermission.forPath("/admin/investigate")).isEqualTo(AdminPermission.FINANCE);
+        assertThat(AdminPermission.forPath("/admin/investigate/resolve")).isEqualTo(AdminPermission.FINANCE);
         assertThat(AdminPermission.forPath("/admin/campaigns/1")).isEqualTo(AdminPermission.CAMPAIGNS);
         assertThat(AdminPermission.forPath("/admin/exemptions")).isEqualTo(AdminPermission.CAMPAIGNS);
         assertThat(AdminPermission.forPath("/admin/support/article-votes")).isEqualTo(AdminPermission.SUPPORT);
