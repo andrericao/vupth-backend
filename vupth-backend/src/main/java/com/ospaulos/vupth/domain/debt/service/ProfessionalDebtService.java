@@ -205,10 +205,7 @@ public class ProfessionalDebtService {
             return new Item(d.getAttendanceId(), d.getAmount(), d.getOrigin(), d.getStatus(), d.isSimulated(), d.getCreatedAt(),
                     List.of(), null, null, null, null, null, abatement ? null : d.getAmount(), null, d.getSettledAt());
         }
-        List<String> services = a.getServiceItems() == null ? List.of() : a.getServiceItems().stream()
-                .map(s -> s.getCustomName() != null && !s.getCustomName().isBlank() ? s.getCustomName()
-                        : s.getServiceItemType() != null ? s.getServiceItemType().getDisplayName() : null)
-                .filter(java.util.Objects::nonNull).toList();
+        List<String> services = serviceNames(a);
         String client = a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName();
         OffsetDateTime at = a.getStartTime() != null ? a.getStartTime() : a.getScheduledTime();
         BigDecimal paid = a.getReceivedAmount() != null ? a.getReceivedAmount() : a.getAmountDue();
@@ -216,6 +213,13 @@ public class ProfessionalDebtService {
         return new Item(d.getAttendanceId(), d.getAmount(), d.getOrigin(), d.getStatus(), d.isSimulated(), d.getCreatedAt(),
                 services, client, at, paid, a.getPaymentMethod(), share, abatement ? null : d.getAmount(),
                 abatement ? a.getPaymentConfirmedAt() : null, d.getSettledAt());
+    }
+
+    static List<String> serviceNames(Attendance a) {
+        return a.getServiceItems() == null ? List.of() : a.getServiceItems().stream()
+                .map(s -> s.getCustomName() != null && !s.getCustomName().isBlank() ? s.getCustomName()
+                        : s.getServiceItemType() != null ? s.getServiceItemType().getDisplayName() : null)
+                .filter(java.util.Objects::nonNull).toList();
     }
 
     private List<Item> withAttendances(List<ProfessionalDebt> rows) {

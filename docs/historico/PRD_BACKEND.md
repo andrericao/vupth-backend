@@ -2768,6 +2768,21 @@ Só no staging: monta a conta de teste do Saldo, para o Maestro. Na produção a
 
 ---
 
+### GET /admin/debts/{professionalId} (divida-detalhada-para-o-painel, DEC-420 e DEC-427)
+O saldo em aberto de um profissional, separado. Mesmo total do `GET /admin/debts`, que nao muda.
+
+**Acesso:** painel, com a permissao FINANCE ou o dono (os outros → 403)
+
+**200:** `professional_id`, `real` e `simulated`. Cada parte: `total`, `penalty_amount` (multa por fora), `app_amount` (valor do app), `abated_amount` (abatimentos ja pagos) e `items[]`, do mais novo ao mais antigo: `appointment_id`, `attendance_at`, `service_names`, `paid_amount`, `payment_method`, `penalty_amount`, `app_amount`, `abated_amount`, `created_at`.
+
+- Multa + valor do app − abatimentos = total, sempre. Os tres valores vem positivos.
+- Sem o nome do cliente: o Suporte acha o caso pelo `appointment_id`.
+- Sem divida: zeros e listas vazias.
+
+**Testes:** `DebtDetailServiceTest` + `DebtIntegrationTest` + Postman (403)
+
+---
+
 ### GET /admin/investigate e POST /admin/investigate/resolve (eventos-para-investigar, BAK-14, DEC-416)
 O que e realmente estranho nos pagamentos do Asaas, so para olhar: sem alerta e sem corrigir nada. Sai dos avisos que o webhook ja guarda (`asaas_event`) e do atendimento da cobranca.
 
