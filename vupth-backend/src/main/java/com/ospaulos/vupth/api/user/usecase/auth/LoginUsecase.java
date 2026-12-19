@@ -63,9 +63,9 @@ public class LoginUsecase {
 
         BaseUser user = userDetails.getUser();
 
-        String accessToken = providerToken.createToken(userDetails);
-
         RefreshToken refreshToken = refreshTokenProvider.createRefreshToken(user);
+
+        String accessToken = providerToken.createToken(userDetails, refreshToken.getSessionId());
 
         Long refreshExpiresIn = Duration.between(
                 OffsetDateTime.now(), refreshToken.getExpiryDate()

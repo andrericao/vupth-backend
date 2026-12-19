@@ -44,6 +44,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class RefreshTokenUseCaseTest {
 
+    private static final UUID SESSION = UUID.randomUUID();
+
     @Mock RefreshTokenProvider refreshTokenProvider;
     @Mock JwtTokenProvider jwtTokenProvider;
     @Mock UserRepository userRepository;
@@ -62,6 +64,7 @@ class RefreshTokenUseCaseTest {
         // lastTokenCleanupAt is null → cleanupOlderTokens will call userRepository.save
 
         oldToken = RefreshToken.builder()
+                .sessionId(SESSION)
                 .id(UUID.randomUUID())
                 .token("old-refresh-token")
                 .user(user)
@@ -69,6 +72,7 @@ class RefreshTokenUseCaseTest {
                 .build();
 
         newToken = RefreshToken.builder()
+                .sessionId(SESSION)
                 .id(UUID.randomUUID())
                 .token("new-refresh-token")
                 .user(user)
@@ -82,8 +86,8 @@ class RefreshTokenUseCaseTest {
         // verifyExpiration returns RefreshToken (not void) — cannot use doNothing()
         when(refreshTokenProvider.findByToken("old-refresh-token")).thenReturn(Optional.of(oldToken));
         when(refreshTokenProvider.verifyExpiration(oldToken)).thenReturn(oldToken);
-        when(refreshTokenProvider.createRefreshToken(user)).thenReturn(newToken);
-        when(jwtTokenProvider.createTokenFromUser(user)).thenReturn("new-access-token");
+        when(refreshTokenProvider.createRefreshToken(user, SESSION)).thenReturn(newToken);
+        when(jwtTokenProvider.createTokenFromUser(user, SESSION)).thenReturn("new-access-token");
         // cleanupOlderTokens: lastTokenCleanupAt == null → refreshTokenProvider.cleanupOldTokens + userRepository.save
         doNothing().when(refreshTokenProvider).cleanupOldTokens(user);
         when(userRepository.save(user)).thenReturn(user);
@@ -99,8 +103,8 @@ class RefreshTokenUseCaseTest {
         // O apresentado continua sendo revogado; o que mudou e que agora ele aponta para o sucessor
         // — e esse elo e o que sustenta a janela de graca da corrida de refresh.
         verify(refreshTokenProvider).revokeReplacedBy(oldToken, newToken);
-        verify(refreshTokenProvider).createRefreshToken(user);
-        verify(jwtTokenProvider).createTokenFromUser(user);
+        verify(refreshTokenProvider).createRefreshToken(user, SESSION);
+        verify(jwtTokenProvider).createTokenFromUser(user, SESSION);
     }
 
     @Test
@@ -112,8 +116,8 @@ class RefreshTokenUseCaseTest {
                 refreshTokenUseCase.execute(new RefreshTokenRequest("token-invalido")))
                 .isInstanceOf(RefreshTokenInvalidException.class);
 
-        verify(refreshTokenProvider, never()).createRefreshToken(any());
-        verify(jwtTokenProvider, never()).createTokenFromUser(any());
+        verify(refreshTokenProvider, never()).createRefreshToken(any(), any());
+        verify(jwtTokenProvider, never()).createTokenFromUser(any(), any());
     }
 
     @Test
@@ -128,6 +132,6 @@ class RefreshTokenUseCaseTest {
                 .isInstanceOf(RefreshTokenInvalidException.class);
 
         verify(refreshTokenProvider, never()).revokeReplacedBy(any(), any());
-        verify(refreshTokenProvider, never()).createRefreshToken(any());
+        verify(refreshTokenProvider, never()).createRefreshToken(any(), any());
     }
 }

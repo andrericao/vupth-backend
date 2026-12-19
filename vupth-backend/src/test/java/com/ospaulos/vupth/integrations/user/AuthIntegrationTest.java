@@ -358,17 +358,15 @@ class AuthIntegrationTest {
 
     @Test
     @Order(31)
-    @DisplayName("POST /auth/logout — 422 missing refresh_token field")
+    @DisplayName("POST /auth/logout — 422 corpo sem refresh_token")
     void logout_missingToken_validation() throws Exception {
-        log.info("[Auth] logout_missingToken_validation");
+        var other = com.ospaulos.vupth.integrations.utils.TestUserUtils.registerAndLoginUser(mvc, mapper, new Faker());
 
         mvc.perform(post("/auth/logout")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", accessToken != null ? accessToken : "Bearer dummy")
+                        .header("Authorization", other.token())
                         .content("{}"))
-                .andExpect(result ->
-                        assertThat(result.getResponse().getStatus()).isIn(400, 422))
-                .andDo(print());
+                .andExpect(status().isUnprocessableEntity());
     }
 
     @AfterAll

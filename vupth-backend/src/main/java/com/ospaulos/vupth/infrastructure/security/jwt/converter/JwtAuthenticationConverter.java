@@ -23,6 +23,7 @@ import java.util.UUID;
 public class JwtAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private final UserRepository repository;
+    private final com.ospaulos.vupth.domain.refreshToken.repository.RefreshTokenRepository refreshTokens;
 
     /** O token de teste (token-de-teste-sandbox): sem ele (testes de unidade) nenhum token de teste e aceito. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -56,7 +57,16 @@ public class JwtAuthenticationConverter implements Converter<Jwt, AbstractAuthen
                 throw new DisabledException("Account is disabled: " + id);
             }
 
-            UserDetailsImpl userDetails = new UserDetailsImpl(user);
+            // DEC-419: saiu da conta, o token de acesso morre na hora, sem esperar a 1 h dele. Token sem sessao (emitido antes
+            // desta versao, do painel ou de teste) segue como antes: vale ate vencer.
+            String sid = jwt.getClaimAsString(com.ospaulos.vupth.infrastructure.security.jwt.token.JwtTokenProvider.SESSION_CLAIM);
+            UUID sessionId = sid == null ? null : UUID.fromString(sid);
+            if (sessionId != null && refreshTokens.isSessionEnded(sessionId)) {
+                log.warn("[JWT] Rejected token of an ended session id={}", id);
+                throw new DisabledException("Session ended");
+            }
+
+            UserDetailsImpl userDetails = new UserDetailsImpl(user, sessionId);
 
             log.info("JWT CONVERTER END - id: {}", id);
 

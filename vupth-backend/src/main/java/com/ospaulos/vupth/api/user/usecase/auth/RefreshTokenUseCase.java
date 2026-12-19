@@ -70,7 +70,7 @@ public class RefreshTokenUseCase {
 
         cleanupOlderTokens(user);
 
-        RefreshToken newRefreshToken = refreshTokenProvider.createRefreshToken(user);
+        RefreshToken newRefreshToken = refreshTokenProvider.createRefreshToken(user, presented.getSessionId());
         refreshTokenProvider.revokeReplacedBy(presented, newRefreshToken);
 
         return respond(newRefreshToken, user);
@@ -106,7 +106,7 @@ public class RefreshTokenUseCase {
      * antes da hora — errava sempre para menos, e o erro crescia a cada refresh.</p>
      */
     private RefreshTokenResponse respond(RefreshToken refreshToken, BaseUser user) {
-        String accessToken = jwtTokenProvider.createTokenFromUser(user);
+        String accessToken = jwtTokenProvider.createTokenFromUser(user, refreshToken.getSessionId());
 
         long refreshExpiresIn = Duration.between(
                 OffsetDateTime.now(), refreshToken.getExpiryDate()

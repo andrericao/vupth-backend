@@ -82,15 +82,15 @@ class LoginUseCaseTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(auth);
 
-        when(providerToken.createToken(userDetails)).thenReturn("access-token-xyz");
-
         RefreshToken refreshToken = RefreshToken.builder()
                 .id(UUID.randomUUID())
                 .token("refresh-token-abc")
+                .sessionId(UUID.randomUUID())
                 .user(user)
                 .expiryDate(OffsetDateTime.now().plusDays(7))
                 .build();
         when(refreshTokenProvider.createRefreshToken(user)).thenReturn(refreshToken);
+        when(providerToken.createToken(userDetails, refreshToken.getSessionId())).thenReturn("access-token-xyz");
 
         UserProfileGeneralInfosResponse profile = mock(UserProfileGeneralInfosResponse.class);
         when(userMapper.toGeneralInfosUserResponse(user)).thenReturn(profile);
@@ -103,7 +103,7 @@ class LoginUseCaseTest {
         assertThat(result.tokens().refreshToken()).isEqualTo("refresh-token-abc");
         assertThat(result.user()).isEqualTo(profile);
 
-        verify(providerToken).createToken(userDetails);
+        verify(providerToken).createToken(userDetails, refreshToken.getSessionId());
         verify(refreshTokenProvider).createRefreshToken(user);
         verify(userMapper).toGeneralInfosUserResponse(user);
     }
@@ -118,7 +118,7 @@ class LoginUseCaseTest {
                 loginUsecase.executeLogin(new LoginRequest("user@example.com", "wrong")))
                 .isInstanceOf(BadCredentialsException.class);
 
-        verify(providerToken, never()).createToken(any());
+        verify(providerToken, never()).createToken(any(), any());
         verify(refreshTokenProvider, never()).createRefreshToken(any());
     }
 

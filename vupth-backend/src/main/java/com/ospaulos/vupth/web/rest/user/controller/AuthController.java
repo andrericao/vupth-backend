@@ -21,6 +21,7 @@ import com.ospaulos.vupth.api.user.usecase.auth.RefreshTokenUseCase;
 import com.ospaulos.vupth.api.user.usecase.auth.ResetPasswordUseCase;
 import com.ospaulos.vupth.api.user.usecase.profile.RegisterUseCase;
 import com.ospaulos.vupth.domain.access.service.AccessLogService;
+import com.ospaulos.vupth.infrastructure.security.jwt.filter.UserDetailsImpl;
 import com.ospaulos.vupth.infrastructure.web.AccessOrigin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -28,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -122,8 +124,9 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest request){
-        logoutUseCase.execute(request);
+    public ResponseEntity<Void> logout(@Valid @RequestBody(required = false) LogoutRequest request,
+                                       @AuthenticationPrincipal UserDetailsImpl user){
+        logoutUseCase.execute(request, user.getSessionId());
         return ResponseEntity.noContent().build();
     }
 
