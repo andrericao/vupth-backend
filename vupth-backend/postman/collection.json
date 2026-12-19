@@ -32217,6 +32217,9 @@
         "profile",
         "me"
        ]
+      },
+      "auth": {
+       "type": "noauth"
       }
      }
     },
