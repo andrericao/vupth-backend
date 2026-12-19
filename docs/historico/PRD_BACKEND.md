@@ -2786,7 +2786,7 @@ O saldo em aberto de um profissional, separado. Mesmo total do `GET /admin/debts
 ### GET /admin/investigate e POST /admin/investigate/resolve (eventos-para-investigar, BAK-14, DEC-416)
 O que e realmente estranho nos pagamentos do Asaas, so para olhar: sem alerta e sem corrigir nada. Sai dos avisos que o webhook ja guarda (`asaas_event`) e do atendimento da cobranca.
 
-**Acesso:** ADMIN (sem o papel → 403)
+**Acesso:** painel, com a permissao FINANCE (DEC-422) ou o dono (os outros → 403). O estorno segue so do dono.
 
 **GET**, filtros opcionais: `from`, `to` (dias inclusos; sem datas, os ultimos 30; ate 366), `type`, `status` (`OPEN` ou `RESOLVED`), `page`, `size` (padrao 20, maximo 100). **200:** `from`, `to`, `page`, `size`, `total` e `items[]`, da mais nova a mais antiga: `type`, `date`, `reason` (texto pronto), `amount` (a cobranca), `professional_amount` (a parte dele, se gravada), `professional_id`, `professional_name`, `attendance_id`, `payment_id`, `status`, `resolved_at`, `resolved_by`, `note`. Cobranca sem atendimento: os campos do profissional e do atendimento vem nulos.
 
