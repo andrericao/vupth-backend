@@ -293,6 +293,24 @@ class DebtIntegrationTest {
             }
             mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.open_amount").value(total.doubleValue()));
+
+            // DEC-420/427: o Painel ve o mesmo total, separado: 61,00 de multas e o resto do app; sem o nome do cliente
+            mvc.perform(get("/admin/debts/{id}", professionalId).header("Authorization", ownerToken)).andExpect(status().isForbidden());
+            var admin = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+            BaseUser base = userRepository.findById(UUID.fromString(admin.id())).orElseThrow();
+            base.addRole(RoleType.ADMIN);
+            userRepository.save(base);
+            String body = mvc.perform(get("/admin/debts/{id}", professionalId).header("Authorization", admin.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.real.total").value(total.doubleValue()))
+                    .andExpect(jsonPath("$.real.penalty_amount").value(61.0))
+                    .andExpect(jsonPath("$.real.app_amount").value(total.subtract(new BigDecimal("61.00")).doubleValue()))
+                    .andExpect(jsonPath("$.real.abated_amount").value(0))
+                    .andExpect(jsonPath("$.real.items[0].appointment_id").isNotEmpty())
+                    .andExpect(jsonPath("$.real.items[0].service_names[0]").value("Corte"))
+                    .andExpect(jsonPath("$.simulated.items").isEmpty())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(body).doesNotContain("client");
         } finally {
             org.mockito.Mockito.reset(features);
         }
