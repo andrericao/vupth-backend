@@ -146,7 +146,7 @@ public class RefreshTokenProvider {
 
     @Transactional
     public void revokeAllUserTokens(UUID userId) {
-        refreshTokenRepository.deleteByUserId(userId);
+        refreshTokenRepository.deleteLiveSessionsByUserId(userId);
         if (adminSessions != null) {
             adminSessions.closeAll(userId);
         }

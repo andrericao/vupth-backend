@@ -61,7 +61,7 @@ public class JwtAuthenticationConverter implements Converter<Jwt, AbstractAuthen
             // desta versao, do painel ou de teste) segue como antes: vale ate vencer.
             String sid = jwt.getClaimAsString(com.ospaulos.vupth.infrastructure.security.jwt.token.JwtTokenProvider.SESSION_CLAIM);
             UUID sessionId = sid == null ? null : UUID.fromString(sid);
-            if (sessionId != null && !refreshTokens.isSessionAlive(sessionId, java.time.OffsetDateTime.now())) {
+            if (sessionId != null && refreshTokens.isSessionEnded(sessionId)) {
                 log.warn("[JWT] Rejected token of an ended session id={}", id);
                 throw new DisabledException("Session ended");
             }

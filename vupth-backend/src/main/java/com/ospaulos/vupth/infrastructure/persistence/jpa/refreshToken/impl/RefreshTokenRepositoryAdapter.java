@@ -67,8 +67,13 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
     }
 
     @Override
-    public boolean isSessionAlive(UUID sessionId, OffsetDateTime now){
-        return jpaRepository.isSessionAlive(sessionId, now);
+    public boolean isSessionEnded(UUID sessionId){
+        return jpaRepository.isSessionEnded(sessionId);
+    }
+
+    @Override
+    public void deleteLiveSessionsByUserId(UUID userId){
+        jpaRepository.deleteLiveSessionsByUserId(userId);
     }
 
     @Override

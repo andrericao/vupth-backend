@@ -337,20 +337,15 @@ class ProfileIntegrationTest {
         String newEmail = faker.internet().emailAddress();
         log.info("[Profile] updateEmail_success — newEmail={}", newEmail);
 
-        MvcResult result = mvc.perform(patch("/profile/update-email/me")
+        mvc.perform(patch("/profile/update-email/me")
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", token)
                         .content(mapper.writeValueAsString(new EmailRequest(newEmail))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.id").value(id))
                 .andExpect(jsonPath("$.user.email", is(not(email))))
-                .andDo(print())
-                .andReturn();
+                .andDo(print());
 
-        // DEC-419: a troca encerra todas as sessoes; o token antigo da 401 na hora e vale o que veio na resposta, como nos apps
-        mvc.perform(get("/profile/me").header("Authorization", token)).andExpect(status().isUnauthorized());
-        this.token = "Bearer " + new JSONObject(result.getResponse().getContentAsString())
-                .getJSONObject("tokens").getString("access_token");
         this.email = newEmail;
         log.info("[Profile] updateEmail_success — email updated to {}", this.email);
     }

@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -236,5 +237,27 @@ class MultiDeviceSessionIntegrationTest {
                 .andExpect(status().isNoContent());
         assertThat(me(corpoNulo.accessToken())).isEqualTo(401);
         assertThat(refresh(corpoNulo.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @Order(70)
+    @DisplayName("trocar a senha nao muda o token de acesso dos outros aparelhos; quem ja tinha saido continua recusado")
+    void passwordChangeKeepsTheOldBehavior() throws Exception {
+        Sessao saiu = login();
+        Sessao renovou = login();
+        Sessao trocou = login();
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + saiu.accessToken())).andExpect(status().isNoContent());
+        String renovado = new JSONObject(refresh(renovou.refreshToken()).getResponse().getContentAsString()).getString("refresh_token");
+
+        String nova = "Nova@" + password;
+        mvc.perform(patch("/profile/update-password/me").header("Authorization", "Bearer " + trocou.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"current_password\":" + JSONObject.quote(password) + ",\"password\":" + JSONObject.quote(nova) + "}"))
+                .andExpect(status().isOk());
+        password = nova;
+
+        assertThat(me(renovou.accessToken())).as("ate vencer, como antes da DEC-419").isEqualTo(200);
+        assertThat(refresh(renovado).getResponse().getStatus()).as("a renovacao cai, como antes").isEqualTo(401);
+        assertThat(me(saiu.accessToken())).as("quem saiu nao volta").isEqualTo(401);
     }
 }

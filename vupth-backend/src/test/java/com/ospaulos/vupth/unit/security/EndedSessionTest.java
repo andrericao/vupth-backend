@@ -22,8 +22,6 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -63,14 +61,14 @@ class EndedSessionTest {
     @Test
     @DisplayName("sessao viva: entra, e o pedido sabe qual e a sessao")
     void aliveSession() {
-        when(refreshTokens.isSessionAlive(eq(session), any())).thenReturn(true);
+        when(refreshTokens.isSessionEnded(session)).thenReturn(false);
         assertThat(convert(token(session)).getSessionId()).isEqualTo(session);
     }
 
     @Test
     @DisplayName("sessao encerrada: recusado (401)")
     void endedSession() {
-        when(refreshTokens.isSessionAlive(eq(session), any())).thenReturn(false);
+        when(refreshTokens.isSessionEnded(session)).thenReturn(true);
         assertThatThrownBy(() -> convert(token(session))).isInstanceOf(AuthenticationException.class);
     }
 
