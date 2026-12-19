@@ -1,0 +1,23 @@
+databaseChangeLog:
+  # sair-encerra-o-acesso (DEC-419): a sessao (um login) a que o refresh token pertence. O numero passa de um token ao sucessor na
+  # rotacao e vai tambem no token de acesso; ao sair, o servidor sabe qual sessao acabou e recusa o acesso na hora.
+  # So acrescenta: coluna anulavel (as linhas antigas ganham sessao na proxima renovacao) e indice da conferencia por pedido.
+  - changeSet:
+      id: 096-refresh-token-session
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: refresh_token
+                columnName: session_id
+      changes:
+        - addColumn:
+            tableName: refresh_token
+            columns:
+              - column: {name: session_id, type: uuid, constraints: {nullable: true}}
+        - createIndex:
+            tableName: refresh_token
+            indexName: idx_refresh_token_session_id
+            columns:
+              - column: {name: session_id}
