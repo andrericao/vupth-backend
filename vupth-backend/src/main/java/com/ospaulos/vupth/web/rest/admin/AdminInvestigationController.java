@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 
-/** A secao "Investigar" do Painel (eventos-para-investigar, DEC-416): a lista e o "marcar como resolvido". So ADMIN. */
+/** A secao "Investigar" do Painel (eventos-para-investigar, DEC-416): a lista e o "marcar como resolvido". Dono e FINANCE (DEC-422). */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/admin/investigate")
