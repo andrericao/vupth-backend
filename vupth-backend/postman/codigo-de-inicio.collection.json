@@ -1464,7 +1464,7 @@
      ]
     },
     {
-     "name": "sem codigo: start com o motivo -> 200",
+     "name": "sem codigo: start sem codigo, sem motivo -> 200",
      "request": {
       "method": "PATCH",
       "header": [
@@ -1483,7 +1483,7 @@
       "url": "{{base_url}}/attendances/{{attendance_id}}/start",
       "body": {
        "mode": "raw",
-       "raw": "{\"without_code_reason\":\"Cliente sem bateria\"}"
+       "raw": "{\"without_code\":true}"
       }
      },
      "event": [
@@ -1790,7 +1790,7 @@
      ]
     },
     {
-     "name": "descarregado, confirma: o profissional inicia sem codigo, com o motivo -> 200",
+     "name": "descarregado, confirma: o profissional inicia sem codigo, sem motivo (DEC-441) -> 200",
      "request": {
       "method": "PATCH",
       "header": [
@@ -1809,7 +1809,7 @@
       "url": "{{base_url}}/attendances/{{attendance_id}}/start",
       "body": {
        "mode": "raw",
-       "raw": "{\"without_code_reason\":\"Cliente sem bateria\"}"
+       "raw": "{\"without_code\":true}"
       }
      },
      "event": [
@@ -2178,7 +2178,7 @@
      ]
     },
     {
-     "name": "descarregado, contesta: o profissional inicia sem codigo, com o motivo -> 200",
+     "name": "descarregado, contesta: o profissional inicia sem codigo, sem motivo (DEC-441) -> 200",
      "request": {
       "method": "PATCH",
       "header": [
@@ -2197,7 +2197,7 @@
       "url": "{{base_url}}/attendances/{{attendance_id}}/start",
       "body": {
        "mode": "raw",
-       "raw": "{\"without_code_reason\":\"Cliente sem bateria\"}"
+       "raw": "{\"without_code\":true}"
       }
      },
      "event": [
