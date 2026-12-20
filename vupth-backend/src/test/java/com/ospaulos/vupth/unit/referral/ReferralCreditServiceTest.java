@@ -342,4 +342,18 @@ class ReferralCreditServiceTest {
         when(attendanceRepository.findByIdEager(attendance.getId())).thenThrow(new IllegalStateException("banco fora"));
         service.onFinished(new AttendanceFinishedEvent(attendance.getId()));
     }
+
+    @Test
+    @DisplayName("DEC-303: iniciado sem codigo, a bonificacao so vale depois que o cliente confirma; contestado, nunca")
+    void startedWithoutCodeWaitsForTheClient() {
+        referredBy(otherId);
+        attendance.setStartedWithoutCode(true);
+        service.credit(attendance.getId());
+        attendance.setStartClientConfirmed(false);
+        service.credit(attendance.getId());
+        verify(creditRepository, never()).save(any());
+        attendance.setStartClientConfirmed(true);
+        service.credit(attendance.getId());
+        verify(creditRepository).save(any());
+    }
 }

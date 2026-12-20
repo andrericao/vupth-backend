@@ -227,6 +227,8 @@ codigo() {
     || { echo "❌ docker compose nao reiniciou o backend_dev com a chave ligada"; exit 1; }
   esperar_backend
   tmp=$(mktemp)
+  docker exec -i vupth_postgres_dev psql -q -v ON_ERROR_STOP=1 -U postgres -d vupth_db_dev < scripts/codigo-cupom.sql >"$tmp" 2>&1 \
+    || falhou codigo "$tmp"
   newman run postman/codigo-de-inicio.collection.json --env-var "base_url=http://localhost:8080" --reporters cli 2>&1 | tee "$tmp"
   [[ ${PIPESTATUS[0]} -eq 0 ]] || falhou codigo "$tmp"
   rm -f "$tmp"

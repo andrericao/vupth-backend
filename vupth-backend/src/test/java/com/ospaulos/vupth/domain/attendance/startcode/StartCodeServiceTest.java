@@ -1,7 +1,12 @@
 package com.ospaulos.vupth.domain.attendance.startcode;
 
+import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
+import com.ospaulos.vupth.domain.campaign.service.CouponCreditService;
+import com.ospaulos.vupth.domain.client.model.Client;
+import com.ospaulos.vupth.domain.referral.service.ReferralCreditService;
+import com.ospaulos.vupth.domain.user.model.BaseUser;
 import com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher;
 import com.ospaulos.vupth.infrastructure.websocket.QueueWebSocketPublisher;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,5 +60,32 @@ class StartCodeServiceTest {
         assertThat(service.check(id, null, null)).isFalse();
         ReflectionTestUtils.setField(service, "required", true);
         assertThatThrownBy(() -> service.check(id, null, " ")).extracting("code").isEqualTo("START_CODE_REQUIRED");
+    }
+
+    @Test
+    @DisplayName("DEC-439, celular descarregado: corte ja terminado, o cliente confirma depois e o cupom e a bonificacao valem; contesta, nao valem")
+    void benefitsFollowTheAnswer() {
+        CouponCreditService coupon = mock(CouponCreditService.class);
+        ReferralCreditService referral = mock(ReferralCreditService.class);
+        ReflectionTestUtils.setField(service, "couponCreditService", coupon);
+        ReflectionTestUtils.setField(service, "referralCreditService", referral);
+        UUID clientId = UUID.randomUUID();
+        BaseUser user = new BaseUser();
+        user.setId(clientId);
+        attendance.setClient(new Client(user));
+        attendance.setStatus(AttendanceStatus.FINISHED);
+        service.markStartedWithoutCode(id, "Cliente sem bateria");
+        assertThat(attendance.benefitsOnHold()).isTrue();
+
+        service.confirm(id, clientId, false);
+        assertThat(attendance.benefitsOnHold()).isTrue();
+        verifyNoInteractions(coupon, referral);
+        assertThatThrownBy(() -> service.confirm(id, clientId, true)).extracting("code").isEqualTo("START_CONFIRMATION_NOT_PENDING");
+
+        attendance.setStartClientConfirmed(null);
+        service.confirm(id, clientId, true);
+        assertThat(attendance.benefitsOnHold()).isFalse();
+        verify(coupon).credit(id);
+        verify(referral).credit(id);
     }
 }
