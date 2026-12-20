@@ -393,9 +393,10 @@ public class AttendanceController {
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
         log.info("ATTENDANCE CONTROLLER START {} by user={}", attendanceId, principal.getUserId());
-        // codigo-de-inicio (DEC-303): confere o codigo (ou aceita o motivo) antes de iniciar; 422 com o codigo da recusa
+        // codigo-de-inicio (DEC-303): confere o codigo antes de iniciar (ou aceita o inicio sem codigo, sem motivo, DEC-441); 422 com o codigo da recusa
         String reason = body == null ? null : body.withoutCodeReason();
-        boolean withoutCode = startCodeService.check(attendanceId, body == null ? null : body.code(), reason);
+        boolean withoutCode = startCodeService.check(attendanceId, body == null ? null : body.code(),
+                body != null && Boolean.TRUE.equals(body.withoutCode()), reason);
 
         // Pass principal.getUserId() directly — ProfessionalServiceImpl validates ownership.
         // Avoids triggering a lazy proxy load on attendance.getProfessional() outside a TX.
@@ -424,8 +425,9 @@ public class AttendanceController {
         return ResponseEntity.ok(response);
     }
 
-    /** Corpo opcional do inicio (DEC-303): o codigo que o cliente informou, ou o motivo de iniciar sem ele. */
-    public record StartBody(String code, @com.fasterxml.jackson.annotation.JsonProperty("without_code_reason") String withoutCodeReason) {
+    /** Corpo opcional do inicio (DEC-303): o codigo que o cliente informou. Ou {@code without_code: true}, sem motivo (DEC-441); o motivo do Partner antigo segue aceito. */
+    public record StartBody(String code, @com.fasterxml.jackson.annotation.JsonProperty("without_code") Boolean withoutCode,
+                            @com.fasterxml.jackson.annotation.JsonProperty("without_code_reason") String withoutCodeReason) {
     }
 
     /** GET /attendances/{id}/start-code (DEC-303) — o codigo de 3 digitos do atendimento, so para o cliente dele. */

@@ -113,7 +113,7 @@ class StartCodeIntegrationTest {
 
     @Test
     @Order(20)
-    @DisplayName("sem codigo nem motivo: 422 START_CODE_REQUIRED; codigo errado: 422 START_CODE_INVALID; o certo inicia")
+    @DisplayName("sem codigo nem a escolha de iniciar sem ele: 422 START_CODE_REQUIRED; codigo errado: 422 START_CODE_INVALID; o certo inicia")
     void startWithCode() throws Exception {
         start(firstId, null).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("START_CODE_REQUIRED"));
@@ -129,13 +129,13 @@ class StartCodeIntegrationTest {
 
     @Test
     @Order(30)
-    @DisplayName("iniciar sem codigo com motivo: o cliente confirma uma vez so; o profissional nao responde por ele")
+    @DisplayName("iniciar sem codigo, sem motivo (DEC-441): o cliente confirma uma vez so; o profissional nao responde por ele")
     void startWithoutCode() throws Exception {
         mvc.perform(get("/attendances/{id}/start-code", secondId).header("Authorization", secondToken)).andExpect(status().isOk());
-        start(secondId, "{\"without_code_reason\":\"Cliente sem bateria\"}").andExpect(status().isOk());
+        start(secondId, "{\"without_code\":true}").andExpect(status().isOk());
         var a = attendanceRepository.findById(UUID.fromString(secondId)).orElseThrow();
         assertThat(a.isStartedWithoutCode()).isTrue();
-        assertThat(a.getStartWithoutCodeReason()).isEqualTo("Cliente sem bateria");
+        assertThat(a.getStartWithoutCodeReason()).isNull();
         assertThat(a.benefitsOnHold()).isTrue();
 
         mvc.perform(post("/attendances/{id}/start-confirmation", secondId).header("Authorization", profToken)
