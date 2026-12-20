@@ -70,7 +70,11 @@ public class CouponCreditService {
         }
     }
 
-    /** Cria o credito do desconto do corte concluido, uma vez so. */
+    /**
+     * Cria o credito do desconto do corte concluido, uma vez so.
+     * Transacao propria: a confirmacao do inicio sem codigo (DEC-303) chama daqui depois do commit, e sem ela o credito nao era gravado.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void credit(UUID attendanceId) {
         Attendance a = attendanceRepository.findByIdEager(attendanceId).orElse(null);
         if (a == null || a.getStatus() != AttendanceStatus.FINISHED || a.getCouponCampaignId() == null

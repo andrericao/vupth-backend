@@ -104,7 +104,11 @@ public class ReferralCreditService {
         }
     }
 
-    /** Cria o credito, se o corte for o primeiro concluido de um cliente indicado e houver campanha que valha. */
+    /**
+     * Cria o credito, se o corte for o primeiro concluido de um cliente indicado e houver campanha que valha.
+     * Transacao propria: a confirmacao do inicio sem codigo (DEC-303) chama daqui depois do commit, e sem ela o credito nao era gravado.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void credit(UUID attendanceId) {
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId).orElse(null);
         if (attendance == null || attendance.getClient() == null || attendance.getStatus() != AttendanceStatus.FINISHED
