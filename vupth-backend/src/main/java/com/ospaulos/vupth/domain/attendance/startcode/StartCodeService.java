@@ -25,11 +25,11 @@ import java.util.UUID;
 
 /**
  * codigo-de-inicio (DEC-303). O app do cliente pede o codigo do atendimento ({@link #codeFor}) e o guarda no aparelho; o
- * profissional o digita para iniciar. Sem celular ou bateria, "Iniciar sem codigo" com motivo: o cliente e avisado e confirma
+ * profissional o digita para iniciar. Sem celular ou bateria, "Iniciar sem codigo", sem motivo (DEC-441): o cliente e avisado e confirma
  * ou contesta; cupom, bonificacao e premio so valem com a confirmacao ({@link Attendance#benefitsOnHold()}).
  *
  * <p>Atendimento sem codigo (cliente sem o app, ou app antigo que nao pediu) inicia normal. Enquanto o Partner antigo estiver
- * nas lojas, o inicio sem corpo tambem passa ({@code vupth.start-code.required=false}); ligada, ele pede o codigo ou o motivo.</p>
+ * nas lojas, o inicio sem corpo tambem passa ({@code vupth.start-code.required=false}); ligada, ele pede o codigo ou a escolha de iniciar sem ele.</p>
  */
 @Slf4j
 @Service
@@ -73,11 +73,13 @@ public class StartCodeService {
     }
 
     /**
-     * Confere o codigo antes do inicio. Devolve {@code true} quando o inicio e sem codigo (com motivo). A tentativa errada
+     * Confere o codigo antes do inicio. Devolve {@code true} quando o profissional escolheu iniciar sem codigo:
+     * {@code withoutCode} (DEC-441, sem motivo) ou o motivo do Partner antigo. Sem codigo e sem essa escolha, com a chave ligada, 422:
+     * e assim que o app com a chave velha no cache descobre que precisa pedir o codigo. A tentativa errada
      * fica gravada mesmo com o 422.
      */
     @Transactional(noRollbackFor = StartCodeException.class)
-    public boolean check(UUID attendanceId, String code, String reason) {
+    public boolean check(UUID attendanceId, String code, boolean withoutCode, String reason) {
         Attendance a = load(attendanceId);
         if (a.getStartCode() == null) {
             return false;
@@ -96,23 +98,25 @@ public class StartCodeService {
             throw new StartCodeException(left > 0 ? "START_CODE_INVALID" : "START_CODE_LOCKED",
                     left > 0 ? "Código errado. Restam " + left + " tentativa(s)." : "Código errado muitas vezes. Use Iniciar sem código.");
         }
-        if (reason != null && !reason.isBlank()) {
+        if (withoutCode || reason != null && !reason.isBlank()) {
             return true;
         }
         if (required) {
-            throw new StartCodeException("START_CODE_REQUIRED", "Informe o código do cliente ou inicie sem código, com o motivo.");
+            throw new StartCodeException("START_CODE_REQUIRED", "Informe o código do cliente ou inicie sem código.");
         }
         log.warn("[StartCode] inicio sem codigo e sem motivo (Partner antigo) — attendance={}", attendanceId);
         return false;
     }
 
-    /** Depois do inicio sem codigo: guarda o motivo e pede a confirmacao ao cliente (WS e push). */
+    /** Depois do inicio sem codigo: guarda o motivo, se veio (Partner antigo), e pede a confirmacao ao cliente (WS e push). */
     @Transactional
     public void markStartedWithoutCode(UUID attendanceId, String reason) {
         Attendance a = load(attendanceId);
         a.setStartedWithoutCode(true);
-        String r = reason.trim().replaceAll("\\s+", " ");
-        a.setStartWithoutCodeReason(r.length() > MAX_REASON ? r.substring(0, MAX_REASON) : r);
+        if (reason != null && !reason.isBlank()) {
+            String r = reason.trim().replaceAll("\\s+", " ");
+            a.setStartWithoutCodeReason(r.length() > MAX_REASON ? r.substring(0, MAX_REASON) : r);
+        }
         attendanceRepository.save(a);
         if (a.getClient() == null) {
             return;
