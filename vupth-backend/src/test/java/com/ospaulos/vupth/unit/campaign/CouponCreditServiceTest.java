@@ -220,4 +220,20 @@ class CouponCreditServiceTest {
         verify(credits, never()).save(any());
         verify(credits, never()).delete(any());
     }
+
+    @Test
+    @DisplayName("DEC-303: iniciado sem codigo, so credita depois que o cliente confirma; contestado, nunca")
+    void startedWithoutCodeWaitsForTheClient() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, "5.00", true, false);
+        a.setStartedWithoutCode(true);
+        service.credit(a.getId());
+        service.onPaid(a);
+        a.setStartClientConfirmed(false);
+        service.credit(a.getId());
+        service.onPaid(a);
+        verify(credits, never()).save(any());
+        a.setStartClientConfirmed(true);
+        service.credit(a.getId());
+        verify(credits).save(any());
+    }
 }

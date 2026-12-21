@@ -1,0 +1,2574 @@
+{
+ "info": {
+  "name": "VUPTH - codigo de inicio (chave ligada)",
+  "schema": "https://schema.getpostman.com/json/collection/v2.0.0/collection.json",
+  "description": "Codigo de inicio com vupth.start-code.required=true (DEC-434/435). So o testar.sh roda, com o backend local reiniciado com a chave ligada; a regressao (collection.json) roda com ela desligada."
+ },
+ "auth": {
+  "type": "bearer",
+  "bearer": [
+   {
+    "key": "token",
+    "value": "{{owner_token}}",
+    "type": "string"
+   }
+  ]
+ },
+ "event": [
+  {
+   "listen": "prerequest",
+   "script": {
+    "type": "text/javascript",
+    "exec": [
+     "// DEC-157 (teste de fumaca): contas descartaveis com o padrao fumaca-<timestamp>-... (a limpeza so apaga o que for deste padrao).",
+     "// Nunca usa dinheiro real: o pagamento e o Pix manual (claim/confirm) do proprio app, sem gateway.",
+     "const ts = pm.collectionVariables.get('fumaca_ts') || String(Date.now());",
+     "pm.collectionVariables.set('fumaca_ts', ts);",
+     "for (const [k, who] of [['owner_email','owner'],['prof_email','prof'],['client_email','client']]) {",
+     "  if (!pm.collectionVariables.get(k)) pm.collectionVariables.set(k, 'fumaca-' + ts + '-' + who + '@vupth.test');",
+     "  if (!pm.collectionVariables.get(who + '_password')) pm.collectionVariables.set(who + '_password', 'Senha@123');",
+     "}",
+     "// CI (decisao de 05/10): com ci_secret (--env-var no Actions), todo request leva o header X-Vupth-CI// e passa por fora do rate limit de auth do staging/prod. Local: sem ci_secret, nada muda.const ciSecret = pm.variables.get('ci_secret');if (ciSecret) { pm.request.headers.upsert({ key: 'X-Vupth-CI', value: ciSecret }); }"
+    ]
+   }
+  }
+ ],
+ "variable": [
+  {
+   "key": "base_url",
+   "value": "http://localhost:8080"
+  },
+  {
+   "key": "owner_token",
+   "value": ""
+  },
+  {
+   "key": "owner_refresh_token",
+   "value": ""
+  },
+  {
+   "key": "client_token",
+   "value": ""
+  },
+  {
+   "key": "client_refresh_token",
+   "value": ""
+  },
+  {
+   "key": "owner_id",
+   "value": ""
+  },
+  {
+   "key": "client_id",
+   "value": ""
+  },
+  {
+   "key": "prof_professional_id",
+   "value": ""
+  },
+  {
+   "key": "owner_establishment_id",
+   "value": ""
+  },
+  {
+   "key": "service_item_id",
+   "value": ""
+  },
+  {
+   "key": "attendance_id",
+   "value": ""
+  },
+  {
+   "key": "owner_email",
+   "value": ""
+  },
+  {
+   "key": "owner_password",
+   "value": ""
+  },
+  {
+   "key": "client_email",
+   "value": ""
+  },
+  {
+   "key": "client_password",
+   "value": ""
+  },
+  {
+   "key": "prof_email",
+   "value": ""
+  },
+  {
+   "key": "prof_password",
+   "value": ""
+  },
+  {
+   "key": "prof_id",
+   "value": ""
+  },
+  {
+   "key": "prof_token",
+   "value": ""
+  },
+  {
+   "key": "prof_refresh_token",
+   "value": ""
+  },
+  {
+   "key": "attendance_id_pix",
+   "value": ""
+  },
+  {
+   "key": "fumaca_ts",
+   "value": ""
+  }
+ ],
+ "item": [
+  {
+   "name": "preparo",
+   "item": [
+    {
+     "name": "register (owner)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Prof registrado\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id presente e é string UUID\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.collectionVariables.set(\"owner_id\", r.id);",
+         "});",
+         "pm.test(\"Schema: email presente\", () => {",
+         "  pm.expect(pm.response.json().email).to.be.a(\"string\");",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "pm.collectionVariables.set(\"owner_email\", \"prof_\" + Date.now() + \"@vupth.test\");",
+         "pm.collectionVariables.set(\"owner_password\", \"Senha@123\");"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\": \"{{owner_email}}\", \"password\": \"{{owner_password}}\"}"
+      },
+      "url": "{{base_url}}/auth/register",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "login (owner)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 - Login prof OK\", () => pm.response.to.have.status(200));",
+         "pm.test(\"Schema: tokens e user presentes\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.tokens).to.have.property(\"access_token\");",
+         "  pm.collectionVariables.set(\"owner_token\", r.tokens.access_token);",
+         "  pm.collectionVariables.set(\"owner_refresh_token\", r.tokens.refresh_token);",
+         "  pm.collectionVariables.set(\"owner_id\", r.user.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\": \"{{owner_email}}\", \"password\": \"{{owner_password}}\"}"
+      },
+      "url": "{{base_url}}/auth/login",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "complete profile (owner)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 ou 204 - Profile atualizado\", () => {",
+         "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+         "});",
+         "pm.test(\"Schema: first_name, last_name e nickname presentes\", () => {",
+         "  if (pm.response.code === 200) {",
+         "    const r = pm.response.json();",
+         "    pm.expect(r).to.have.property(\"first_name\");",
+         "    pm.expect(r).to.have.property(\"last_name\");",
+         "    pm.expect(r.nickname).to.eql(\"Dedeco\");",
+         "  }",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"first_name\": \"Prof\", \"last_name\": \"Teste\", \"nickname\": \"Dedeco\", \"phone\": \"11999990001\"}"
+      },
+      "url": "{{base_url}}/profile/general-infos",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{owner_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "register (prof)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Prof registrado\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id presente\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.collectionVariables.set(\"prof_id\", r.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "pm.collectionVariables.set(\"prof_email\", \"prof_\" + Date.now() + \"@vupth.test\");",
+         "pm.collectionVariables.set(\"prof_password\", \"Senha@123\");"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\": \"{{prof_email}}\", \"password\": \"{{prof_password}}\"}"
+      },
+      "url": "{{base_url}}/auth/register",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "login (prof)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 - Login prof OK\", () => pm.response.to.have.status(200));",
+         "pm.test(\"Schema: tokens presentes\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.tokens).to.have.property(\"access_token\");",
+         "  pm.collectionVariables.set(\"prof_token\", r.tokens.access_token);",
+         "  pm.collectionVariables.set(\"prof_refresh_token\", r.tokens.refresh_token);",
+         "  pm.collectionVariables.set(\"prof_id\", r.user.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\": \"{{prof_email}}\", \"password\": \"{{prof_password}}\"}"
+      },
+      "url": "{{base_url}}/auth/login",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "quick create establishment",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Establishment criado\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id presente e é UUID\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.collectionVariables.set(\"owner_establishment_id\", r.id);",
+         "});",
+         "pm.test(\"Schema: name presente\", () => {",
+         "  pm.expect(pm.response.json().name).to.be.a(\"string\");",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\": \"Barbearia Teste {{$timestamp}}\", \"serviceType\": \"BARBER\"}"
+      },
+      "url": "{{base_url}}/establishment/quick-create",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{owner_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "owner quick-create professional (solo shop)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Owner agora também é profissional\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id presente\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\": \"Owner Profissional\", \"specialty\": \"Manager\", \"establishmentId\": \"{{owner_establishment_id}}\"}"
+      },
+      "url": "{{base_url}}/professional/quick-create",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "refresh token (OWNER + PROFESSIONAL role)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 - Refresh OK\", () => pm.response.to.have.status(200));",
+         "pm.test(\"Schema: access_token presente\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r).to.have.property(\"access_token\");",
+         "  // GUARD: só atualiza prof_token se o novo valor for um JWT válido",
+         "  const newToken = r.access_token;",
+         "  if (newToken && typeof newToken === \"string\" && newToken.length > 20) {",
+         "    pm.collectionVariables.set(\"owner_token\", newToken);",
+         "    pm.collectionVariables.set(\"owner_refresh_token\", r.refresh_token);",
+         "    console.log(\"[refresh] owner_token atualizado OK\");",
+         "  } else {",
+         "    console.warn(\"[refresh] token inválido ou vazio — prof_token NÃO sobrescrito. Valor:\", newToken);",
+         "  }",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"refresh_token\": \"{{owner_refresh_token}}\"}"
+      },
+      "url": "{{base_url}}/auth/refresh",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "horario por dia (#2): PUT semana 24h (dono)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// 24h de proposito: as pastas seguintes precisam da loja aberta a qualquer hora.",
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test('semana na ordem, segunda primeiro', () => pm.expect(b.weekly[0].day).to.eql('MONDAY'));",
+         "pm.test('os 7 dias 00:00-00:00 (24h)', () => b.weekly.forEach(d => { pm.expect(d.closed).to.eql(false); pm.expect(d.opens).to.eql('00:00'); }));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"days\": [{\"day\": \"MONDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"TUESDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"WEDNESDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"THURSDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"FRIDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"SATURDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}, {\"day\": \"SUNDAY\", \"closed\": false, \"opens\": \"00:00\", \"closes\": \"00:00\"}]}"
+      },
+      "url": "{{base_url}}/establishment/{{owner_establishment_id}}/hours/weekly",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{owner_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "register professional (prof)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Profissional criado sem establishment\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id presente\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.collectionVariables.set(\"prof_professional_id\", r.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\": \"Profissional Teste\", \"specialty\": \"Barber\"}"
+      },
+      "url": "{{base_url}}/professional/register",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "owner adds prof to establishment",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Profissional vinculado ao establishment\", () => pm.response.to.have.status(201));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\": \"{{prof_professional_id}}\"}"
+      },
+      "url": "{{base_url}}/establishment/{{owner_establishment_id}}/professionals",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "add service item",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Service item criado\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id, customName, price, client_price, uses_platform_pricing\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.expect(r).to.have.property(\"customName\");",
+         "  pm.expect(r).to.have.property(\"price\");",
+         "  pm.expect(r.client_price).to.eql(52.90);",
+         "  pm.expect(r.uses_platform_pricing).to.eql(true);",
+         "  pm.collectionVariables.set(\"service_item_id\", r.id);",
+         "  pm.collectionVariables.set(\"owner_service_item_id\", r.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Corte Degradê\",\"price\":35.00,\"estimatedMinutes\":30,\"client_price\":52.90,\"uses_platform_pricing\":true}"
+      },
+      "url": "{{base_url}}/establishment/{{owner_establishment_id}}/service-items",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{owner_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "add service item (prof) — BUG8 c: prof agenda com item PROPRIO",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Service item do prof criado\", () => pm.response.to.have.status(201));",
+         "pm.test(\"BUG8 (c): service_item_id passa a ser do PROPRIO prof (agendar prof exige item dele)\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.collectionVariables.set(\"service_item_id\", r.id);",
+         "  pm.collectionVariables.set(\"prof_service_item_id\", r.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Corte do Profissional\",\"price\":30.00,\"estimatedMinutes\":30,\"client_price\":45.00,\"uses_platform_pricing\":true}"
+      },
+      "url": "{{base_url}}/establishment/{{owner_establishment_id}}/service-items",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{prof_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "update open status → OPEN (gate #31, com serviço)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 - abre apos ter profissional com servico (gate #31)\", () => pm.response.to.have.status(200));",
+         "pm.test(\"open_status OPEN\", () => pm.expect(pm.response.json().open_status).to.eql('OPEN'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"openStatus\":\"OPEN\"}"
+      },
+      "url": {
+       "raw": "{{base_url}}/establishment/{{owner_establishment_id}}/open-status",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "establishment",
+        "{{owner_establishment_id}}",
+        "open-status"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "setup: o profissional CHEGA (WORKING) — sem expediente nao ha fila (20/09)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "// 20/09: quem nao marcou \"trabalhando\" nao recebe fila. O profissional do fluxo principal",
+         "// (criado em \"03 - professional\", com servico proprio em \"04\") nasce OFF, e daqui para baixo",
+         "// sao ~20 entradas na fila dele — pastas 07, 08c/d/e/f/g/h/i, 08b, 09 e 08k. Uma chegada so",
+         "// cobre todas; sem ela, a primeira ja devolve 409 PROFESSIONAL_NOT_ACCEPTING_NEW.",
+         "//",
+         "// ⚠️ A loja JA esta OPEN aqui (pasta 04). Como a derivacao so grava a abertura real na",
+         "// TRANSICAO para aberta, esta chegada nao reescreve o horario do dia — e por isso as refeicoes",
+         "// em horario fixo da pasta 12 continuam cabendo no expediente.",
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"work_status WORKING\", () => pm.expect(pm.response.json().work_status).to.equal(\"WORKING\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/status",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"status\":\"WORKING\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "PATCH /professional/me/accepting-new → abre a fila (o profissional nasce com ela fechada)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "pm.test(\"fila aberta\", () => pm.expect(pm.response.json().accepting_new).to.be.true);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"value\":true}"
+      },
+      "url": "{{base_url}}/professional/me/accepting-new",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "register (client)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 201 - Cliente registrado\", () => pm.response.to.have.status(201));",
+         "pm.test(\"Schema: id presente\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.id).to.be.a(\"string\");",
+         "  pm.collectionVariables.set(\"client_id\", r.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "pm.collectionVariables.set(\"client_email\", \"client_\" + Date.now() + \"@vupth.test\");",
+         "pm.collectionVariables.set(\"client_password\", \"Senha@123\");"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\": \"{{client_email}}\", \"password\": \"{{client_password}}\"}"
+      },
+      "url": "{{base_url}}/auth/register",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "login (client)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 - Login client OK\", () => pm.response.to.have.status(200));",
+         "pm.test(\"Schema: tokens presentes\", () => {",
+         "  const r = pm.response.json();",
+         "  pm.expect(r.tokens).to.have.property(\"access_token\");",
+         "  pm.collectionVariables.set(\"client_token\", r.tokens.access_token);",
+         "  pm.collectionVariables.set(\"client_refresh_token\", r.tokens.refresh_token);",
+         "  pm.collectionVariables.set(\"client_id\", r.user.id);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\": \"{{client_email}}\", \"password\": \"{{client_password}}\"}"
+      },
+      "url": "{{base_url}}/auth/login",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "complete profile (client)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200 ou 204 - Profile atualizado\", () => {",
+         "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"first_name\": \"Cliente\", \"last_name\": \"Teste\", \"phone\": \"11999990002\"}"
+      },
+      "url": "{{base_url}}/profile/general-infos",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "codigo de inicio ligado",
+   "item": [
+    {
+     "name": "chave ligada: GET /features/me (cliente) traz codigo_de_inicio",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/features/me"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"codigo_de_inicio ligado\", () => pm.expect(pm.response.json().enabled).to.include(\"codigo_de_inicio\"));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "chave ligada: GET /features/me (profissional) traz codigo_de_inicio",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/features/me"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"codigo_de_inicio ligado\", () => pm.expect(pm.response.json().enabled).to.include(\"codigo_de_inicio\"));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: cliente entra na fila -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"scheduledTime\":\"{{$isoTimestamp}}\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "pm.collectionVariables.set(\"attendance_id\", pm.response.json().id);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: cliente pega o codigo -> 200, 3 digitos",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-code"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"3 digitos\", () => pm.expect(pm.response.json().code).to.match(/^[0-9]{3}$/));",
+         "pm.collectionVariables.set(\"start_code\", pm.response.json().code);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: o codigo e sempre o mesmo",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-code"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"igual ao primeiro\", () => pm.expect(pm.response.json().code).to.eql(pm.collectionVariables.get(\"start_code\")));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: o profissional nao ve o codigo -> 403",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-code"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"403\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(403));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: start sem corpo -> 422 START_CODE_REQUIRED",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"422\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(422));",
+         "pm.test(\"START_CODE_REQUIRED\", () => pm.expect(pm.response.json().code).to.eql(\"START_CODE_REQUIRED\"));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: start com codigo errado -> 422 START_CODE_INVALID",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"code\":\"{{wrong_code}}\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"422\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(422));",
+         "pm.test(\"START_CODE_INVALID\", () => pm.expect(pm.response.json().code).to.eql(\"START_CODE_INVALID\"));"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set(\"wrong_code\", String((Number(pm.collectionVariables.get(\"start_code\")) + 1) % 1000).padStart(3, \"0\"));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: start com o codigo certo -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"code\":\"{{start_code}}\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: finish (prof) -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/finish"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: Ja paguei (cliente) -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/payment/claim"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "com codigo: Recebi (prof) -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/payment/confirm"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: cliente entra na fila -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"scheduledTime\":\"{{$isoTimestamp}}\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "pm.collectionVariables.set(\"attendance_id\", pm.response.json().id);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: cliente pega o codigo -> 200, 3 digitos",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-code"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"3 digitos\", () => pm.expect(pm.response.json().code).to.match(/^[0-9]{3}$/));",
+         "pm.collectionVariables.set(\"start_code\", pm.response.json().code);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: start sem codigo, sem motivo -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"without_code\":true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: o profissional nao confirma pelo cliente -> 403",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-confirmation",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"confirmed\":true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"403\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(403));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: o cliente confirma -> 204",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-confirmation",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"confirmed\":true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"204\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(204));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: responder de novo -> 422 START_CONFIRMATION_NOT_PENDING",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-confirmation",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"confirmed\":false}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"422\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(422));",
+         "pm.test(\"START_CONFIRMATION_NOT_PENDING\", () => pm.expect(pm.response.json().code).to.eql(\"START_CONFIRMATION_NOT_PENDING\"));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: finish (prof) -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/finish"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: Ja paguei (cliente) -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/payment/claim"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "sem codigo: Recebi (prof) -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/payment/confirm"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "celular descarregado (DEC-439)",
+   "item": [
+    {
+     "name": "descarregado, confirma: o cliente ativa o cupom -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/campaigns/redeem",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"code\":\"CODIGO500\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "pm.collectionVariables.set(\"coupon_id\", pm.response.json().id);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: entra na fila com o cupom -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"scheduledTime\":\"{{$isoTimestamp}}\",\"coupon_campaign_id\":\"{{coupon_id}}\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "pm.collectionVariables.set(\"attendance_id\", pm.response.json().id);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: o app pega o codigo antes de descarregar -> 200",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-code"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: o profissional inicia sem codigo, sem motivo (DEC-441) -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"without_code\":true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: finish (prof) -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/finish"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: Recebi (prof) -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/payment/confirm"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: antes da resposta o cupom nao vale",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/professional/me/balance"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "const c = pm.response.json().pending.filter(x => x.type === 'COUPON_REFUND' && x.attendance_id === pm.collectionVariables.get('attendance_id')).reduce((s, x) => s + x.amount, 0);",
+         "pm.test(\"cupom retido\", () => pm.expect(c).to.eql(0));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: o cliente reabre o app e responde -> 204",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-confirmation",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"confirmed\": true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"204\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(204));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, confirma: o cupom passa a valer",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/professional/me/balance"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "const c = pm.response.json().pending.filter(x => x.type === 'COUPON_REFUND' && x.attendance_id === pm.collectionVariables.get('attendance_id')).reduce((s, x) => s + x.amount, 0);",
+         "pm.test(\"cupom creditado\", () => pm.expect(c).to.be.above(0));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "segundo cliente: cadastro -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/auth/register",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{client2_email}}\",\"password\":\"Senha@123\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));"
+        ]
+       }
+      },
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.collectionVariables.set(\"client2_email\", \"client2_\" + Date.now() + \"@vupth.test\");"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "segundo cliente: login -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/auth/login",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{client2_email}}\",\"password\":\"Senha@123\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.collectionVariables.set(\"client2_token\", pm.response.json().tokens.access_token);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "segundo cliente: perfil",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/profile/general-infos",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"first_name\":\"Segundo\",\"last_name\":\"Teste\",\"phone\":\"11999990003\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200 ou 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: o cliente ativa o cupom -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/campaigns/redeem",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"code\":\"CODIGO500\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "pm.collectionVariables.set(\"coupon_id\", pm.response.json().id);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: entra na fila com o cupom -> 201",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"scheduledTime\":\"{{$isoTimestamp}}\",\"coupon_campaign_id\":\"{{coupon_id}}\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "pm.collectionVariables.set(\"attendance_id\", pm.response.json().id);"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: o app pega o codigo antes de descarregar -> 200",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-code"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: o profissional inicia sem codigo, sem motivo (DEC-441) -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"without_code\":true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: finish (prof) -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/finish"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: Recebi (prof) -> 200",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/payment/confirm"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: antes da resposta o cupom nao vale",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/professional/me/balance"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "const c = pm.response.json().pending.filter(x => x.type === 'COUPON_REFUND' && x.attendance_id === pm.collectionVariables.get('attendance_id')).reduce((s, x) => s + x.amount, 0);",
+         "pm.test(\"cupom retido\", () => pm.expect(c).to.eql(0));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: o cliente reabre o app e responde -> 204",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-confirmation",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"confirmed\": false}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"204\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(204));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: o cupom segue sem valer",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/professional/me/balance"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "const c = pm.response.json().pending.filter(x => x.type === 'COUPON_REFUND' && x.attendance_id === pm.collectionVariables.get('attendance_id')).reduce((s, x) => s + x.amount, 0);",
+         "pm.test(\"cupom nao creditado\", () => pm.expect(c).to.eql(0));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "descarregado, contesta: mudar a resposta -> 422 START_CONFIRMATION_NOT_PENDING",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{attendance_id}}/start-confirmation",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"confirmed\":true}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"422\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(422));",
+         "pm.test(\"START_CONFIRMATION_NOT_PENDING\", () => pm.expect(pm.response.json().code).to.eql(\"START_CONFIRMATION_NOT_PENDING\"));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "limpeza",
+   "item": [
+    {
+     "name": "deletar owner",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Cleanup OK\", () => {",
+         "  pm.expect(pm.response.code).to.be.oneOf([200, 204, 404, 409]);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/profile/delete/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"current_password\":\"{{owner_password}}\"}"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{owner_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "deletar prof",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Cleanup prof OK\", () => {",
+         "  pm.expect(pm.response.code).to.be.oneOf([200, 204, 404, 409]);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/profile/delete/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"current_password\":\"{{prof_password}}\"}"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "deletar client",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Cleanup client OK\", () => {",
+         "  pm.expect(pm.response.code).to.be.oneOf([200, 204, 404, 409]);",
+         "});"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/profile/delete/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"current_password\":\"{{client_password}}\"}"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "noauth"
+     }
+    },
+    {
+     "name": "deletar segundo cliente",
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client2_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/profile/delete/me",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"current_password\":\"Senha@123\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
