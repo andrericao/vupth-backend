@@ -5,11 +5,15 @@ import com.github.javafaker.Faker;
 import com.ospaulos.vupth.VupthApplication;
 import com.ospaulos.vupth.domain.attendance.cut.repository.CutRequestRepository;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
+import com.ospaulos.vupth.domain.establishment.model.Establishment;
+import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
+import com.ospaulos.vupth.domain.establishment.valueObject.OpenStatus;
 import com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType;
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +27,8 @@ import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -47,6 +53,7 @@ class OpenDayWithoutWeekIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired CutRequestRepository cutRequestRepository;
     @Autowired AttendanceRepository attendanceRepository;
+    @Autowired EstablishmentRepository establishmentRepository;
 
     private final Faker faker = new Faker();
 
@@ -58,10 +65,14 @@ class OpenDayWithoutWeekIntegrationTest {
     }
 
     private static String week() {
+        return week(OPEN);
+    }
+
+    private static String week(String hours) {
         StringBuilder days = new StringBuilder();
         for (DayOfWeek d : DayOfWeek.values()) {
             if (days.length() > 0) days.append(',');
-            days.append("{\"day\":\"").append(d).append("\",").append(OPEN).append('}');
+            days.append("{\"day\":\"").append(d).append("\",").append(hours).append('}');
         }
         return "{\"days\":[" + days + "]}";
     }
@@ -136,5 +147,65 @@ class OpenDayWithoutWeekIntegrationTest {
                         .header("Authorization", clientToken)
                         .content("{\"professionalId\":\"" + owner.id() + "\",\"serviceItemIds\":[\"" + itemId + "\"],\"desiredTime\":\"" + next + "\"}"))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("DEC-456: sem semana, a loja aberta hoje libera hoje (agenda direto); amanha segue solicitacao; fechou, hoje volta a nao liberado")
+    void storeOpenTodayReleasesToday() throws Exception {
+        OffsetDateTime when = OffsetDateTime.now().plusMinutes(10);
+        // perto da meia-noite o "hoje + 10 min" cai amanha: o caso nao se aplica
+        Assumptions.assumeTrue(BusinessClock.dateAt(when).equals(BusinessClock.today()), "perto da meia-noite");
+
+        var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String token = owner.token();
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, token).id();
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, token, establishmentId, "Prof Loja Aberta");
+        String itemId = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, token,
+                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
+        String clientToken = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        // loja 24 h (opens == closes), para o "agora + 10 min" sempre cair dentro
+        mvc.perform(put("/establishment/" + establishmentId + "/hours/weekly").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", token).content(week("\"closed\":false,\"opens\":\"00:00\",\"closes\":\"00:00\"")))
+                .andExpect(status().isOk());
+        LocalDate today = BusinessClock.today();
+        String tomorrow = today.plusDays(1).toString();
+
+        // loja fechada: hoje nao liberado (DEC-302, sem semana)
+        setStore(establishmentId, OpenStatus.CLOSED);
+        mvc.perform(get("/attendances/intentions/professional/{id}", owner.id()))
+                .andExpect(jsonPath("$.days[?(@.date=='" + today + "')].agenda_released").value(hasItem(false)));
+
+        // abriu a loja: hoje liberado, na agenda publica e na dele; amanha nao
+        setStore(establishmentId, OpenStatus.OPEN);
+        mvc.perform(get("/attendances/intentions/professional/{id}", owner.id()))
+                .andExpect(jsonPath("$.days[?(@.date=='" + today + "')].agenda_released").value(hasItem(true)))
+                .andExpect(jsonPath("$.days[?(@.date=='" + tomorrow + "')].agenda_released").value(hasItem(false)));
+        mvc.perform(get("/professional/me/agenda").param("from", today.toString()).param("to", today.toString())
+                        .header("Authorization", token))
+                .andExpect(jsonPath("$.days[0].agenda_released").value(true));
+
+        // agenda direto hoje; amanha, sem a semana, continua 422 (so solicita)
+        mvc.perform(post("/attendances/intentions").contentType(MediaType.APPLICATION_JSON).header("Authorization", clientToken)
+                        .content(intention(owner.id(), itemId, when)))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/attendances/intentions").contentType(MediaType.APPLICATION_JSON).header("Authorization", clientToken)
+                        .content(intention(owner.id(), itemId, BusinessClock.at(today.plusDays(1), LocalTime.of(11, 0)))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INTENTION_OUTSIDE_PROFESSIONAL_HOURS"));
+
+        // fechou a loja: hoje volta a nao liberado
+        setStore(establishmentId, OpenStatus.CLOSED);
+        mvc.perform(get("/attendances/intentions/professional/{id}", owner.id()))
+                .andExpect(jsonPath("$.days[?(@.date=='" + today + "')].agenda_released").value(hasItem(false)));
+    }
+
+    private void setStore(String establishmentId, OpenStatus status) {
+        Establishment e = establishmentRepository.findById(UUID.fromString(establishmentId)).orElseThrow();
+        e.setOpenStatus(status);
+        establishmentRepository.save(e);
+    }
+
+    private static String intention(Object professionalId, String itemId, OffsetDateTime when) {
+        return "{\"professionalId\":\"" + professionalId + "\",\"serviceItemIds\":[\"" + itemId + "\"],\"desiredTime\":\"" + when + "\"}";
     }
 }

@@ -653,10 +653,10 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     /**
      * abrir-dia-sem-semana: o cliente so agenda direto com a agenda disponibilizada; sem ela, solicita. O aceite de uma solicitacao
-     * nao passa por aqui: e o proprio profissional autorizando aquele horario.
+     * nao passa por aqui: e o proprio profissional autorizando aquele horario. DEC-456: a loja aberta hoje libera hoje.
      */
     private void requireReleasedAgenda(Professional professional, OffsetDateTime desiredTime) {
-        if (!professional.getWorkingHours().isConfigured()) {
+        if (!professional.getWorkingHours().isConfigured() && !professional.isStoreOpenOn(BusinessClock.dateAt(desiredTime))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
         }
     }
