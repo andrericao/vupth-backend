@@ -72,4 +72,24 @@ public interface RefreshTokenJpaRepository extends JpaRepository<RefreshToken, U
       AND rt.revokedAt IS NULL
 """)
     int revokeByToken(@Param("token") String token);
+
+    @Query("""
+        SELECT COUNT(rt) > 0 FROM RefreshToken rt
+        WHERE rt.sessionId = :sessionId AND rt.revokedAt IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM RefreshToken live WHERE live.sessionId = :sessionId AND live.revokedAt IS NULL)
+        """)
+    boolean isSessionEnded(@Param("sessionId") UUID sessionId);
+
+    @Modifying
+    @Query("""
+        DELETE FROM RefreshToken rt
+        WHERE rt.user.id = :userId
+          AND (rt.sessionId IS NULL
+               OR rt.sessionId IN (SELECT live.sessionId FROM RefreshToken live WHERE live.user.id = :userId AND live.revokedAt IS NULL))
+        """)
+    void deleteLiveSessionsByUserId(@Param("userId") UUID userId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE RefreshToken rt SET rt.revokedAt = CURRENT_TIMESTAMP WHERE rt.sessionId = :sessionId AND rt.revokedAt IS NULL")
+    int revokeBySessionId(@Param("sessionId") UUID sessionId);
 }

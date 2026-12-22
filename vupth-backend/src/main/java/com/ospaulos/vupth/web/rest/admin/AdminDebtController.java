@@ -1,6 +1,7 @@
 package com.ospaulos.vupth.web.rest.admin;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.ospaulos.vupth.domain.debt.service.DebtDetailService;
 import com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService;
 import com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService.Row;
 import com.ospaulos.vupth.domain.setting.AppSettingService;
@@ -26,6 +27,7 @@ public class AdminDebtController {
 
     private final ProfessionalDebtService debts;
     private final AppSettingService settings;
+    private final DebtDetailService details;
 
     public record Flag(@NotNull @JsonProperty("real") Boolean real) {}
 
@@ -45,6 +47,12 @@ public class AdminDebtController {
     @GetMapping("/debts")
     public ResponseEntity<List<Row>> open() {
         return ResponseEntity.ok(debts.openRows());
+    }
+
+    /** divida-detalhada-para-o-painel (DEC-420/427): o total do profissional separado, um item por atendimento, sem o cliente. */
+    @GetMapping("/debts/{professionalId}")
+    public ResponseEntity<DebtDetailService.Detail> detail(@PathVariable UUID professionalId) {
+        return ResponseEntity.ok(details.detail(professionalId));
     }
 
     @PostMapping("/debts/{professionalId}/settle")

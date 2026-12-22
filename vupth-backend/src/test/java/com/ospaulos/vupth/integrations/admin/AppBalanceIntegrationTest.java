@@ -55,4 +55,26 @@ class AppBalanceIntegrationTest {
                 .andExpect(jsonPath("$.app_balance").doesNotExist())
                 .andExpect(jsonPath("$.deposit_needed").doesNotExist());
     }
+
+    @Autowired com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository attendanceRepository;
+
+    @Test
+    @DisplayName("conferencia-do-asaas (DEC-408): so o ADMIN; sem a chave, 503; periodo errado, 400 e 422; a consulta do banco vale")
+    void asaasCheck() throws Exception {
+        var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(get("/admin/finance/asaas-check").header("Authorization", user.token())).andExpect(status().isForbidden());
+
+        BaseUser base = userRepository.findById(UUID.fromString(user.id())).orElseThrow();
+        base.addRole(RoleType.ADMIN);
+        userRepository.save(base);
+        mvc.perform(get("/admin/finance/asaas-check").header("Authorization", user.token()))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("ASAAS_NOT_CONFIGURED"));
+        mvc.perform(get("/admin/finance/asaas-check?from=2026-12-10&to=2026-12-01").header("Authorization", user.token()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/admin/finance/asaas-check?from=2026-10-01&to=2026-12-01").header("Authorization", user.token()))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("PERIOD_TOO_LONG"));
+
+        var now = java.time.OffsetDateTime.now();
+        org.assertj.core.api.Assertions.assertThat(attendanceRepository.findPaidByAsaas("NENHUM", now.minusDays(1), now)).isEmpty();
+    }
 }

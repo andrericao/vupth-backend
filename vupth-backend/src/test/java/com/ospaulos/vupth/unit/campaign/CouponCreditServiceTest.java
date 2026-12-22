@@ -152,4 +152,88 @@ class CouponCreditServiceTest {
         service.onFinished(new AttendanceFinishedEvent(broken.getId()));
         assertThat(true).isTrue();
     }
+
+    /** Corte de 32,90/30,00 com cupom de 10,00, ja terminado, e o credito de 7,10 gravado no fim. */
+    private Attendance finishedWithCredit(CouponCredit credit) {
+        Attendance a = attendance(AttendanceStatus.FINISHED, "10.00", true, false);
+        a.setTotalValue(new BigDecimal("32.90"));
+        org.springframework.test.util.ReflectionTestUtils.setField(a, "proReceives", new BigDecimal("30.00"));
+        when(credits.findByAttendanceIdIn(any())).thenReturn(credit == null ? java.util.List.of() : java.util.List.of(credit));
+        return a;
+    }
+
+    private static CouponCredit credit(String amount) {
+        return new CouponCredit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), new BigDecimal(amount), java.time.OffsetDateTime.now());
+    }
+
+    @Test
+    @DisplayName("DEC-412: a cobranca nasceu depois do fim — no pagamento o credito vira 30,00 menos o split (9,09; com multa, 4,09)")
+    void adjustedWhenPaid() {
+        CouponCredit c = credit("7.10");
+        Attendance a = finishedWithCredit(c);
+        a.setAsaasPaymentId("pay_1");
+        a.setAsaasSplitAmount(new BigDecimal("20.91"));
+        service.onPaid(a);
+        assertThat(c.getAmount()).isEqualByComparingTo("9.09");
+        verify(credits).save(c);
+
+        a.setAsaasSplitAmount(new BigDecimal("25.91"));
+        service.onPaid(a);
+        assertThat(c.getAmount()).isEqualByComparingTo("4.09");
+
+        // a multa cobriu o desconto inteiro: nada a repassar
+        a.setAsaasSplitAmount(new BigDecimal("30.00"));
+        service.onPaid(a);
+        verify(credits).delete(c);
+    }
+
+    @Test
+    @DisplayName("pago em dinheiro com a cobranca aberta: vale por fora (7,10); sem credito gravado, o pagamento grava")
+    void adjustedWhenPaidOutside() {
+        CouponCredit c = credit("9.09");
+        Attendance a = finishedWithCredit(c);
+        a.setAsaasPaymentId("pay_1");
+        a.setAsaasSplitAmount(new BigDecimal("20.91"));
+        a.setPaymentMarkedBy(UUID.randomUUID());
+        service.onPaid(a);
+        assertThat(c.getAmount()).isEqualByComparingTo("7.10");
+
+        Attendance none = finishedWithCredit(null);
+        service.onPaid(none);
+        verify(credits).save(org.mockito.ArgumentMatchers.<CouponCredit>argThat(x -> x != c && x.getAmount().compareTo(new BigDecimal("7.10")) == 0));
+    }
+
+    @Test
+    @DisplayName("nao mexe: credito ja pago, valor igual, corte nao terminado, de teste ou sem cupom")
+    void leftAlone() {
+        CouponCredit paid = credit("5.00");
+        org.springframework.test.util.ReflectionTestUtils.setField(paid, "paidAt", java.time.OffsetDateTime.now());
+        service.onPaid(finishedWithCredit(paid));
+        assertThat(paid.getAmount()).isEqualByComparingTo("5.00");
+        service.onPaid(finishedWithCredit(credit("7.10")));
+        Attendance going = finishedWithCredit(credit("1.00"));
+        going.setStatus(AttendanceStatus.IN_PROGRESS);
+        service.onPaid(going);
+        service.onPaid(attendance(AttendanceStatus.FINISHED, "5.00", false, false));
+        service.onPaid(attendance(AttendanceStatus.FINISHED, "5.00", true, true));
+        service.onPaid(null);
+        verify(credits, never()).save(any());
+        verify(credits, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("DEC-303: iniciado sem codigo, so credita depois que o cliente confirma; contestado, nunca")
+    void startedWithoutCodeWaitsForTheClient() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, "5.00", true, false);
+        a.setStartedWithoutCode(true);
+        service.credit(a.getId());
+        service.onPaid(a);
+        a.setStartClientConfirmed(false);
+        service.credit(a.getId());
+        service.onPaid(a);
+        verify(credits, never()).save(any());
+        a.setStartClientConfirmed(true);
+        service.credit(a.getId());
+        verify(credits).save(any());
+    }
 }

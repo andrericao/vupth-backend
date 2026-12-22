@@ -1,0 +1,5 @@
+# DEC-434/435: so para o testar.sh. Liga o codigo de inicio no backend_dev durante postman/codigo-de-inicio.collection.json.
+services:
+  backend:
+    environment:
+      VUPTH_STARTCODE_REQUIRED: "true"

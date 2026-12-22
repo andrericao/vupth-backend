@@ -81,7 +81,10 @@ public record ProfessionalWithQueueResponse(
         // Interruptor do profissional (decisao de 05/09): false = o app do cliente esconde a posicao
         // em todos os lugares; estimated_wait_minutes continua sempre
         @JsonProperty("show_position")
-        boolean showPosition
+        boolean showPosition,
+
+        // DEC-405: Instagram que o profissional escolheu mostrar (PATCH /professional/me); null = nao mostra
+        String instagram
 
 ) {
 
@@ -116,7 +119,7 @@ public record ProfessionalWithQueueResponse(
     public ProfessionalWithQueueResponse withAttendances(AttendanceInQueueResponse current, List<AttendanceInQueueResponse> waiting) {
         return new ProfessionalWithQueueResponse(id, name, specialty, nickname, isAvailable, workStatus, acceptingNew,
                 availability, current, waiting, queueCount, estimatedWaitMinutes, ratingAverage, ratingCount,
-                serviceItems, profileImageUrl, operationMode, contactPhone, showPosition);
+                serviceItems, profileImageUrl, operationMode, contactPhone, showPosition, instagram);
     }
 
     public static ProfessionalWithQueueResponse fromEntity(
@@ -174,7 +177,8 @@ public record ProfessionalWithQueueResponse(
                 professional.getBaseUser() != null ? professional.getBaseUser().getProfileImageUrl() : null,
                 professional.getOperationMode(),
                 professional.getContactPhone(),
-                !Boolean.FALSE.equals(professional.getShowPosition())
+                !Boolean.FALSE.equals(professional.getShowPosition()),
+                professional.getInstagram()
         );
     }
 }

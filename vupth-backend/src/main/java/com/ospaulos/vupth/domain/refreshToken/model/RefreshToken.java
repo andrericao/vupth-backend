@@ -54,6 +54,13 @@ public class RefreshToken {
     @JoinColumn(name = "replaced_by")
     private RefreshToken replacedBy;
 
+    /**
+     * A sessao (um login) a que o token pertence (DEC-419). Passa ao sucessor na rotacao e vai no token de acesso ({@code sid}): ao
+     * sair, a sessao acaba e o acesso e recusado na hora. Nula so nas linhas de antes da migracao 096.
+     */
+    @Column(name = "session_id")
+    private UUID sessionId;
+
     public boolean isExpired() {
         return OffsetDateTime.now(ZoneOffset.UTC).isAfter(expiryDate);
     }

@@ -5,7 +5,9 @@
 #   bash testar.sh                      # suite inteira + newman
 #   bash testar.sh -Dtest='*Establishment*'   # so as classes que casam + newman
 #   bash testar.sh --sem-newman [...]   # so o mvn test
+#   bash testar.sh --so-contas          # so as contas (DEC-408): sobe o backend e roda postman/contas.collection.json
 #   bash testar.sh --so-essencial       # so o teste de fumaca (DEC-157): sobe o backend e roda postman/essencial.collection.json
+#   bash testar.sh --so-codigo          # so o codigo de inicio com a chave ligada (DEC-434): postman/codigo-de-inicio.collection.json
 #
 # Falhou: o log vai para .logs-teste/<AAAA-MM-DD_HHMMSS>_<mvn|newman>_FALHA.txt — o hook do vupth-docs
 # le essa pasta e acorda a sessao do Backend. Verde: apaga as falhas antigas do mesmo tipo.
@@ -61,10 +63,14 @@ trap 'exit 130' INT TERM
 
 NEWMAN=1
 ESSENCIAL=0
+CONTAS=0
+CODIGO=0
 MVN_ARGS=()
 for a in "$@"; do
   if [[ "$a" == "--sem-newman" ]]; then NEWMAN=0
   elif [[ "$a" == "--so-essencial" ]]; then ESSENCIAL=1   # so a fumaca (DEC-157): sem mvn, sem a colecao completa
+  elif [[ "$a" == "--so-contas" ]]; then CONTAS=1
+  elif [[ "$a" == "--so-codigo" ]]; then CODIGO=1
   else MVN_ARGS+=("$a"); fi
 done
 
@@ -88,7 +94,7 @@ passou() {
   echo "✅ $1 verde"
 }
 
-if (( ! ESSENCIAL )); then
+if (( ! ESSENCIAL && ! CONTAS && ! CODIGO )); then
 # --- 1. mvn test (o banco de teste e o container vupth_postgres_test, na 5432) ---
 # testar-sem-banco (10/10): o container pode nao existir no PC (so o vupth_postgres_dev, na 5433). Sem ele,
 # o mvn caia em "Connection to localhost:5432 refused" e o log parecia falha de codigo. Agora o script cria o
@@ -168,27 +174,67 @@ fi
 
 (( NEWMAN )) || exit 0
 
-banco_vivo || caiu mvn newman
+(( CONTAS || CODIGO )) || banco_vivo || caiu mvn newman
 # --- 2. newman local: refaz a imagem do backend_dev com o codigo da pasta e espera o readiness ---
-docker compose -f docker-compose.dev.yml up -d --build backend || { echo "❌ docker compose nao subiu o backend_dev"; exit 1; }
+docker compose -f docker-compose.dev.yml -f docker-compose.contas.yml up -d --build backend || { echo "❌ docker compose nao subiu o backend_dev"; exit 1; }
 
 # /actuator/health, nao o /readiness: os probes so estao ligados no staging; no dev o /readiness da 404.
-echo "Esperando http://localhost:8080/actuator/health ..."
-pronto=0
-for _ in $(seq 1 60); do
-  if curl -fs http://localhost:8080/actuator/health 2>/dev/null | grep -q '"UP"'; then pronto=1; break; fi
-  sleep 5
-done
-if (( ! pronto )); then
-  tmp=$(mktemp)
-  { echo "backend_dev nao ficou UP em 5 min"; docker logs --tail 200 vupth_backend_dev 2>&1; } > "$tmp"
-  falhou newman "$tmp"
-fi
+esperar_backend() {
+  echo "Esperando http://localhost:8080/actuator/health ..."
+  pronto=0
+  for _ in $(seq 1 60); do
+    if curl -fs http://localhost:8080/actuator/health 2>/dev/null | grep -q '"UP"'; then pronto=1; break; fi
+    sleep 5
+  done
+  if (( ! pronto )); then
+    local tmp; tmp=$(mktemp)
+    { echo "backend_dev nao ficou UP em 5 min"; docker logs --tail 200 vupth_backend_dev 2>&1; } > "$tmp"
+    falhou newman "$tmp"
+  fi
+}
+esperar_backend
 
 # O newman esta no node do nvm (v22); no shell sem o nvm carregado, usa o binario direto.
 if ! command -v newman >/dev/null 2>&1; then
   export PATH="$HOME/.nvm/versions/node/v22.23.1/bin:$PATH"
 fi
+
+# --- 5. contas (conta-bate-por-teste, DEC-408): multa, cupom, divida e abatimento, pelo app e por fora, com o Asaas falso.
+# O Asaas so fica ligado (no banco do testar.sh) enquanto as contas rodam; a regressao roda com ele desligado.
+contas() {
+  local tmp ok falso sql=(docker exec -i vupth_postgres_dev psql -q -v ON_ERROR_STOP=1 -U postgres -d vupth_db_dev)
+  tmp=$(mktemp)
+  python3 scripts/asaas-falso.py 9099 & falso=$!
+  if "${sql[@]}" < scripts/contas-ligar.sql >"$tmp" 2>&1; then
+    newman run postman/contas.collection.json -d postman/contas.json --env-var "base_url=http://localhost:8080" --reporters cli 2>&1 | tee "$tmp"
+    ok=${PIPESTATUS[0]}
+  else
+    ok=1
+  fi
+  "${sql[@]}" < scripts/contas-desligar.sql
+  kill "$falso" 2>/dev/null
+  [[ $ok -eq 0 ]] || falhou contas "$tmp"
+  rm -f "$tmp"
+  passou contas
+}
+(( CONTAS )) && { contas; exit 0; }
+
+# --- 6. codigo de inicio com a chave ligada (DEC-434/435): reinicia o backend_dev com VUPTH_STARTCODE_REQUIRED=true.
+# Roda por ultimo: a regressao acima prova a chave desligada, e o conteiner sai no fim (derrubar).
+codigo() {
+  local tmp
+  docker compose -f docker-compose.dev.yml -f docker-compose.contas.yml -f docker-compose.codigo-de-inicio.yml up -d backend \
+    || { echo "❌ docker compose nao reiniciou o backend_dev com a chave ligada"; exit 1; }
+  esperar_backend
+  tmp=$(mktemp)
+  docker exec -i vupth_postgres_dev psql -q -v ON_ERROR_STOP=1 -U postgres -d vupth_db_dev < scripts/codigo-cupom.sql >"$tmp" 2>&1 \
+    || falhou codigo "$tmp"
+  newman run postman/codigo-de-inicio.collection.json --env-var "base_url=http://localhost:8080" --reporters cli 2>&1 | tee "$tmp"
+  [[ ${PIPESTATUS[0]} -eq 0 ]] || falhou codigo "$tmp"
+  rm -f "$tmp"
+  passou codigo
+}
+(( CODIGO )) && { codigo; exit 0; }
 
 # --- 3. teste de fumaca (DEC-157): o portao. Cadastro, loja, fila, pagamento manual e limpeza das contas fumaca-*.
 # Sem dinheiro real e sem gateway. Teto de 5 min (reprova); verde vale por commit (.logs-teste/fumaca_<commit>.ok).
@@ -214,3 +260,5 @@ newman run postman/collection.json --env-var "base_url=http://localhost:8080" --
 [[ ${PIPESTATUS[0]} -eq 0 ]] || falhou newman "$tmp"
 rm -f "$tmp"
 passou newman
+contas
+codigo

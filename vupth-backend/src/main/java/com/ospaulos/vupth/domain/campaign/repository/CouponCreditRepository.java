@@ -28,6 +28,30 @@ public interface CouponCreditRepository extends JpaRepository<CouponCredit, UUID
         """)
     List<ReferralPayoutRow> findUnpaidPayouts();
 
+    /** O mesmo, so do que foi ganho antes de {@code before} (DEC-404: a semana fechada no domingo). */
+    @Query("""
+        SELECT new com.ospaulos.vupth.domain.referral.repository.ReferralPayoutRow(
+            c.campaignId, c.beneficiaryId, SUM(c.amount), COUNT(c))
+        FROM CouponCredit c WHERE c.paidAt IS NULL AND c.createdAt < :before
+        GROUP BY c.campaignId, c.beneficiaryId
+        """)
+    List<ReferralPayoutRow> findUnpaidPayoutsBefore(@Param("before") OffsetDateTime before);
+
+    @Query("""
+        SELECT COALESCE(SUM(c.amount), 0) FROM CouponCredit c
+        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.createdAt < :before
+        """)
+    java.math.BigDecimal sumToPayBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId,
+                                        @Param("before") OffsetDateTime before);
+
+    @Modifying
+    @Query("""
+        UPDATE CouponCredit c SET c.paidAt = :now
+        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.createdAt < :before
+        """)
+    int markPaidBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                       @Param("before") OffsetDateTime before);
+
     /** O que esta a pagar da pessoa na campanha (pagamento-ao-profissional). */
     @Query("""
         SELECT COALESCE(SUM(c.amount), 0) FROM CouponCredit c

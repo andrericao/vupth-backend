@@ -796,4 +796,13 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
           AND a.status IN ('IN_PROGRESS', 'PAUSED')
     """)
     List<Attendance> findCurrentByEstablishment(@Param("establishmentId") UUID establishmentId);
+
+    /** conferencia-do-asaas (DEC-408): os atendimentos que o app deu por pagos pelo Asaas no periodo ({@code to} exclusivo). */
+    @Query("""
+        SELECT a FROM Attendance a
+        WHERE a.asaasMode = :mode AND a.asaasStatus IN ('RECEIVED', 'CONFIRMED')
+          AND a.paymentConfirmedAt >= :from AND a.paymentConfirmedAt < :to
+    """)
+    List<Attendance> findPaidByAsaas(@Param("mode") String mode, @Param("from") java.time.OffsetDateTime from,
+                                     @Param("to") java.time.OffsetDateTime to);
 }

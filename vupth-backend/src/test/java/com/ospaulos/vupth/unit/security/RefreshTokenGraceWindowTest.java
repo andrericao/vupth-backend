@@ -46,6 +46,8 @@ import static org.mockito.Mockito.when;
 @DisplayName("RefreshTokenUseCase — janela de graca")
 class RefreshTokenGraceWindowTest {
 
+    private static final UUID SESSION = UUID.randomUUID();
+
     @Mock RefreshTokenProvider refreshTokenProvider;
     @Mock JwtTokenProvider jwtTokenProvider;
     @Mock UserRepository userRepository;
@@ -64,6 +66,7 @@ class RefreshTokenGraceWindowTest {
 
     private RefreshToken token(String value, OffsetDateTime expiry) {
         return RefreshToken.builder()
+                .sessionId(SESSION)
                 .id(UUID.randomUUID())
                 .token(value)
                 .user(user)
@@ -83,8 +86,8 @@ class RefreshTokenGraceWindowTest {
             RefreshToken successor = token("novo", OffsetDateTime.now().plusDays(7));
 
             when(refreshTokenProvider.findByToken("antigo")).thenReturn(Optional.of(presented));
-            when(refreshTokenProvider.createRefreshToken(user)).thenReturn(successor);
-            when(jwtTokenProvider.createTokenFromUser(user)).thenReturn("access-novo");
+            when(refreshTokenProvider.createRefreshToken(user, SESSION)).thenReturn(successor);
+            when(jwtTokenProvider.createTokenFromUser(user, SESSION)).thenReturn("access-novo");
 
             RefreshTokenResponse response = useCase.execute(new RefreshTokenRequest("antigo"));
 
@@ -100,8 +103,8 @@ class RefreshTokenGraceWindowTest {
             RefreshToken successor = token("novo", OffsetDateTime.now().plusDays(7));
 
             when(refreshTokenProvider.findByToken("antigo")).thenReturn(Optional.of(presented));
-            when(refreshTokenProvider.createRefreshToken(user)).thenReturn(successor);
-            when(jwtTokenProvider.createTokenFromUser(user)).thenReturn("access-novo");
+            when(refreshTokenProvider.createRefreshToken(user, SESSION)).thenReturn(successor);
+            when(jwtTokenProvider.createTokenFromUser(user, SESSION)).thenReturn("access-novo");
 
             RefreshTokenResponse response = useCase.execute(new RefreshTokenRequest("antigo"));
 
@@ -124,14 +127,14 @@ class RefreshTokenGraceWindowTest {
             presented.setReplacedBy(successor);
 
             when(refreshTokenProvider.findByToken("antigo")).thenReturn(Optional.of(presented));
-            when(jwtTokenProvider.createTokenFromUser(user)).thenReturn("access-novo");
+            when(jwtTokenProvider.createTokenFromUser(user, SESSION)).thenReturn("access-novo");
 
             RefreshTokenResponse response = useCase.execute(new RefreshTokenRequest("antigo"));
 
             assertThat(response.refreshToken())
                     .as("as chamadas da corrida convergem para o MESMO par")
                     .isEqualTo("novo");
-            verify(refreshTokenProvider, never()).createRefreshToken(any());
+            verify(refreshTokenProvider, never()).createRefreshToken(any(), any());
         }
 
         @Test

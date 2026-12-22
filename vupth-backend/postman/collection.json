@@ -29424,7 +29424,7 @@
        "script": {
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"nasce tudo desligado\", () => pm.expect(pm.response.json().enabled).to.eql([]));"
+         "pm.test(\"nasce tudo desligado\", () => pm.expect(pm.response.json().enabled.filter(k => k !== 'codigo_de_inicio')).to.eql([]));"
         ],
         "type": "text/javascript"
        }
@@ -30108,6 +30108,35 @@
      "response": []
     },
     {
+     "name": "[ERRO] GET /admin/debts/{id} sem o papel ADMIN → 403 (DEC-420)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/debts/00000000-0000-0000-0000-000000000000",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] GET /admin/settings/debt sem o papel ADMIN → 403 (divida-por-fora-e-abatimento)",
      "event": [
       {
@@ -30191,6 +30220,127 @@
        }
       ],
       "url": "{{base_url}}/professional/me/debt/history?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "GET /professional/me/balance (profissional) → 200 saldo do periodo e pendentes (saldo-com-filtro, BAK-13)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"periodo pedido\", () => { pm.expect(b.date_from).to.eql(\"2026-12-01\"); pm.expect(b.date_to).to.eql(\"2026-12-07\"); });",
+         "pm.test(\"totais e pendentes\", () => { ['balance','services','bonus','to_receive','to_pay','pending_count'].forEach(k => pm.expect(b).to.have.property(k)); pm.expect(b.pending).to.be.an(\"array\"); pm.expect(b.pending_count).to.eql(b.pending.length); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/balance?dateFrom=2026-12-01&dateTo=2026-12-07",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "GET /professional/me/statement?origin=BONUS (profissional) → 200 extrato paginado so da bonificacao (saldo-com-filtro)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test(\"pagina e filtro\", () => { pm.expect(b.page).to.eql(0); pm.expect(b.size).to.eql(5); pm.expect(b.origin).to.eql(\"BONUS\"); pm.expect(b.items).to.be.an(\"array\"); b.items.forEach(i => pm.expect(i.origin).to.eql(\"BONUS\")); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/statement?dateFrom=2026-12-01&dateTo=2026-12-07&origin=BONUS&page=0&size=5",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /professional/me/statement size=101 → 422 (saldo-com-filtro)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 422\", () => pm.response.to.have.status(422));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/statement?size=101",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /professional/me/balance como cliente → 403 (saldo-com-filtro)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/balance",
       "auth": {
        "type": "noauth"
       }
@@ -30511,6 +30661,146 @@
       "url": "{{base_url}}/admin/finance/app-balance",
       "auth": {
        "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /admin/finance/asaas-check sem o papel ADMIN → 403 (conferencia-do-asaas, DEC-408)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/finance/asaas-check",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /admin/investigate sem o papel ADMIN → 403 (eventos-para-investigar, DEC-416)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/investigate",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] POST /admin/investigate/resolve sem o papel ADMIN → 403 (DEC-422)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/investigate/resolve",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"type\":\"CHARGEBACK\",\"payment_id\":\"pay_x\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] POST /admin/test-accounts sem o papel ADMIN → 403 (conta-de-teste-do-saldo)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/test-accounts",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
       }
      },
      "response": []
@@ -31960,6 +32250,82 @@
          "language": "json"
         }
        }
+      }
+     }
+    },
+    {
+     "name": "saiu → token de acesso antigo 401 (DEC-419)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/me",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "me"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "saiu → refresh antigo 401 (DEC-419)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/auth/refresh",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "auth",
+        "refresh"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"refresh_token\":\"{{partner_refresh_token}}\"}"
       }
      }
     },

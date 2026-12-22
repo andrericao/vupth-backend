@@ -18,8 +18,14 @@ public class UserDetailsImpl implements UserDetails {
 
     @Getter private final BaseUser user;
     @Getter private final Set<RoleType> roles;
+    /** A sessao do token de acesso deste pedido (DEC-419). Nula no login e nos tokens sem sessao (painel, teste). */
+    @Getter private final UUID sessionId;
 
     public UserDetailsImpl(BaseUser user) {
+        this(user, null);
+    }
+
+    public UserDetailsImpl(BaseUser user, UUID sessionId) {
 
         log.info("USER DETAILS START - " + LogMask.email(user.getEmail()));
 
@@ -28,6 +34,7 @@ public class UserDetailsImpl implements UserDetails {
         }
 
         this.user = user;
+        this.sessionId = sessionId;
         this.roles = user.getRoles()
                 .stream()
                 .filter(UserRole::getIsActive)

@@ -32,4 +32,16 @@ public interface RefreshTokenRepository {
     void revokeAllByUserId(UUID userId);
 
     int revokeByToken(String token);
+
+    /** A pessoa saiu desta sessao? (DEC-419) A sessao apagada pela troca de senha ou de e-mail nao conta: ninguem saiu dela. */
+    boolean isSessionEnded(UUID sessionId);
+
+    /**
+     * Troca de senha ou de e-mail: apaga as sessoes vivas do usuario. As de quem ja saiu ficam (a limpeza as tira em um dia), para o
+     * token de acesso delas continuar recusado.
+     */
+    void deleteLiveSessionsByUserId(UUID userId);
+
+    /** Encerra a sessao: revoga o que ainda estiver vivo nela. */
+    int revokeBySessionId(UUID sessionId);
 }

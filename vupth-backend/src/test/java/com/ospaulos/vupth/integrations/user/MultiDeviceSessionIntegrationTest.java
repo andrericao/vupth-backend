@@ -17,6 +17,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -190,5 +192,72 @@ class MultiDeviceSessionIntegrationTest {
         assertThat(refresh(aparelhoB).getResponse().getStatus())
                 .as("o outro aparelho continua logado")
                 .isEqualTo(200);
+    }
+
+    private int me(String accessToken) throws Exception {
+        return mvc.perform(get("/profile/me").header("Authorization", "Bearer " + accessToken)).andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    @Order(50)
+    @DisplayName("DEC-419: saiu, o token de acesso da 401 na hora, tambem o de antes da renovacao; o outro aparelho segue")
+    void logoutRefusesTheAccessTokenAtOnce() throws Exception {
+        Sessao saindo = login();
+        Sessao outro = login();
+        JSONObject renovada = new JSONObject(refresh(saindo.refreshToken()).getResponse().getContentAsString());
+        String acessoNovo = renovada.getString("access_token");
+
+        assertThat(me(saindo.accessToken())).as("renovar nao derruba o acesso anterior da mesma sessao").isEqualTo(200);
+        assertThat(me(acessoNovo)).isEqualTo(200);
+
+        mvc.perform(post("/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", "Bearer " + acessoNovo)
+                        .content("{\"refresh_token\":\"" + renovada.getString("refresh_token") + "\"}"))
+                .andExpect(status().isNoContent());
+
+        assertThat(me(acessoNovo)).isEqualTo(401);
+        assertThat(me(saindo.accessToken())).isEqualTo(401);
+        assertThat(me(outro.accessToken())).as("so o aparelho que saiu").isEqualTo(200);
+    }
+
+    @Test
+    @Order(60)
+    @DisplayName("DEC-419: os apps publicados saem sem corpo (Partner) ou com 'null' (Client): a sessao acaba do mesmo jeito")
+    void logoutWithoutBodyEndsTheSession() throws Exception {
+        Sessao semCorpo = login();
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + semCorpo.accessToken()))
+                .andExpect(status().isNoContent());
+        assertThat(me(semCorpo.accessToken())).isEqualTo(401);
+        assertThat(refresh(semCorpo.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+
+        Sessao corpoNulo = login();
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + corpoNulo.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON).content("null"))
+                .andExpect(status().isNoContent());
+        assertThat(me(corpoNulo.accessToken())).isEqualTo(401);
+        assertThat(refresh(corpoNulo.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @Order(70)
+    @DisplayName("trocar a senha nao muda o token de acesso dos outros aparelhos; quem ja tinha saido continua recusado")
+    void passwordChangeKeepsTheOldBehavior() throws Exception {
+        Sessao saiu = login();
+        Sessao renovou = login();
+        Sessao trocou = login();
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + saiu.accessToken())).andExpect(status().isNoContent());
+        String renovado = new JSONObject(refresh(renovou.refreshToken()).getResponse().getContentAsString()).getString("refresh_token");
+
+        String nova = "Nova@" + password;
+        mvc.perform(patch("/profile/update-password/me").header("Authorization", "Bearer " + trocou.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"current_password\":" + JSONObject.quote(password) + ",\"password\":" + JSONObject.quote(nova) + "}"))
+                .andExpect(status().isOk());
+        password = nova;
+
+        assertThat(me(renovou.accessToken())).as("ate vencer, como antes da DEC-419").isEqualTo(200);
+        assertThat(refresh(renovado).getResponse().getStatus()).as("a renovacao cai, como antes").isEqualTo(401);
+        assertThat(me(saiu.accessToken())).as("quem saiu nao volta").isEqualTo(401);
     }
 }

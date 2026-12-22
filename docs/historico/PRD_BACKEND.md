@@ -381,7 +381,12 @@ Renova tokens. **Obrigatorio apos ganhar novas roles.**
 ---
 
 ### POST /auth/logout
-Invalida o refresh token.
+Encerra a sessao no servidor, na hora (DEC-419): o refresh token nao renova mais e o token de acesso passa a **401**, sem esperar a 1 h dele. So o aparelho que saiu; os outros seguem.
+
+- O token de acesso leva a sessao (`sid`), conferida a cada pedido; o numero passa adiante na renovacao (coluna `refresh_token.session_id`).
+- O corpo e **opcional**: sem ele, vale a sessao do token de acesso (os apps publicados ate 18/12 chamam sem corpo). Corpo sem `refresh_token`: 422.
+- Trocar a senha ou o e-mail segue como antes: a renovacao dos outros aparelhos cai, e o token de acesso deles vale ate vencer (ate 1 h).
+- Token emitido antes desta versao nao tem `sid`: vale ate vencer (1 h). O do painel tem sessao propria (DEC-187).
 
 **Acesso:** CLIENT
 
@@ -1506,13 +1511,14 @@ Atualizacao parcial do proprio perfil profissional (nome e/ou especialidade).
 |-------|------|-------------|-------|
 | name | String | Nao | Max 100 chars. Atualiza o `firstName` do usuario. null/em branco e ignorado |
 | specialty | String | Nao | Max 100 chars. String em branco limpa a especialidade (vira null) |
+| instagram | String | Nao | Max 100 chars (DEC-405). Mostrado ao cliente no `professionals-with-queue`, como o `contact_phone`; volta no `GET /professional/me`. Em branco deixa de mostrar (vira null) |
 
 **Response (200):** mesmo formato do `GET /professional/me` (com `message: null`), **incluindo o `nickname`**
 (este endpoint nao escreve o apelido, mas devolve o valor atual — o front nao perde o campo ao salvar a especialidade).
 
 **Erros:**
 - 404 `PROFESSIONAL_NOT_FOUND` — usuario nao tem perfil profissional
-- 422 `VALIDATION_ERROR` — name/specialty acima de 100 chars
+- 422 `VALIDATION_ERROR` — name/specialty/instagram acima de 100 chars
 
 **Testes:** Integracao
 
@@ -1596,6 +1602,42 @@ Atualizacao parcial do proprio perfil profissional (nome e/ou especialidade).
 
 ---
 
+### GET /professional/me/balance e GET /professional/me/statement (saldo-com-filtro, BAK-13)
+O saldo do profissional em duas abas (DEC-399/410): **Saldo** (o que ele recebeu) e **Balanco** (`to_receive`, `to_pay` e `pending[]`). So le o que ja existe; sem migracao.
+
+**Acesso:** PROFESSIONAL (cliente → 403; sem token → 401)
+
+**Filtros (as duas rotas):** `dateFrom`, `dateTo` (ISO `yyyy-MM-dd`, dias inclusos no fuso da loja; sem datas, o mes corrente) e `origin` = `SERVICE` ou `BONUS` (sem ele, tudo). Periodo alem do teto de busca → 422, como no relatorio.
+
+**`/balance` (200):** `date_from`, `date_to`, `origin`, `balance` (o total do periodo na origem pedida), `services`, `bonus`, `to_receive`, `to_pay`, `pending_count` e `pending[]`. Os pendentes sao de hoje e nao seguem o periodo: uma divida antiga nao some da tela.
+- `pending[]`: `type` (`BONUS`, `COUPON_REFUND` ou `DEBT`), `origin`, `direction`, `amount`, `status` (`LOCKED`, `TO_PAY` ou `OPEN`), `campaign_name`, `attendance_id`, `created_at` e `expected_on`: a quarta do pagamento (DEC-404: a semana fecha no domingo); nulo no premio travado e na divida.
+
+**`/statement` (200):** `date_from`, `date_to`, `origin`, `page`, `size` (padrao 20, maximo 100; fora disso 422), `total` e `items[]`, do mais novo ao mais antigo. Cada linha: `date`, `origin`, `type`, `direction` (`IN`/`OUT`), `amount` (sempre positivo), `title` (os servicos), `client_first_name`, `campaign_name` e `attendance_id`.
+
+| type | origin | direction | O que e |
+|------|--------|-----------|---------|
+| `CUT` | SERVICE | IN | Corte pago, pelo fim do atendimento. Pelo app, o split ja sem o abatimento; por fora, tudo o que ele recebeu (a parte do app vira divida). Ficam de fora: pagamento em aberto, estornado e cobranca do Asaas sem split |
+| `COUPON_REFUND` / `COUPON_REFUND_REVERSAL` | SERVICE | IN / OUT | O app paga o desconto do cupom (DEC-400: e servico) / estorno |
+| `DEBT_SETTLED` | SERVICE | OUT | O acerto da divida pelo Pix, ja sem os abatimentos |
+| `SPLIT_CANCELED` | SERVICE | OUT | O Asaas cancelou o split depois (DEC-415): sai o que tinha entrado no corte, no dia do aviso. Traz `attendance_id` e `reason` = "cancelada pelo próprio Asaas"; sem `parts`. O `CUT` nao muda. Exige o evento `PAYMENT_SPLIT_CANCELLED` marcado no webhook do Asaas |
+| `BONUS` / `BONUS_REVERSAL` | BONUS | IN / OUT | Bonificacao por link paga pelo Painel / estorno |
+
+**So no `CUT`** (DEC-409/410): `paid_outside`, `paid_amount` (o que o cliente pagou), `discount` (se houve cupom) e `parts[]`. Cada parte: `type`, `owner` (`PROFESSIONAL` ou `APP`) e `amount` positivo. **As partes sempre somam o `paid_amount`.** Pelo app, o `amount` da linha e a soma das partes do profissional; por fora, e o `paid_amount`.
+
+| parte | owner | Pelo app: 32,90 + multa 5,00, com divida | Por fora: 32,90 + multa 5,00 |
+|-------|-------|------|------|
+| `SERVICE` | PROFESSIONAL | 25,00 | 30,00 |
+| `APP_FEE` | APP | 2,90 | 2,90 (vai para a divida) |
+| `PENALTY` | APP | 5,00 | 5,00 (vai para a divida) |
+| `DEBT_ABATEMENT` | APP | 5,00 (o abatimento nao tem linha propria) | — |
+| `amount` da linha | | **25,00** | **37,90** |
+
+Sem gateway (DEC-411) nada vira divida: por fora so vem `SERVICE`, com tudo. Com cupom, o corte entra so com o que chegou (pelo app, o split; por fora, o recebido) e o reembolso entra depois, em `COUPON_REFUND`. Cupom e multa juntos, pelo app: a multa cobre parte do desconto, entao `PENALTY` vem so com o que sobrou dela (ou nao vem).
+
+**Testes:** unitario (`ProfessionalBalanceServiceTest`) + Postman (pasta 26) + contas (`testar.sh --so-contas`: as partes de cada corte)
+
+---
+
 ### GET /professional/me/reports?dateFrom=&dateTo=
 Relatorio **agregado** do proprio profissional autenticado (atendimentos `FINISHED`
 no periodo) — para as telas de relatorio dia/semana/mes do app parceiro.
@@ -1629,6 +1671,19 @@ novo e o certo.
 - 404 `PROFESSIONAL_NOT_FOUND` — usuario nao tem perfil profissional
 
 **Testes:** Integracao (`ReportIntegrationTest`) + unit `BusinessDayRangeTest` (recorte do periodo no fuso da loja — a regressao **deterministica** do #33; o teste de integracao so pega o bug em host atras do UTC entre 21h e meia-noite)
+
+---
+
+### GET /professional/me/price-policy e POST /professional/me/price-policy/ack (aviso-de-preco-7-dias, DEC-413/414/415)
+O preco e recalculado sobre o que o profissional quer receber. So e avisado quem tem conta de recebimento ativa e algum preco que muda. O prazo de 7 dias comeca quando a conta fica ativa; com taxas novas depois, quando o ADMIN publica (`POST /admin/price-policy`). Ate a data X vale o preco de hoje; nela o novo entra sozinho, se ele nao mudou o servico antes. Nada bloqueia a loja nem a fila. Atendimento ja marcado guarda o preco com que nasceu.
+
+**GET (200):** `version` (0 se o aviso veio da conta ativa e nada foi publicado), `published_at`, `summary`, `acknowledged`, `acknowledged_at`, `noticed_at`, `deadline_at` (a data X), `days_left`, `blocked` (sempre `false`) e `changes[]`: `service_id`, `name`, `old_price`, `new_price`, `pro_receives`, `applies_at`. Nada a mudar: `changes` vazio e `acknowledged: true`.
+
+**POST ack** `{ "version": n }`: so registra que ele leu; o preco novo entra do mesmo jeito. 404 `PRICE_POLICY_NOT_FOUND`; 409 `PRICE_POLICY_NOTHING_TO_ACK` sem aviso aberto.
+
+Servico antigo, sem `pro_receives`: o preco de hoje vira o que ele recebe (30,00 → 32,90 para o cliente, 30,00 para ele).
+
+**Testes:** `PricePolicyServiceTest` + `PricePolicyIntegrationTest`
 
 ---
 
@@ -2689,6 +2744,73 @@ Profissional adiciona um sinonimo a um tipo. **Acesso:** PROFESSIONAL.
 
 ## 16. Endpoints — User Address
 
+### POST /admin/test-accounts (conta-de-teste-do-saldo, 18/12)
+Só no staging: monta a conta de teste do Saldo, para o Maestro. Na produção a rota não existe (`vupth.test-seed.enabled`).
+
+**Acesso:** ADMIN, com a permissão FINANCE
+
+**Body:** `{"password": "..."}` (6 a 64 caracteres; não volta na resposta, não vai ao log, e a auditoria a esconde)
+
+**Response (201):** `email` (fixo, `conta-teste-saldo@example.com`), `professional_id`, `establishment_id`, `expected` e `price_changes`.
+
+- A conta: profissional dono da própria loja, com conta de recebimento ativa e fictícia.
+- `expected.balance`, `expected.to_receive` e `expected.to_pay`: 113,81, 9,09 e 2,90.
+- `expected.statement[]`: as seis linhas do Extrato, na ordem da tela, com os campos de `GET /professional/me/statement`.
+- `price_changes[]`: "Corte antigo", de 30,00 para 32,90, igual ao `changes[]` de `GET /professional/me/price-policy`.
+- Chamar de novo apaga a conta anterior e cria outra igual; os ids mudam, o e-mail não.
+
+| Cliente | O corte | Pagou | No Extrato |
+|---|---|---|---|
+| Bruno | pelo app | 32,90 | + 30,00 |
+| Carla | com cupom de 10,00 | 22,90 | + 20,91 |
+| Ana | com multa de 5,00 | 37,90 | + 30,00 |
+| Diego | por fora, com dívida de 2,90 | 32,90 | + 32,90 |
+| Elisa | pelo app; split cancelado depois | 32,90 | + 30,00 e − 30,00 |
+
+**Erros:** 409 `TEST_ACCOUNT_ASAAS_CONNECTED` (a carteira é fictícia; com o Asaas conectado a cobrança falharia) | 422 senha ausente ou fora da regra | 403
+
+**Testes:** Unidade, Integração e Postman (403)
+
+---
+
+### GET /admin/debts/{professionalId} (divida-detalhada-para-o-painel, DEC-420 e DEC-427)
+O saldo em aberto de um profissional, separado. Mesmo total do `GET /admin/debts`, que nao muda.
+
+**Acesso:** painel, com a permissao FINANCE ou o dono (os outros → 403)
+
+**200:** `professional_id`, `real` e `simulated`. Cada parte: `total`, `penalty_amount` (multa por fora), `app_amount` (valor do app), `abated_amount` (abatimentos ja pagos) e `items[]`, do mais novo ao mais antigo: `appointment_id`, `attendance_at`, `service_names`, `paid_amount`, `payment_method`, `penalty_amount`, `app_amount`, `abated_amount`, `created_at`.
+
+- Multa + valor do app − abatimentos = total, sempre. Os tres valores vem positivos.
+- Sem o nome do cliente: o Suporte acha o caso pelo `appointment_id`.
+- Sem divida: zeros e listas vazias.
+
+**Testes:** `DebtDetailServiceTest` + `DebtIntegrationTest` + Postman (403)
+
+---
+
+### GET /admin/investigate e POST /admin/investigate/resolve (eventos-para-investigar, BAK-14, DEC-416)
+O que e realmente estranho nos pagamentos do Asaas, so para olhar: sem alerta e sem corrigir nada. Sai dos avisos que o webhook ja guarda (`asaas_event`) e do atendimento da cobranca.
+
+**Acesso:** painel, com a permissao FINANCE (DEC-422) ou o dono (os outros → 403). O estorno segue so do dono.
+
+**GET**, filtros opcionais: `from`, `to` (dias inclusos; sem datas, os ultimos 30; ate 366), `type`, `status` (`OPEN` ou `RESOLVED`), `page`, `size` (padrao 20, maximo 100). **200:** `from`, `to`, `page`, `size`, `total` e `items[]`, da mais nova a mais antiga: `type`, `date`, `reason` (texto pronto), `amount` (a cobranca), `professional_amount` (a parte dele, se gravada), `professional_id`, `professional_name`, `attendance_id`, `payment_id`, `status`, `resolved_at`, `resolved_by`, `note`. Cobranca sem atendimento: os campos do profissional e do atendimento vem nulos.
+
+| type | Quando |
+|------|--------|
+| `SPLIT_CANCELED` | Aviso `PAYMENT_SPLIT_CANCELLED` |
+| `SPLIT_BLOCKED` | Aviso `PAYMENT_SPLIT_DIVERGENCE_BLOCK` |
+| `CHARGEBACK` | Aviso `PAYMENT_CHARGEBACK_REQUESTED` |
+| `CHARGE_WITHOUT_SPLIT` | Cobranca paga pelo app sem a parte do profissional |
+| `PAID_TWICE` | Pago a mao e tambem pelo Asaas, sem estorno |
+
+Uma ocorrencia e um tipo numa cobranca. Os tres primeiros so chegam se o evento estiver marcado no webhook do Asaas.
+
+**POST resolve** `{ "type", "payment_id", "note"? }` (nota ate 300): devolve a ocorrencia resolvida. De novo, vale a primeira marcacao. 404 `INVESTIGATION_NOT_FOUND`.
+
+**Testes:** `InvestigationServiceTest` + `InvestigationIntegrationTest` + Postman (403)
+
+---
+
 ### POST /users/me/addresses
 Cria endereco para o usuario autenticado.
 
@@ -3000,7 +3122,7 @@ Edita um intervalo (refeicao recorrente). Semantica PATCH: envie apenas os campo
 ### PATCH .../intervals/{intervalId}/start
 Inicia manualmente o intervalo (o "botao iniciar almoco/janta", spec item #11d). Marca `actualStartTime`/`isActive`/`plannedEndTime` — a refeicao deixa de ser previsao e vira "iniciada" (passa a aparecer no GET e conta como bloco real na estimativa).
 
-**Sem body.** Autonomia do dono: pode iniciar a qualquer hora (sem janela de horario).
+**Sem body.** Autonomia do dono: pode iniciar a qualquer hora (sem janela de horario). A refeicao conta **do toque em "Iniciar"**, antes ou depois do horario marcado, que e so previsao: o fim e o inicio real mais `durationMinutes` (DEC-390).
 
 **Response (200):** `IntervalResponse` (status `ACTIVE`)
 

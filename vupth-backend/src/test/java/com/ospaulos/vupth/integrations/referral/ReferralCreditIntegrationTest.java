@@ -237,6 +237,19 @@ class ReferralCreditIntegrationTest {
 
         // O painel ve o que pagar, paga a mao e marca; o "a receber" zera
         String row = "$[?(@.beneficiary_id == '" + pro.id() + "')]";
+
+        // DEC-404: com closed_week, so o ganho ate o domingo passado; o premio de agora fica para a proxima quarta
+        mvc.perform(get("/admin/referrals/payouts").param("closed_week", "true").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(row).isEmpty());
+        mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).param("closed_week", "true").header("Authorization", admin))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REFERRAL_NOTHING_TO_PAY"));
+        jdbc.update("UPDATE referral_credit SET created_at = created_at - INTERVAL '8 days' WHERE campaign_id = ?",
+                UUID.fromString(campaignId));
+        mvc.perform(get("/admin/referrals/payouts").param("closed_week", "true").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(row + ".amount").value(5.0));
         String payouts = mvc.perform(get("/admin/referrals/payouts").header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(row + ".amount").value(5.0))
@@ -317,8 +330,8 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments").param("professional_id", pro.id()).header("Authorization", admin))
                 .andExpect(jsonPath("$.length()").value(2));
 
-        // pagar tudo da pessoa quita as campanhas dela pelo valor exato; sem nada aberto, 404
-        mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).header("Authorization", admin))
+        // pagar tudo da pessoa quita as campanhas dela pelo valor exato; sem nada aberto, 404 (com o corte de DEC-404: o premio e de 8 dias atras)
+        mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).param("closed_week", "true").header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paid_credits").value(1));
         mvc.perform(post("/admin/referrals/payouts/{u}/paid", pro.id()).header("Authorization", admin))
@@ -338,5 +351,44 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments/summary").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(jsonPath(person + ".to_pay").value(hasItem(0)))
                 .andExpect(jsonPath(person + ".paid").value(hasItem(5.0)));
+    }
+
+    @Test
+    @DisplayName("DEC-303: iniciado sem codigo, a bonificacao so nasce quando o cliente confirma, mesmo depois do fim do corte")
+    void creditAfterTheClientConfirms() throws Exception {
+        String campaignId = new JSONObject(mvc.perform(post("/admin/campaigns").header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON).content(campaign()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).getString("id");
+        var pro = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, pro.token()).id();
+        TestUserUtils.openEstablishment(establishmentRepository, establishmentId);
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), establishmentId, "Beto");
+        TestUserUtils.startShift(professionalRepository, establishmentId);
+        var item = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, pro.token(),
+                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30));
+        mvc.perform(post("/campaigns/{id}/join", campaignId).header("Authorization", pro.token())).andExpect(status().isCreated());
+        String code = new JSONObject(mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).getString("code");
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(post("/referrals/claim").header("Authorization", client.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + code + "\"}")).andExpect(status().isOk());
+
+        AttendanceRequest request = new AttendanceRequest(UUID.fromString(pro.id()), UUID.fromString(establishmentId),
+                UUID.fromString(client.id()), List.of(UUID.fromString(item.id())), AttendanceStatus.SCHEDULED,
+                OffsetDateTime.now().plusMinutes(5), 30, OffsetDateTime.now());
+        String id = new JSONObject(mvc.perform(post("/attendances").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", client.token()).content(mapper.writeValueAsString(request)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).getString("id");
+        mvc.perform(get("/attendances/{id}/start-code", id).header("Authorization", client.token())).andExpect(status().isOk());
+        mvc.perform(patch("/attendances/{id}/start", id).header("Authorization", pro.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"without_code_reason\":\"Cliente sem bateria\"}")).andExpect(status().isOk());
+        mvc.perform(patch("/attendances/{id}/finish", id).header("Authorization", pro.token())).andExpect(status().isOk());
+        mvc.perform(get("/referrals/me/credits").header("Authorization", pro.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+
+        mvc.perform(post("/attendances/{id}/start-confirmation", id).header("Authorization", client.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}")).andExpect(status().isNoContent());
+        mvc.perform(get("/referrals/me/credits").header("Authorization", pro.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 }

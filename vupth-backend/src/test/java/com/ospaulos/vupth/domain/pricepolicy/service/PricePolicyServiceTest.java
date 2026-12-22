@@ -1,16 +1,20 @@
 package com.ospaulos.vupth.domain.pricepolicy.service;
 
+import com.ospaulos.vupth.domain.payment.PaymentAccountActivatedEvent;
 import com.ospaulos.vupth.domain.pricepolicy.exception.PricePolicyException;
+import com.ospaulos.vupth.domain.pricepolicy.model.PriceChangeNotice;
+import com.ospaulos.vupth.domain.pricepolicy.repository.PriceChangeNoticeRepository;
 import com.ospaulos.vupth.domain.serviceItem.model.ServiceItem;
 import com.ospaulos.vupth.domain.serviceItem.repository.ServiceItemRepository;
 import com.ospaulos.vupth.domain.serviceItem.valueObject.PriceSplit;
+import com.ospaulos.vupth.infrastructure.asaas.AsaasProperties;
 import com.ospaulos.vupth.infrastructure.mail.EmailSender;
 import com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -19,33 +23,43 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@DisplayName("politica-de-preco-com-ciencia (DEC-100): reajuste sozinho, aviso, 7 dias e trava")
+@DisplayName("aviso-de-preco-7-dias (DEC-414): avisa so quem muda, guarda o preco novo e o poe em vigor na data X")
 class PricePolicyServiceTest {
 
     private final ServiceItemRepository items = mock(ServiceItemRepository.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final PushNotificationPublisher push = mock(PushNotificationPublisher.class);
     private final EmailSender mail = mock(EmailSender.class);
-    private final Clock clock = Clock.fixed(Instant.parse("2026-10-23T12:00:00Z"), ZoneOffset.UTC);
+    private final PriceChangeNoticeRepository notices = mock(PriceChangeNoticeRepository.class);
+    private final OffsetDateTime now = OffsetDateTime.parse("2026-12-18T15:00:00Z");
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-18T15:00:00Z"), ZoneOffset.UTC);
+    private final UUID pro = UUID.randomUUID();
     private PricePolicyService service;
 
     @BeforeEach
     void setUp() {
-        service = new PricePolicyService(items, jdbc, push, mail, clock);
+        service = new PricePolicyService(items, jdbc, push, mail, notices, new AsaasProperties("k", "https://api-sandbox.asaas.com/v3", ""), clock);
+        when(jdbc.queryForObject(eq("SELECT coalesce(max(version), 0) FROM price_policy"), eq(Integer.class))).thenReturn(2);
+        when(jdbc.queryForList(contains("payment_account"), eq("SANDBOX")))
+                .thenReturn(List.of(Map.of("id", pro, "email", "pro@exemplo.com")));
     }
 
     private ServiceItem legacy(String price) {
@@ -60,115 +74,197 @@ class PricePolicyServiceTest {
         ServiceItem item = new ServiceItem();
         item.setId(UUID.randomUUID());
         item.setCustomName("Barba");
-        BigDecimal pro = new BigDecimal(proReceives);
-        item.reprice(PriceSplit.clientPriceFor(pro), pro, pro);
+        BigDecimal receives = new BigDecimal(proReceives);
+        item.reprice(PriceSplit.clientPriceFor(receives), receives, receives);
         return item;
     }
 
-    @Test
-    @DisplayName("servico legado: o valor antigo vira o que o profissional recebe e o preco do cliente e refeito pela regra")
-    void legacyIsRepriced() {
-        PricePolicyService.Plan plan = service.plan(legacy("30.00"));
+    private void services(ServiceItem... list) {
+        when(items.findByProfessionalId(pro)).thenReturn(List.of(list));
+        for (ServiceItem i : list) {
+            when(items.findById(i.getId())).thenReturn(Optional.of(i));
+        }
+    }
 
-        assertThat(plan.legacy()).isTrue();
-        assertThat(plan.proReceives()).isEqualByComparingTo("30.00");
-        assertThat(plan.basePrice()).isEqualByComparingTo("30.00");
-        assertThat(plan.newPrice()).isEqualByComparingTo(PriceSplit.clientPriceFor(new BigDecimal("30.00")));
-        assertThat(plan.newPrice().remainder(BigDecimal.ONE)).isEqualByComparingTo("0.90");
+    private PriceChangeNotice notice(ServiceItem item, String newPrice) {
+        return new PriceChangeNotice(item.getId(), pro, null, item.getPrice(), new BigDecimal(newPrice), item.getPrice(),
+                now.minusDays(1), now.plusDays(6));
     }
 
     @Test
-    @DisplayName("servico que ja esta na regra de agora nao muda; o de preco velho recalcula sem mexer no que o profissional recebe")
-    void currentIsKeptAndStaleIsRecomputed() {
+    @DisplayName("DEC-415: servico antigo de 30,00 passa a 32,90 para o cliente e ele segue recebendo 30,00; o da regra de agora nao muda")
+    void plans() {
+        PricePolicyService.Plan plan = service.plan(legacy("30.00"));
+        assertThat(plan.legacy()).isTrue();
+        assertThat(plan.proReceives()).isEqualByComparingTo("30.00");
+        assertThat(plan.newPrice()).isEqualByComparingTo("32.90");
+
         assertThat(service.plan(current("40.00"))).isNull();
-
         ServiceItem stale = current("40.00");
-        stale.setPrice(new BigDecimal("41.90")); // preco antigo, abaixo do X,90 da regra nova
-        PricePolicyService.Plan plan = service.plan(stale);
-        assertThat(plan).isNotNull();
-        assertThat(plan.legacy()).isFalse();
-        assertThat(plan.proReceives()).isEqualByComparingTo("40.00");
-        assertThat(plan.newPrice()).isEqualByComparingTo(PriceSplit.clientPriceFor(new BigDecimal("40.00")));
-
+        stale.setPrice(new BigDecimal("41.90"));
+        assertThat(service.plan(stale).proReceives()).isEqualByComparingTo("40.00");
         assertThat(service.plan(legacy("0.00"))).isNull();
     }
 
     @Test
-    @DisplayName("publicar: reajusta so o que precisa, grava uma ciencia de 7 dias por profissional e manda push e e-mail")
-    void publishRepricesNotifiesAndOpensTheDeadline() {
+    @DisplayName("publicar: nenhum preco muda na hora; grava um aviso para 7 dias, so do servico que muda, e avisa uma vez")
+    void publishOpensNotices() {
         ServiceItem old = legacy("30.00");
         ServiceItem fine = current("40.00");
-        when(items.findAll()).thenReturn(List.of(old, fine));
-        when(jdbc.queryForObject(eq("SELECT coalesce(max(version), 0) FROM price_policy"), eq(Integer.class))).thenReturn(2);
-        UUID pro = UUID.randomUUID();
-        when(jdbc.queryForList(anyString())).thenReturn(List.of(Map.of("id", pro, "email", "pro@exemplo.com")));
+        services(old, fine);
 
-        PricePolicyService.Published result = service.publish("Preços pelo pior caso.", UUID.randomUUID());
+        PricePolicyService.Published result = service.publish(" Taxas novas. ", UUID.randomUUID());
 
         assertThat(result.version()).isEqualTo(3);
         assertThat(result.servicesUpdated()).isEqualTo(1);
         assertThat(result.professionalsNotified()).isEqualTo(1);
-        assertThat(old.getProReceives()).isEqualByComparingTo("30.00");
-        assertThat(old.getPrice().remainder(BigDecimal.ONE)).isEqualByComparingTo("0.90");
-        assertThat(old.getClientPrice()).isEqualByComparingTo(old.getPrice());
-        verify(items, times(1)).save(old);
-        verify(items, never()).save(fine);
-        verify(jdbc).update(org.mockito.ArgumentMatchers.startsWith("INSERT INTO professional_price_ack"),
-                eq(pro), eq(3), any(), any());
-        verify(push).notifyUser(eq(pro), eq("Nova política de preços"), anyString(),
+        assertThat(old.getPrice()).isEqualByComparingTo("30.00");
+        ArgumentCaptor<PriceChangeNotice> saved = ArgumentCaptor.forClass(PriceChangeNotice.class);
+        verify(notices, times(1)).save(saved.capture());
+        PriceChangeNotice n = saved.getValue();
+        assertThat(n.getServiceItemId()).isEqualTo(old.getId());
+        assertThat(n.getPolicyVersion()).isEqualTo(3);
+        assertThat(n.getOldPrice()).isEqualByComparingTo("30.00");
+        assertThat(n.getNewPrice()).isEqualByComparingTo("32.90");
+        assertThat(n.getAppliesAt()).isEqualTo(now.plusDays(7));
+        verify(items, never()).save(any());
+        verify(push).notifyUser(eq(pro), eq("Seus preços vão mudar em 25/12"), contains("Termos"),
                 eq(Map.of("type", "PRICE_POLICY", "policyVersion", "3")));
-        verify(mail).send(eq("pro@exemplo.com"), anyString(), anyString());
+        verify(mail).send(eq("pro@exemplo.com"), anyString(), contains("Taxas novas."));
+    }
+
+    @Test
+    @DisplayName("quem nao tem preco que muda nao recebe aviso; o preview conta sem gravar nada")
+    void unchangedIsNotNotified() {
+        services(current("40.00"));
+        assertThat(service.publish("x", null).professionalsNotified()).isZero();
+        verifyNoInteractions(push, mail);
+        verify(notices, never()).save(any());
+
+        services(legacy("30.00"), current("40.00"));
+        PricePolicyService.Preview preview = service.preview();
+        assertThat(preview.servicesTotal()).isEqualTo(2);
+        assertThat(preview.servicesToUpdate()).isEqualTo(1);
+        assertThat(preview.legacyWithoutSplit()).isEqualTo(1);
+        assertThat(preview.professionalsToNotify()).isEqualTo(1);
+        assertThat(preview.examples()).hasSize(1);
+        verify(notices, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("DEC-413: a conta ficou ativa — o prazo comeca sozinho; conta de outro ou falha nao derruba nada")
+    void accountActive() {
+        services(legacy("30.00"));
+        service.onAccountActive(new PaymentAccountActivatedEvent(pro));
+        verify(notices).save(any());
+        verify(push).notifyUser(eq(pro), anyString(), anyString(), eq(Map.of("type", "PRICE_POLICY", "policyVersion", "0")));
+
+        service.onAccountActive(new PaymentAccountActivatedEvent(UUID.randomUUID()));
+        verify(notices, times(1)).save(any());
+
+        when(items.findByProfessionalId(pro)).thenThrow(new IllegalStateException("banco fora"));
+        assertThatCode(() -> service.onAccountActive(new PaymentAccountActivatedEvent(pro))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("aviso ja aberto: com o mesmo preco fica como esta (o prazo nao recomeca); com outro preco, e trocado")
+    void openNoticeIsKeptOrReplaced() {
+        ServiceItem old = legacy("30.00");
+        services(old);
+        PriceChangeNotice same = notice(old, "32.90");
+        when(notices.findOpen(pro)).thenReturn(List.of(same));
+        assertThat(service.publish("x", null).professionalsNotified()).isZero();
+        assertThat(same.getCanceledAt()).isNull();
+
+        PriceChangeNotice other = notice(old, "31.90");
+        when(notices.findOpen(pro)).thenReturn(List.of(other));
+        assertThat(service.publish("x", null).professionalsNotified()).isEqualTo(1);
+        assertThat(other.getCanceledAt()).isEqualTo(now);
     }
 
     @Test
     @DisplayName("falha no push ou no e-mail nao desfaz a publicacao")
     void notificationFailuresAreSwallowed() {
-        when(items.findAll()).thenReturn(List.of());
-        when(jdbc.queryForObject(anyString(), eq(Integer.class))).thenReturn(0);
-        UUID pro = UUID.randomUUID();
-        when(jdbc.queryForList(anyString())).thenReturn(List.of(Map.of("id", pro, "email", "pro@exemplo.com")));
-        org.mockito.Mockito.doThrow(new IllegalStateException("push fora")).when(push).notifyUser(any(), anyString(), anyString(), any());
-        org.mockito.Mockito.doThrow(new IllegalStateException("smtp fora")).when(mail).send(anyString(), anyString(), anyString());
-
+        services(legacy("30.00"));
+        doThrow(new IllegalStateException("push fora")).when(push).notifyUser(any(), anyString(), anyString(), any());
+        doThrow(new IllegalStateException("smtp fora")).when(mail).send(anyString(), anyString(), anyString());
         assertThat(service.publish("x", null).professionalsNotified()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("prazo vencido sem ciencia: 409 PRICE_POLICY_ACK_REQUIRED com versao e prazo; dentro do prazo ou sem aviso, passa")
-    @SuppressWarnings("unchecked")
-    void gate() {
-        UUID pro = UUID.randomUUID();
-        OffsetDateTime deadline = OffsetDateTime.parse("2026-10-22T12:00:00Z");
-        when(jdbc.query(anyString(), any(RowMapper.class), eq(pro), any())).thenReturn(List.<Object[]>of(new Object[]{4, deadline}));
+    @DisplayName("data X: o preco novo entra e ele segue recebendo o mesmo; se ele mudou o servico antes, vale o dele; servico apagado, cancela")
+    void applyDue() {
+        ServiceItem untouched = legacy("30.00");
+        ServiceItem reviewed = legacy("30.00");
+        PriceChangeNotice a = notice(untouched, "32.90");
+        PriceChangeNotice b = notice(reviewed, "32.90");
+        PriceChangeNotice gone = notice(legacy("20.00"), "22.90");
+        services(untouched, reviewed);
+        BigDecimal wants = new BigDecimal("35.00");
+        BigDecimal his = PriceSplit.clientPriceFor(wants);
+        reviewed.reprice(his, wants, wants);
+        when(notices.findDue(now)).thenReturn(List.of(a, b, gone));
 
-        assertThatThrownBy(() -> service.assertAcknowledged(pro))
-                .isInstanceOfSatisfying(PricePolicyException.class, e -> {
-                    assertThat(e.getCode()).isEqualTo("PRICE_POLICY_ACK_REQUIRED");
-                    assertThat(e.getStatus()).isEqualTo(409);
-                    assertThat(e.getPolicyVersion()).isEqualTo(4);
-                    assertThat(e.getDeadlineAt()).isEqualTo(deadline);
-                });
+        assertThat(service.applyDue()).isEqualTo(1);
 
-        UUID free = UUID.randomUUID();
-        when(jdbc.query(anyString(), any(RowMapper.class), eq(free), any())).thenReturn(List.of());
-        service.assertAcknowledged(free);
-        service.assertAcknowledged(null);
+        assertThat(untouched.getPrice()).isEqualByComparingTo("32.90");
+        assertThat(untouched.getClientPrice()).isEqualByComparingTo("32.90");
+        assertThat(untouched.getProReceives()).isEqualByComparingTo("30.00");
+        assertThat(a.getAppliedAt()).isEqualTo(now);
+        assertThat(reviewed.getPrice()).isEqualByComparingTo(his);
+        assertThat(b.getCanceledAt()).isEqualTo(now);
+        assertThat(b.getAppliedAt()).isNull();
+        assertThat(gone.getCanceledAt()).isEqualTo(now);
     }
 
     @Test
-    @DisplayName("ciencia de versao que nao existe: 404; sem aviso pendente: 409")
+    @DisplayName("GET: traz os precos que mudam e a data X; ler so registra; servico revisado sai da lista; sem nada, acknowledged e vazio")
+    void statusAndAcknowledge() {
+        ServiceItem old = legacy("30.00");
+        services(old);
+        when(notices.findOpen(pro)).thenReturn(List.of(notice(old, "32.90")));
+
+        PricePolicyService.Status s = service.status(pro);
+        assertThat(s.version()).isZero();
+        assertThat(s.summary()).isNotBlank();
+        assertThat(s.acknowledged()).isFalse();
+        assertThat(s.blocked()).isFalse();
+        assertThat(s.deadlineAt()).isEqualTo(now.plusDays(6));
+        assertThat(s.daysLeft()).isEqualTo(6);
+        assertThat(s.changes()).singleElement().satisfies(c -> {
+            assertThat(c.oldPrice()).isEqualByComparingTo("30.00");
+            assertThat(c.newPrice()).isEqualByComparingTo("32.90");
+            assertThat(c.proReceives()).isEqualByComparingTo("30.00");
+        });
+
+        PricePolicyService.Status read = service.acknowledge(pro, 0);
+        assertThat(read.acknowledged()).isTrue();
+        assertThat(read.acknowledgedAt()).isEqualTo(now);
+        assertThat(read.changes()).hasSize(1);
+        assertThat(old.getPrice()).isEqualByComparingTo("30.00");
+
+        old.reprice(new BigDecimal("32.90"), new BigDecimal("30.00"), new BigDecimal("30.00"));
+        assertThat(service.status(pro).changes()).isEmpty();
+        assertThat(service.status(pro).acknowledged()).isTrue();
+    }
+
+    @Test
+    @DisplayName("ler uma versao que nao existe: 404; sem aviso aberto: 409")
     void acknowledgeErrors() {
-        UUID pro = UUID.randomUUID();
-        when(jdbc.queryForObject(eq("SELECT count(*) FROM price_policy WHERE version = ?"), eq(Integer.class), anyInt()))
-                .thenReturn(0);
+        when(jdbc.queryForObject(eq("SELECT count(*) FROM price_policy WHERE version = ?"), eq(Integer.class), eq(9))).thenReturn(0);
         assertThatThrownBy(() -> service.acknowledge(pro, 9))
                 .isInstanceOfSatisfying(PricePolicyException.class, e -> assertThat(e.getCode()).isEqualTo("PRICE_POLICY_NOT_FOUND"));
-
-        when(jdbc.queryForObject(eq("SELECT count(*) FROM price_policy WHERE version = ?"), eq(Integer.class), anyInt()))
-                .thenReturn(1);
-        when(jdbc.update(anyString(), any(), any(), anyInt())).thenReturn(0);
-        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(), anyInt())).thenReturn(0);
-        assertThatThrownBy(() -> service.acknowledge(pro, 1))
+        assertThatThrownBy(() -> service.acknowledge(pro, 0))
                 .isInstanceOfSatisfying(PricePolicyException.class, e -> assertThat(e.getCode()).isEqualTo("PRICE_POLICY_NOTHING_TO_ACK"));
+    }
+
+    @Test
+    @DisplayName("o ciclo do agendador nunca lanca")
+    void schedulerNeverThrows() {
+        PriceChangeScheduler scheduler = new PriceChangeScheduler(service);
+        scheduler.runCycle();
+        verify(notices).findDue(now);
+        when(notices.findDue(now)).thenThrow(new IllegalStateException("banco fora"));
+        assertThatCode(scheduler::runCycle).doesNotThrowAnyException();
     }
 }

@@ -1,0 +1,21 @@
+databaseChangeLog:
+  # Instagram do profissional (DEC-405, Andre, 17/12): opcional, gravado pelo proprio profissional e
+  # mostrado ao cliente quando preenchido, como o contact_phone. Mesmo tamanho do instagram da loja.
+  - changeSet:
+      id: 093-professional-instagram
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: professional
+                columnName: instagram
+      changes:
+        - addColumn:
+            tableName: professional
+            columns:
+              - column:
+                  name: instagram
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: true

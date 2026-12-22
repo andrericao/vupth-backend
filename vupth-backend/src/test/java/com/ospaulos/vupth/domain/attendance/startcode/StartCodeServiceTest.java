@@ -1,7 +1,12 @@
 package com.ospaulos.vupth.domain.attendance.startcode;
 
+import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
+import com.ospaulos.vupth.domain.campaign.service.CouponCreditService;
+import com.ospaulos.vupth.domain.client.model.Client;
+import com.ospaulos.vupth.domain.referral.service.ReferralCreditService;
+import com.ospaulos.vupth.domain.user.model.BaseUser;
 import com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher;
 import com.ospaulos.vupth.infrastructure.websocket.QueueWebSocketPublisher;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +38,7 @@ class StartCodeServiceTest {
     @Test
     @DisplayName("sem codigo gerado (cliente sem app): inicia normal")
     void noCode() {
-        assertThat(service.check(id, null, null)).isFalse();
+        assertThat(service.check(id, null, false, null)).isFalse();
     }
 
     @Test
@@ -41,19 +46,53 @@ class StartCodeServiceTest {
     void locksAfterFiveWrong() {
         attendance.setStartCode("123");
         for (int i = 1; i < StartCodeService.MAX_ATTEMPTS; i++) {
-            assertThatThrownBy(() -> service.check(id, "999", null)).extracting("code").isEqualTo("START_CODE_INVALID");
+            assertThatThrownBy(() -> service.check(id, "999", false, null)).extracting("code").isEqualTo("START_CODE_INVALID");
         }
-        assertThatThrownBy(() -> service.check(id, "999", null)).extracting("code").isEqualTo("START_CODE_LOCKED");
-        assertThatThrownBy(() -> service.check(id, "123", null)).extracting("code").isEqualTo("START_CODE_LOCKED");
-        assertThat(service.check(id, null, "sem bateria")).isTrue();
+        assertThatThrownBy(() -> service.check(id, "999", false, null)).extracting("code").isEqualTo("START_CODE_LOCKED");
+        assertThatThrownBy(() -> service.check(id, "123", false, null)).extracting("code").isEqualTo("START_CODE_LOCKED");
+        assertThat(service.check(id, null, false, "sem bateria")).isTrue();
     }
 
     @Test
-    @DisplayName("Partner antigo (sem corpo): passa enquanto a chave esta desligada; ligada, 422 START_CODE_REQUIRED")
+    @DisplayName("sem corpo: com a chave desligada, inicio normal; ligada, 422; com a escolha de iniciar sem codigo, vale sem motivo (DEC-441)")
     void legacyPartner() {
         attendance.setStartCode("123");
-        assertThat(service.check(id, null, null)).isFalse();
+        assertThat(service.check(id, null, false, null)).isFalse();
         ReflectionTestUtils.setField(service, "required", true);
-        assertThatThrownBy(() -> service.check(id, null, " ")).extracting("code").isEqualTo("START_CODE_REQUIRED");
+        assertThatThrownBy(() -> service.check(id, null, false, " ")).extracting("code").isEqualTo("START_CODE_REQUIRED");
+        assertThat(service.check(id, null, true, null)).isTrue();
+        service.markStartedWithoutCode(id, null);
+        assertThat(attendance.isStartedWithoutCode()).isTrue();
+        assertThat(attendance.getStartWithoutCodeReason()).isNull();
+        assertThat(attendance.benefitsOnHold()).isTrue();
+        service.markStartedWithoutCode(id, "  Cliente   sem bateria ");
+        assertThat(attendance.getStartWithoutCodeReason()).isEqualTo("Cliente sem bateria");
+    }
+
+    @Test
+    @DisplayName("DEC-439, celular descarregado: corte ja terminado, o cliente confirma depois e o cupom e a bonificacao valem; contesta, nao valem")
+    void benefitsFollowTheAnswer() {
+        CouponCreditService coupon = mock(CouponCreditService.class);
+        ReferralCreditService referral = mock(ReferralCreditService.class);
+        ReflectionTestUtils.setField(service, "couponCreditService", coupon);
+        ReflectionTestUtils.setField(service, "referralCreditService", referral);
+        UUID clientId = UUID.randomUUID();
+        BaseUser user = new BaseUser();
+        user.setId(clientId);
+        attendance.setClient(new Client(user));
+        attendance.setStatus(AttendanceStatus.FINISHED);
+        service.markStartedWithoutCode(id, "Cliente sem bateria");
+        assertThat(attendance.benefitsOnHold()).isTrue();
+
+        service.confirm(id, clientId, false);
+        assertThat(attendance.benefitsOnHold()).isTrue();
+        verifyNoInteractions(coupon, referral);
+        assertThatThrownBy(() -> service.confirm(id, clientId, true)).extracting("code").isEqualTo("START_CONFIRMATION_NOT_PENDING");
+
+        attendance.setStartClientConfirmed(null);
+        service.confirm(id, clientId, true);
+        assertThat(attendance.benefitsOnHold()).isFalse();
+        verify(coupon).credit(id);
+        verify(referral).credit(id);
     }
 }

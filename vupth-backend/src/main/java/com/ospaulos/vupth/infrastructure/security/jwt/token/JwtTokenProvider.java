@@ -33,13 +33,15 @@ public class JwtTokenProvider {
 
     private final JwtEncoder jwtEncoder;
 
-    public String createTokenFromUser(BaseUser user){
-        UserDetailsImpl userDetails = new UserDetailsImpl(user);
-        return buildToken(userDetails);
+    /** A sessao a que o token de acesso pertence (DEC-419): encerrada a sessao, o token e recusado (401). */
+    public static final String SESSION_CLAIM = "sid";
+
+    public String createTokenFromUser(BaseUser user, UUID sessionId){
+        return createToken(new UserDetailsImpl(user), sessionId);
     }
 
-    public String createToken(UserDetailsImpl userDetails){
-            return buildToken(userDetails);
+    public String createToken(UserDetailsImpl userDetails, UUID sessionId){
+        return buildToken(userDetails, expirationTime, null, sessionId);
     }
 
     /**
@@ -47,7 +49,7 @@ public class JwtTokenProvider {
      * o segundo fator cumprido no {@code amr} ({@code pwd}, {@code totp}). Renova pelo {@code /admin/auth/refresh} (DEC-187).
      */
     public String createAdminToken(UserDetailsImpl userDetails){
-        return buildToken(userDetails, adminExpirationTime, java.util.List.of("pwd", "totp"));
+        return buildToken(userDetails, adminExpirationTime, java.util.List.of("pwd", "totp"), null);
     }
 
     /**
@@ -72,11 +74,7 @@ public class JwtTokenProvider {
         return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
     }
 
-    private String buildToken(UserDetailsImpl user){
-        return buildToken(user, expirationTime, null);
-    }
-
-    private String buildToken(UserDetailsImpl user, Duration ttl, java.util.List<String> amr){
+    private String buildToken(UserDetailsImpl user, Duration ttl, java.util.List<String> amr, UUID sessionId){
 
         try{
             String roles = user.getAuthorities().stream()
@@ -92,6 +90,9 @@ public class JwtTokenProvider {
                     .claim("roles", roles);
             if (amr != null) {
                 builder.claim("amr", amr);
+            }
+            if (sessionId != null) {
+                builder.claim(SESSION_CLAIM, sessionId.toString());
             }
             var claims = builder.build();
 

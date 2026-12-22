@@ -131,7 +131,8 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.SCHEDULED);
         }
 
-        // DEC-313: o agendado nao comeca antes da hora, salvo com o cliente na loja (codigo de inicio, DEC-303) ou cliente sem app
+        // DEC-313: o agendado nao comeca antes da hora, salvo com o cliente na loja (codigo de inicio, DEC-303;
+        // com o codigo desligado, basta o profissional iniciar, DEC-378) ou cliente sem app
         if (attendance.getDesiredTime() != null && java.time.OffsetDateTime.now().isBefore(attendance.getDesiredTime())
                 && attendance.getClient() != null && !clientAtShop) {
             throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.startBeforeAppointment(attendance.getDesiredTime());
