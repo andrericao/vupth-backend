@@ -33,8 +33,11 @@ import java.util.UUID;
  *   <li>E-mail ficticio (dominio reservado {@code example.com}), sem dado real.</li>
  *   <li>Senha ({@code TEST_ADMIN_PASSWORD}) e segredo do 2o fator ({@code TEST_ADMIN_TOTP_SECRET}, Base32) so por
  *       variavel do Render; nunca no repositorio nem no docs. Sem as duas, nada acontece.</li>
- *   <li>Convidado, nunca dono: so as permissoes de {@code vupth.test-admin.permissions} (padrao FINANCE: Saldo e
- *       Dividas). Lista vazia ou invalida recusa (sem permissao o admin seria o dono e abriria tudo).</li>
+ *   <li>Convidado: so as permissoes de {@code vupth.test-admin.permissions} (padrao FINANCE: Saldo e Dividas). Lista
+ *       vazia ou invalida recusa (sem permissao o admin seria o dono e abriria tudo).</li>
+ *   <li>Dono (DEC-468): so com a palavra {@code OWNER}, sozinha na lista. A conta fica sem nenhuma permissao listada,
+ *       que e o dono do painel: abre todas as areas, inclusive Acessos. O {@code application-staging.properties} pede
+ *       isso; a producao nunca chega aqui (sem a trava).</li>
  *   <li>A cada partida a senha, o segredo e as permissoes voltam ao que as variaveis dizem (trocar = mudar a variavel
  *       e reiniciar).</li>
  * </ul>
@@ -141,9 +144,15 @@ public class TestAdminSeeder {
         return id;
     }
 
-    /** As permissoes da conta; nunca vazia (vazia = dono). */
+    /** A palavra que faz da conta de teste o dono do painel (DEC-468): nenhuma permissao listada. */
+    static final String OWNER = "OWNER";
+
+    /** As permissoes da conta; vazia so com {@link #OWNER} sozinho (vazia = dono). */
     static Set<AdminPermission> parsePermissions(String list) {
         Set<AdminPermission> out = EnumSet.noneOf(AdminPermission.class);
+        if (list != null && list.trim().equalsIgnoreCase(OWNER)) {
+            return out;
+        }
         if (list != null) {
             Arrays.stream(list.split(","))
                     .map(String::trim)
