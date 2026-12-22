@@ -6963,6 +6963,31 @@
      }
     },
     {
+     "name": "DEC-456: loja aberta hoje, prof sem semana -> agenda_released so hoje",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// DEC-456 (altera a DEC-302): abrir a loja no dia libera a agenda daquele dia. O prof ainda nao montou a semana (so no 08m).",
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if (pm.response.code === 200) {",
+         "  const d = pm.response.json().days;",
+         "  pm.test('hoje (days[0]) liberado pela loja aberta', () => pm.expect(d[0].agenda_released).to.equal(true));",
+         "  pm.test('amanha segue nao liberado (so solicita)', () => pm.expect(d[1].agenda_released).to.equal(false));",
+         "}"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/intentions/professional/{{prof_professional_id}}"
+     }
+    },
+    {
      "name": "list service items by professional",
      "event": [
       {

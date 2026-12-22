@@ -303,12 +303,20 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     }
 
     /**
-     * abrir-dia-sem-semana (Andre, 06/11): o cliente agenda direto nesta data? So com a semana montada e o dia aberto na agenda
+     * abrir-dia-sem-semana (Andre, 06/11): o cliente agenda direto nesta data? Com a semana montada e o dia aberto na agenda
      * dele. Abrir o dia nao e disponibilizar a agenda: sem semana, o cliente so solicita.
+     * DEC-456 (Andre, 22/12, altera a DEC-302): a loja aberta hoje libera a agenda de hoje de quem nao montou a semana. Quem
+     * montou e fechou hoje segue fechado: o encaixe recusa fora do horario dele, e o dia liberado seria falso.
      */
     public boolean isAgendaReleasedOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();
-        return own.isConfigured() && !own.on(date).closed();
+        return own.isConfigured() ? !own.on(date).closed() : isStoreOpenOn(date);
+    }
+
+    /** DEC-456: a data e hoje e a loja esta aberta agora (so hoje: a loja aberta nao libera outro dia). */
+    public boolean isStoreOpenOn(java.time.LocalDate date) {
+        return date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today())
+                && establishment != null && establishment.isOpenNow();
     }
 
     /** O horario que vale de fato: a intersecao do da loja com o dele (agenda-do-profissional). */
