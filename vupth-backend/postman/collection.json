@@ -32755,6 +32755,357 @@
    ]
   },
   {
+   "name": "29b - monitorar vaga (vaga-por-queda-brusca, DEC-191)",
+   "item": [
+    {
+     "name": "[ERRO] monitorar vaga sem login -> 401 ou 403",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('401 ou 403 sem login', () => pm.expect(pm.response.code).to.be.oneOf([401,403]));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"establishment_id\":\"{{owner_establishment_id}}\",\"service_type\":\"CORTE_TESOURA\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "[ERRO] profissional nao monitora vaga -> 403",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"establishment_id\":\"{{owner_establishment_id}}\",\"service_type\":\"CORTE_TESOURA\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "monitorar vaga de corte na loja -> 201",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if (pm.response.code === 201) { pm.collectionVariables.set('vw_id', pm.response.json().id); }",
+         "pm.test('tem id', () => pm.expect(pm.collectionVariables.get('vw_id')).to.be.a('string'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"establishment_id\":\"{{owner_establishment_id}}\",\"service_type\":\"CORTE_TESOURA\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "repetir o mesmo monitoramento -> o mesmo id (nao duplica)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "pm.test('mesmo id', () => pm.expect(pm.response.json().id).to.equal(pm.collectionVariables.get('vw_id')));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"establishment_id\":\"{{owner_establishment_id}}\",\"service_type\":\"CORTE_TESOURA\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "listar os meus monitoramentos -> contem o pedido uma vez",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('o pedido aparece uma vez', () => pm.expect(pm.response.json().filter(w => w.id === pm.collectionVariables.get('vw_id')).length).to.equal(1));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches/me",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches",
+        "me"
+       ]
+      }
+     }
+    },
+    {
+     "name": "[ERRO] 2 servicos sem dizer o modo -> 422 VACANCY_INVALID (DEC-191)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code VACANCY_INVALID', () => pm.expect(pm.response.json().code).to.equal('VACANCY_INVALID'));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches/group",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches",
+        "group"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"establishment_id\":\"{{owner_establishment_id}}\",\"service_types\":[\"BARBA\",\"CORTE_TESOURA\"]}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "cancelar o monitoramento -> 204",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 204', () => pm.response.to.have.status(204));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches/{{vw_id}}",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches",
+        "{{vw_id}}"
+       ]
+      }
+     }
+    },
+    {
+     "name": "listar de novo -> o pedido saiu",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('o pedido saiu', () => pm.expect(pm.response.json().map(w => w.id)).to.not.include(pm.collectionVariables.get('vw_id')));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/vacancy-watches/me",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "vacancy-watches",
+        "me"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "30 - multa contestavel (F5)",
    "item": [
     {
@@ -33594,6 +33945,10 @@
   },
   {
    "key": "so_a_client_id",
+   "value": ""
+  },
+  {
+   "key": "vw_id",
    "value": ""
   }
  ],
