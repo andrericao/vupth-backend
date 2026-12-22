@@ -32795,52 +32795,9 @@
          "language": "json"
         }
        }
-      }
-     }
-    },
-    {
-     "name": "[ERRO] profissional nao monitora vaga -> 403",
-     "event": [
-      {
-       "listen": "test",
-       "script": {
-        "type": "text/javascript",
-        "exec": [
-         "pm.test('Status 403', () => pm.response.to.have.status(403));"
-        ]
-       }
-      }
-     ],
-     "request": {
-      "method": "POST",
-      "header": [
-       {
-        "key": "Content-Type",
-        "value": "application/json"
-       },
-       {
-        "key": "Authorization",
-        "value": "Bearer {{prof_token}}",
-        "type": "text"
-       }
-      ],
-      "url": {
-       "raw": "{{base_url}}/vacancy-watches",
-       "host": [
-        "{{base_url}}"
-       ],
-       "path": [
-        "vacancy-watches"
-       ]
       },
-      "body": {
-       "mode": "raw",
-       "raw": "{\"establishment_id\":\"{{owner_establishment_id}}\",\"service_type\":\"CORTE_TESOURA\"}",
-       "options": {
-        "raw": {
-         "language": "json"
-        }
-       }
+      "auth": {
+       "type": "noauth"
       }
      }
     },

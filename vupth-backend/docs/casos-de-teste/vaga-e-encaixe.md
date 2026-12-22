@@ -22,7 +22,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 4 | O “ok” de quem subiu fica com a vaga: ela sai da lista dos outros | — | ✅ `VacancyIntegrationTest` | — |
 | 5 | Mesmo cliente em duas ofertas no mesmo horário: leva a 1ª; a 2ª dá 409 `VACANCY_TIME_CONFLICT` | — | ✅ `VacancyTwoOffersIntegrationTest` | — |
 | 6 | Monitorar: criar 201, repetir não duplica (o mesmo id), listar, cancelar 204 | — | ✅ `VacancyIntegrationTest` | ✅ `29b` |
-| 7 | Monitorar sem login 401/403; profissional 403 | — | — | ✅ `29b` |
+| 7 | Monitorar sem login: 401/403 (os papéis se somam: o profissional também é cliente e pode monitorar) | — | — | ✅ `29b` |
 | 8 | 2+ serviços (DEC-191): ANY, aceitar um cancela os outros; ALL, mantém; sem dizer o modo 422 `VACANCY_INVALID` | — | ✅ `VacancyIntegrationTest` | ✅ `29b` (422) |
 
 ## Encaixe pelo profissional
@@ -58,7 +58,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 ## Lacunas
 
 - **Fechada neste PR:** o Newman não tinha nenhum passo de vaga. Entrou a pasta `29b` (casos 6 a 8): monitorar,
-  repetir sem duplicar, listar, 2 serviços sem modo, cancelar, e os 401/403.
+  repetir sem duplicar, listar, 2 serviços sem modo, cancelar, e o sem login.
 - **Sem Newman:** a vaga em si (casos 1 a 5) pede a queda brusca da fila; o pedido de encaixe (13 a 19) pede a chave
   ligada, que nasce desligada. A integração cobre os dois.
 - **Nenhum caso sem teste de máquina.**
