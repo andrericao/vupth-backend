@@ -126,6 +126,8 @@ public class CutRequestServiceImpl implements CutRequestService {
             couponService.assertUsable(clientId, request.couponCampaignId());
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
+        // DEC-460 e DEC-461: com horario, so se solicita em dia nao liberado e fora da folga
+        rejectIfDayNotRequestable(professional, request.desiredTime());
         // solicitar-agendamento: o dia pedido nao esta liberado na agenda do profissional (fechado para ele ou para a loja)
         boolean agendaRequested = isAgendaClosedOn(professional, request.desiredTime());
         // DEC-302: o pedido segura o horario; cruzamento de ate 10 min ajusta o de quem pediu depois, acima disso 409
@@ -367,6 +369,28 @@ public class CutRequestServiceImpl implements CutRequestService {
             log.warn("[CutRequest] cupom nao aplicado no aceite — id={} campaign={}: {}",
                     cut.getId(), cut.getCouponCampaignId(), e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * DEC-460: dia liberado nao recebe solicitacao (o cliente marca direto). DEC-461 (opcao A, altera a DEC-302): folga e todo
+     * dia fechado na semana montada, e nao recebe solicitacao; ele abre o dia a mao ({@code /professional/me/hours/open}) ou
+     * abre a loja no dia (DEC-456). "Solicitar" fica para quem nao montou a semana. Sem horario ("assim que abrir"), segue.
+     * O encaixe (DEC-190) tem rota propria e nao passa aqui.
+     */
+    static void rejectIfDayNotRequestable(Professional professional, OffsetDateTime desiredTime) {
+        if (desiredTime == null) {
+            return;
+        }
+        java.time.LocalDate date = BusinessClock.dateAt(desiredTime);
+        if (professional.isAgendaReleasedOn(date)) {
+            DayHours effective = professional.getEffectiveHours().on(date);
+            if (effective == null || !effective.closed()) { // dia em que a loja fecha nao e liberado de fato
+                throw com.ospaulos.vupth.domain.attendance.exception.CutRequestDayException.released(date);
+            }
+        }
+        if (professional.isDayOffOn(date)) {
+            throw com.ospaulos.vupth.domain.attendance.exception.CutRequestDayException.dayOff(date);
         }
     }
 

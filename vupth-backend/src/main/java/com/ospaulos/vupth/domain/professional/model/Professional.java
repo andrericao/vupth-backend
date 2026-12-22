@@ -313,6 +313,15 @@ public class Professional extends AbstractAggregateRoot<Professional> {
         return own.isConfigured() ? !own.on(date).closed() : isStoreOpenOn(date);
     }
 
+    /**
+     * DEC-461 (opcao A): folga e o dia fechado na semana que ele montou. Nao recebe solicitacao; salvo hoje com a loja aberta
+     * (DEC-456). Sem a semana montada nao ha folga: todo dia nao liberado segue "solicitar".
+     */
+    public boolean isDayOffOn(java.time.LocalDate date) {
+        BusinessHours own = getWorkingHours();
+        return own.isConfigured() && own.on(date).closed() && !isStoreOpenOn(date);
+    }
+
     /** DEC-456: a data e hoje e a loja esta aberta agora (so hoje: a loja aberta nao libera outro dia). */
     public boolean isStoreOpenOn(java.time.LocalDate date) {
         return date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today())

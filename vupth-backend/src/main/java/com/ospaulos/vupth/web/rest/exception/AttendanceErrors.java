@@ -169,6 +169,14 @@ public interface AttendanceErrors extends ErrorHandling {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_SLOT_REQUESTED");
     }
 
+    /** DEC-460 e DEC-461: pedido com horario em dia liberado ou de folga. */
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestDayException.class)
+    default ResponseEntity<ErrorResponse> handleCutRequestDay(
+            com.ospaulos.vupth.domain.attendance.exception.CutRequestDayException ex, HttpServletRequest req) {
+        log.warn("[422] {} | {} {} | {}", ex.getCode(), req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), ex.getCode());
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.attendance.exception.CutRequestExpiredException.class)
     default ResponseEntity<ErrorResponse> handleCutRequestExpired(
             com.ospaulos.vupth.domain.attendance.exception.CutRequestExpiredException ex, HttpServletRequest req) {

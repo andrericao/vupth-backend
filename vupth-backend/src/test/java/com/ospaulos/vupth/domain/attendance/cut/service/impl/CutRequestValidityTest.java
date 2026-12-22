@@ -377,6 +377,11 @@ class CutRequestValidityTest {
                     .thenReturn(List.of());
         }
 
+        /** DEC-461 (opcao A): "solicitar" so existe para quem nao montou a semana. */
+        private void withoutWeek() {
+            professional.applyWorkingHours(BusinessHours.notConfigured());
+        }
+
         private com.ospaulos.vupth.api.attendance.dto.request.CutRequestRequest request(OffsetDateTime when) {
             return new com.ospaulos.vupth.api.attendance.dto.request.CutRequestRequest(
                     profId, establishment.getId(), List.of(item.getId()), when);
@@ -395,6 +400,7 @@ class CutRequestValidityTest {
         @Test
         @DisplayName("pedido para o dia fechado nasce agenda_requested; o primeiro avisa 'libere a agenda' alem do push com acao")
         void firstRequestAlertsToReleaseTheAgenda() {
+            withoutWeek();
             var response = service.createCutRequest(request(desired), clientId);
 
             assertThat(response.agendaRequested()).isTrue();
@@ -411,6 +417,7 @@ class CutRequestValidityTest {
         void secondRequestOnlyNotifiesTheRequest() {
             when(cutRepo.findByProfessionalIdAndStatusAndAgendaRequestedTrue(profId, CutRequestStatus.PENDING))
                     .thenReturn(List.of(new CutRequest()));
+            withoutWeek();
 
             service.createCutRequest(request(desired), clientId);
 
@@ -419,15 +426,18 @@ class CutRequestValidityTest {
         }
 
         @Test
-        @DisplayName("dia aberto ou sem horario pedido: pedido de corte comum, sem agenda_requested e sem aviso de agenda")
+        @DisplayName("DEC-460 e 461: semana montada, dia liberado e folga dao 422; sem horario pedido, pedido de corte comum sem aviso de agenda")
         void openDayIsAnOrdinaryCutRequest() {
-            var open = service.createCutRequest(request(desired.plusDays(1)), clientId);
+            assertThatThrownBy(() -> service.createCutRequest(request(desired.plusDays(1)), clientId))
+                    .isInstanceOf(com.ospaulos.vupth.domain.attendance.exception.CutRequestDayException.class)
+                    .extracting("code").isEqualTo("CUT_REQUEST_DAY_RELEASED");
+            assertThatThrownBy(() -> service.createCutRequest(request(desired), clientId))
+                    .extracting("code").isEqualTo("CUT_REQUEST_DAY_OFF");
             var asap = service.createCutRequest(request(null), clientId);
 
-            assertThat(open.agendaRequested()).isFalse();
             assertThat(asap.agendaRequested()).isFalse();
             verify(pushPublisher, never()).notifyUser(eq(profId), eq("Libere a sua agenda"), anyString(), anyMap());
-            verify(pushPublisher, org.mockito.Mockito.times(2)).notifyUser(eq(profId), eq("Novo pedido de atendimento"), anyString(), anyMap());
+            verify(pushPublisher, org.mockito.Mockito.times(1)).notifyUser(eq(profId), eq("Novo pedido de atendimento"), anyString(), anyMap());
         }
 
         private CutRequest pending() {
@@ -541,6 +551,7 @@ class CutRequestValidityTest {
                     mock(com.ospaulos.vupth.domain.campaign.service.CouponService.class);
             org.springframework.test.util.ReflectionTestUtils.setField(service, "couponService", coupons);
             UUID coupon = UUID.randomUUID();
+            withoutWeek();
 
             var withCoupon = service.createCutRequest(new com.ospaulos.vupth.api.attendance.dto.request.CutRequestRequest(
                     profId, establishment.getId(), List.of(item.getId()), desired.plusDays(1), coupon), clientId);

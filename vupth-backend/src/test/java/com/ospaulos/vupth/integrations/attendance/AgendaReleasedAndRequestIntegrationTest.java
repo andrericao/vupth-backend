@@ -76,8 +76,7 @@ class AgendaReleasedAndRequestIntegrationTest {
         target = BusinessClock.today().plusDays(3);
         mvc.perform(put("/establishment/" + establishmentId + "/hours/weekly").contentType(MediaType.APPLICATION_JSON)
                 .header("Authorization", profToken).content(week(null))).andExpect(status().isOk());
-        mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON)
-                .header("Authorization", profToken).content(week(target.getDayOfWeek()))).andExpect(status().isOk());
+        // DEC-461 (opcao A): "solicitar" so existe para quem nao montou a semana; quem montou nao recebe pedido na folga
     }
 
     @AfterEach
