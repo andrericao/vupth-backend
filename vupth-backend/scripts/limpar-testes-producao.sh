@@ -12,8 +12,10 @@
 #
 # O que sai: agendamentos e tudo o que depende deles (servicos do agendamento, avaliacoes, trocas de posicao, estimativas,
 # faltas e multas, creditos de cupom e de indicacao, dividas, lancamentos do caixa do app, eventos do Asaas), pedidos de corte,
-# ofertas de troca, encaixes, vagas e avisos, pagamentos de multa e ao profissional, resgates de campanha, contadores e recibos
-# de push. As notas e o contador de faltas de cada conta sao refeitos a partir do que sobra.
+# ofertas de troca, encaixes, vagas geradas por agendamento e seus avisos, pagamentos de multa e ao profissional e resgates de
+# campanha. As notas e o contador de faltas de cada conta sao refeitos a partir do que sobra.
+# NAO saem (DEC-471, so transacoes): estabelecimentos, contas, profissionais, servicos, campanhas, horarios, alertas de vaga e de
+# abertura, contadores de operacao e recibos de push.
 # Fora do servidor (fica): o que o Asaas guarda (cobrancas, pagamentos liquidados, transferencias), Sentry, logs e backups antigos
 # do Render.
 #
@@ -74,8 +76,6 @@ ITENS=(
   "cut_request|id IN (SELECT id FROM alvo_cr)"
   "vacancy_notice|vacancy_id IN (SELECT id FROM alvo_vac) OR attendance_id IN $A OR created_at < $CORTE"
   "vacancy|id IN (SELECT id FROM alvo_vac)"
-  "vacancy_watch|created_at < $CORTE"
-  "open_watch|created_at < $CORTE"
   "fit_in_request|created_at < $CORTE OR resulting_attendance_id IN $A"
   "attendance_estimate|attendance_id IN $A OR recorded_at < $CORTE"
   "client_absence|attendance_id IN $A OR created_at < $CORTE"
@@ -89,8 +89,6 @@ ITENS=(
   "asaas_event|received_at < $CORTE OR external_reference IN (SELECT id::text FROM alvo_att) OR payment_id IN (SELECT asaas_payment_id FROM alvo_att WHERE asaas_payment_id IS NOT NULL)"
   "investigation_resolution|resolved_at < $CORTE"
   "campaign_redemption|redeemed_at < $CORTE"
-  "pending_push_receipt|sent_at < $CORTE"
-  "ops_counter|hour < $CORTE"
   "attendance|id IN $A"
 )
 contas() {
