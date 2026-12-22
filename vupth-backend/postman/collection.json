@@ -20434,6 +20434,464 @@
    ]
   },
   {
+   "name": "08q - solicitar agendamento: prof sem semana, pedido e aceite (DEC-302, DEC-461)",
+   "item": [
+    {
+     "name": "setup: register dono (sa)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "pm.collectionVariables.set('sa_owner_email','saowner_'+Date.now()+'@vupth.test');",
+         "pm.collectionVariables.set('sa_owner_pass','Senha123!');"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if(pm.response.code===201) pm.collectionVariables.set('sa_owner_id', pm.response.json().id);"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/auth/register",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{sa_owner_email}}\",\"password\":\"{{sa_owner_pass}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: login dono (sa)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if(pm.response.code===200) pm.collectionVariables.set('sa_owner_token', pm.response.json().tokens.access_token);"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/auth/login",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{sa_owner_email}}\",\"password\":\"{{sa_owner_pass}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: quick-create loja (sa)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if(pm.response.code===201) pm.collectionVariables.set('sa_estab_id', pm.response.json().id);"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/quick-create",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\":\"Loja SA {{$randomInt}}\",\"serviceType\":\"BARBER\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: dono vira profissional (sa)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/quick-create",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\":\"Prof SA\",\"establishmentId\":\"{{sa_estab_id}}\",\"specialty\":\"Barber\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: service item (sa)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if(pm.response.code===201) pm.collectionVariables.set('sa_service_item_id', pm.response.json().id);"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{sa_estab_id}}/service-items",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Corte SA\",\"price\":35.00,\"estimatedMinutes\":30}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: horario da loja 08-20 todos os dias (sa)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const days=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'].map(d=>({day:d,closed:false,opens:'08:00',closes:'20:00'}));",
+         "pm.collectionVariables.set('sa_store_week', JSON.stringify({days}));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{sa_estab_id}}/hours/weekly",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{{sa_store_week}}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: register cliente (sa)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "pm.collectionVariables.set('sa_client_email','saclient_'+Date.now()+'@vupth.test');",
+         "pm.collectionVariables.set('sa_client_pass','Senha123!');"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/auth/register",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{sa_client_email}}\",\"password\":\"{{sa_client_pass}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: login cliente (sa)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// D+3 no fuso da loja (-03:00)",
+         "const d = new Date(Date.now() - 3*3600000 + 3*86400000);",
+         "pm.collectionVariables.set('sa_closed_day', d.toISOString().slice(0,10));"
+        ]
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if(pm.response.code===200) pm.collectionVariables.set('sa_client_token', pm.response.json().tokens.access_token);"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/auth/login",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{sa_client_email}}\",\"password\":\"{{sa_client_pass}}\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "agenda publica: prof sem semana -> D+3 nao liberado e sem folga (o Client mostra Solicitar)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if(pm.response.code===200){ const d=pm.response.json().days.find(x=>x.date===pm.collectionVariables.get('sa_closed_day'));",
+         "  pm.test('D+3: agenda_released false, day_off false', () => { pm.expect(d.agenda_released).to.equal(false); pm.expect(d.day_off).to.equal(false); }); }"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/intentions/professional/{{sa_owner_id}}"
+     },
+     "response": []
+    },
+    {
+     "name": "cliente solicita no dia nao liberado (D+3, prof sem semana) -> 201 agenda_requested (DEC-302, DEC-461)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if(pm.response.code===201){ const r=pm.response.json();",
+         "  pm.test('agenda_requested true, PENDING', () => { pm.expect(r.agenda_requested).to.equal(true); pm.expect(r.status).to.equal('PENDING'); });",
+         "  pm.collectionVariables.set('sa_request_id', r.id); }"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional ve a solicitacao na lista (agenda_requested true)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if(pm.response.code===200){ const it=pm.response.json().find(x=>x.id===pm.collectionVariables.get('sa_request_id'));",
+         "  pm.test('a solicitacao esta na lista, como solicitacao de agenda', () => { pm.expect(it).to.exist; pm.expect(it.agenda_requested).to.equal(true); }); }"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional aceita -> 200 ACCEPTED (vira agendamento)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if(pm.response.code===200){ const r=pm.response.json(); pm.test('ACCEPTED + resulting_attendance_id', () => { pm.expect(r.status).to.equal('ACCEPTED'); pm.expect(r.resulting_attendance_id).to.be.a('string'); }); }"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests/{{sa_request_id}}/accept",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    }
+   ]
+  },
+  {
    "name": "08m - visao de agenda das intencoes (#4 fatia 2)",
    "item": [
     {
