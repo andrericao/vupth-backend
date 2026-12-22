@@ -32,7 +32,9 @@ public record PublicAgendaResponse(AgendaFrameResponse frame, List<Block> blocks
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Day(LocalDate date, boolean closed, LocalTime opens, LocalTime closes,
                       @JsonProperty("store_open") boolean storeOpen,
-                      @JsonProperty("agenda_released") boolean agendaReleased) {}
+                      @JsonProperty("agenda_released") boolean agendaReleased,
+                      // DEC-461: folga = dia fechado na semana dele (closed=true); falso hoje com a loja aberta (DEC-456)
+                      @JsonProperty("day_off") boolean dayOff) {}
 
     /*
      * agenda-publica-dias-liberados (24/10): por que o dia esta fechado. {@code store_open}: a loja abre naquele dia (ou nao

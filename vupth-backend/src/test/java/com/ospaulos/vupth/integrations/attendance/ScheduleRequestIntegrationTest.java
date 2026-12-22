@@ -33,8 +33,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * solicitar-agendamento (24/10): o pedido de corte para um dia que o profissional nao liberou. Aceitar abre aquele dia e vira o
- * agendamento; o profissional abrir o dia sem aceitar faz o pedido vencer.
+ * solicitar-agendamento (24/10), com a DEC-460 e a DEC-461 (22/12, opcao A, altera a DEC-302): quem montou a semana nao recebe
+ * solicitacao: o dia liberado o cliente marca direto (422 CUT_REQUEST_DAY_RELEASED) e o dia fechado na semana e folga
+ * (422 CUT_REQUEST_DAY_OFF). "Solicitar" fica para quem nao montou a semana: aceitar vira o agendamento e os outros pedidos
+ * do dia entram juntos; montar a semana faz o pedido do dia que abriu vencer.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -51,8 +53,12 @@ class ScheduleRequestIntegrationTest {
     private final Faker faker = new Faker();
     private static final String OPEN = "\"closed\":false,\"opens\":\"08:00\",\"closes\":\"20:00\"";
 
-    private String profToken, profId, establishmentId, serviceItemId, clientToken, otherClientToken;
-    private LocalDate target; // o dia que a agenda do profissional nao libera
+    /** A: montou a semana, com o dia do alvo fechado. B: nao montou a semana (so a loja tem horario). */
+    private Prof a, b;
+    private String clientToken, otherClientToken;
+    private LocalDate target; // o dia da semana que A fechou
+
+    private record Prof(String token, String id, String establishmentId, String serviceItemId) {}
 
     private static String week(DayOfWeek closedDay) {
         StringBuilder days = new StringBuilder();
@@ -63,24 +69,26 @@ class ScheduleRequestIntegrationTest {
         return "{\"days\":[" + days + "]}";
     }
 
+    private Prof prof(String name) throws Exception {
+        var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, owner.token()).id();
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, owner.token(), establishmentId, name);
+        String item = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, owner.token(),
+                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
+        mvc.perform(put("/establishment/" + establishmentId + "/hours/weekly").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", owner.token()).content(week(null))).andExpect(status().isOk());
+        return new Prof(owner.token(), owner.id(), establishmentId, item);
+    }
+
     @BeforeAll
     void setup() throws Exception {
-        var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
-        profToken = owner.token();
-        profId = owner.id();
-        establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, profToken).id();
-        TestUserUtils.becomeProfessional(mvc, mapper, faker, profToken, establishmentId, "Prof Agenda");
-        serviceItemId = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, profToken,
-                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
+        target = BusinessClock.today().plusDays(3);
+        a = prof("Prof Semana");
+        mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", a.token()).content(week(target.getDayOfWeek()))).andExpect(status().isOk());
+        b = prof("Prof Sem Semana");
         clientToken = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
         otherClientToken = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
-        target = BusinessClock.today().plusDays(3);
-
-        mvc.perform(put("/establishment/" + establishmentId + "/hours/weekly").contentType(MediaType.APPLICATION_JSON)
-                .header("Authorization", profToken).content(week(null))).andExpect(status().isOk());
-        // a agenda do profissional libera todos os dias, menos o dia da semana do alvo
-        mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON)
-                .header("Authorization", profToken).content(week(target.getDayOfWeek()))).andExpect(status().isOk());
     }
 
     @AfterEach
@@ -89,49 +97,68 @@ class ScheduleRequestIntegrationTest {
         attendanceRepository.deleteAll();
     }
 
-    private String request(String token, LocalDate day, int hour) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions ask(Prof p, String token, LocalDate day, int hour) throws Exception {
         String when = BusinessClock.at(day, LocalTime.of(hour, 0)).toString();
-        String body = "{\"professionalId\":\"" + profId + "\",\"establishmentId\":\"" + establishmentId
-                + "\",\"serviceItemIds\":[\"" + serviceItemId + "\"],\"desiredTime\":\"" + when + "\"}";
-        MvcResult r = mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", token).content(body))
-                .andExpect(status().isCreated()).andReturn();
+        String body = "{\"professionalId\":\"" + p.id() + "\",\"establishmentId\":\"" + p.establishmentId()
+                + "\",\"serviceItemIds\":[\"" + p.serviceItemId() + "\"],\"desiredTime\":\"" + when + "\"}";
+        return mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", token).content(body));
+    }
+
+    private String request(Prof p, String token, LocalDate day, int hour) throws Exception {
+        MvcResult r = ask(p, token, day, hour).andExpect(status().isCreated()).andReturn();
         return new JSONObject(r.getResponse().getContentAsString()).getString("id");
     }
 
     @Test
     @Order(0)
-    @DisplayName("agenda publica: o dia fechado pela agenda dele traz store_open=true e agenda_released=false (o Client mostra Solicitar)")
-    void publicAgendaTellsWhyTheDayIsClosed() throws Exception {
-        mvc.perform(get("/attendances/intentions/professional/{id}", profId))
+    @DisplayName("agenda publica de A: a folga vem closed, store_open, nao liberada e day_off; o dia seguinte, liberado e sem folga")
+    void publicAgendaTellsTheDayOff() throws Exception {
+        mvc.perform(get("/attendances/intentions/professional/{id}", a.id()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[?(@.date=='" + target + "')].closed").value(hasItem(true)))
                 .andExpect(jsonPath("$.days[?(@.date=='" + target + "')].store_open").value(hasItem(true)))
                 .andExpect(jsonPath("$.days[?(@.date=='" + target + "')].agenda_released").value(hasItem(false)))
-                .andExpect(jsonPath("$.days[?(@.date=='" + target.plusDays(1) + "')].agenda_released").value(hasItem(true)));
+                .andExpect(jsonPath("$.days[?(@.date=='" + target + "')].day_off").value(hasItem(true)))
+                .andExpect(jsonPath("$.days[?(@.date=='" + target.plusDays(1) + "')].agenda_released").value(hasItem(true)))
+                .andExpect(jsonPath("$.days[?(@.date=='" + target.plusDays(1) + "')].day_off").value(hasItem(false)));
+        // B nao montou a semana: nao tem folga, e o dia futuro nao esta liberado (o Client mostra Solicitar)
+        mvc.perform(get("/attendances/intentions/professional/{id}", b.id()))
+                .andExpect(jsonPath("$.days[?(@.date=='" + target + "')].agenda_released").value(hasItem(false)))
+                .andExpect(jsonPath("$.days[?(@.date=='" + target + "')].day_off").value(hasItem(false)));
     }
 
     @Test
     @Order(1)
-    @DisplayName("pedido para o dia sem agenda nasce agenda_requested e aparece na lista do profissional; dia aberto, nao")
-    void requestForClosedDay() throws Exception {
-        String id = request(clientToken, target, 10);
-        String openDay = request(otherClientToken, target.plusDays(1), 10);
-
-        mvc.perform(get("/attendances/cut-requests").header("Authorization", profToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.id=='" + id + "')].agenda_requested").value(hasItem(true)))
-                .andExpect(jsonPath("$[?(@.id=='" + openDay + "')].agenda_requested").value(hasItem(false)));
+    @DisplayName("A (semana montada): pedir na folga da 422 CUT_REQUEST_DAY_OFF; no dia liberado, 422 CUT_REQUEST_DAY_RELEASED")
+    void weekOwnerReceivesNoRequest() throws Exception {
+        ask(a, clientToken, target, 10)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CUT_REQUEST_DAY_OFF"));
+        ask(a, clientToken, target.plusDays(1), 10)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CUT_REQUEST_DAY_RELEASED"));
+        assertThat(cutRequestRepository.count()).isZero();
     }
 
     @Test
     @Order(2)
-    @DisplayName("aceitar abre o dia na agenda do profissional, vira o agendamento (INTENTION) e os outros pedidos desse dia entram juntos (DEC-302)")
-    void acceptOpensTheDay() throws Exception {
-        String first = request(clientToken, target, 10);
-        String second = request(otherClientToken, target, 15);
+    @DisplayName("B (sem semana): o pedido nasce agenda_requested e aparece na lista do profissional")
+    void requestWithoutWeek() throws Exception {
+        String id = request(b, clientToken, target, 10);
+        mvc.perform(get("/attendances/cut-requests").header("Authorization", b.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='" + id + "')].agenda_requested").value(hasItem(true)));
+    }
 
-        MvcResult accepted = mvc.perform(patch("/attendances/cut-requests/{id}/accept", first).header("Authorization", profToken))
+    @Test
+    @Order(3)
+    @DisplayName("B: aceitar vira o agendamento (INTENTION) e os outros pedidos desse dia entram juntos (DEC-302)")
+    void acceptTurnsIntoBooking() throws Exception {
+        String first = request(b, clientToken, target, 10);
+        String second = request(b, otherClientToken, target, 15);
+
+        MvcResult accepted = mvc.perform(patch("/attendances/cut-requests/{id}/accept", first).header("Authorization", b.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andReturn();
@@ -139,28 +166,31 @@ class ScheduleRequestIntegrationTest {
         UUID attendanceId = UUID.fromString(new JSONObject(accepted.getResponse().getContentAsString())
                 .getString("resulting_attendance_id"));
         assertThat(attendanceRepository.findById(attendanceId).orElseThrow().getStatus()).isEqualTo(AttendanceStatus.INTENTION);
-        mvc.perform(get("/professional/" + profId + "/hours"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.upcoming[?(@.date=='" + target + "')].closed").value(hasItem(false)));
         assertThat(cutRequestRepository.findById(UUID.fromString(second)).orElseThrow().getStatus())
                 .isEqualTo(CutRequestStatus.ACCEPTED);
     }
 
     @Test
-    @Order(3)
-    @DisplayName("o profissional abre o dia sem aceitar: o pedido vence e o cliente agenda direto")
-    void openingTheDayExpiresTheRequest() throws Exception {
-        LocalDate another = target.plusDays(1);
-        // fecha o dia seguinte so para esta data (excecao) e pede nele
-        mvc.perform(put("/professional/me/hours/dates/" + another).contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", profToken).content("{\"closed\":true}"))
+    @Order(4)
+    @DisplayName("A abre a folga a mao: o dia vira liberado e segue sem solicitacao (422 CUT_REQUEST_DAY_RELEASED, DEC-460)")
+    void openedByHandIsReleased() throws Exception {
+        mvc.perform(post("/professional/me/hours/open").contentType(MediaType.APPLICATION_JSON).header("Authorization", a.token())
+                        .content("{\"dates\":[{\"date\":\"" + target + "\",\"opens\":\"09:00\",\"closes\":\"18:00\"}]}"))
                 .andExpect(status().isOk());
-        String id = request(clientToken, another, 11);
+        ask(a, clientToken, target, 10)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CUT_REQUEST_DAY_RELEASED"));
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("B monta a semana sem aceitar: o pedido do dia que abriu vence e o cliente agenda direto")
+    void buildingTheWeekExpiresTheRequest() throws Exception {
+        String id = request(b, clientToken, target, 11);
         assertThat(cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().isAgendaRequested()).isTrue();
 
-        mvc.perform(put("/professional/me/hours/dates/" + another).contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", profToken).content("{" + OPEN + "}"))
-                .andExpect(status().isOk());
+        mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", b.token()).content(week(null))).andExpect(status().isOk());
 
         assertThat(cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().getStatus())
                 .isEqualTo(CutRequestStatus.EXPIRED);

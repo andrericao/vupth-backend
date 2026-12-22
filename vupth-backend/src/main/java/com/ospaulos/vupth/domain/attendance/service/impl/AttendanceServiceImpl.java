@@ -549,9 +549,10 @@ public class AttendanceServiceImpl implements AttendanceService {
             DayHours storeDay = storeHours.on(date);
             boolean storeOpen = storeDay == null || !storeDay.closed();
             boolean released = professional.isAgendaReleasedOn(date);
+            boolean dayOff = professional.isDayOffOn(date);
             days.add(day == null
-                    ? new PublicAgendaResponse.Day(date, false, null, null, storeOpen, released)
-                    : new PublicAgendaResponse.Day(date, day.closed(), day.opens(), day.closes(), storeOpen, released));
+                    ? new PublicAgendaResponse.Day(date, false, null, null, storeOpen, released, dayOff)
+                    : new PublicAgendaResponse.Day(date, day.closed(), day.opens(), day.closes(), storeOpen, released, dayOff));
         }
         return new PublicAgendaResponse(frameFor(professional), blocks, days);
     }

@@ -28360,6 +28360,158 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: service item (agenda)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "// proximo sabado (folga) e proxima quarta (liberado), no fuso da loja (-03:00)",
+         "const hoje = new Date(Date.now() - 3*3600000);",
+         "const proximo = dow => { const d = new Date(hoje); d.setUTCDate(d.getUTCDate() + ((dow - d.getUTCDay() + 7) % 7 || 7)); return d.toISOString().slice(0,10); };",
+         "pm.collectionVariables.set('ah_day_off', proximo(6)); pm.collectionVariables.set('ah_released_day', proximo(3));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if(pm.response.code===201) pm.collectionVariables.set('ah_service_item_id', pm.response.json().id);"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{ah_estab_id}}/service-items",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Corte Agenda\",\"price\":35.00,\"estimatedMinutes\":30}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "agenda publica: o sabado (fechado na semana) vem day_off; a quarta, liberada (DEC-461)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "if(pm.response.code===200){ const days=pm.response.json().days; const at=s=>days.find(d=>d.date===s);",
+         "  pm.test('sabado: closed e day_off', () => { const d=at(pm.collectionVariables.get('ah_day_off')); pm.expect(d.closed).to.equal(true); pm.expect(d.day_off).to.equal(true); });",
+         "  pm.test('quarta: liberada, sem folga', () => { const d=at(pm.collectionVariables.get('ah_released_day')); pm.expect(d.agenda_released).to.equal(true); pm.expect(d.day_off).to.equal(false); }); }"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/attendances/intentions/professional/{{ah_prof_id}}",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] pedir na folga (sabado) -> 422 CUT_REQUEST_DAY_OFF (DEC-461)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('CUT_REQUEST_DAY_OFF', () => pm.expect(pm.response.json().code).to.equal('CUT_REQUEST_DAY_OFF'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{ah_prof_id}}\",\"establishmentId\":\"{{ah_estab_id}}\",\"serviceItemIds\":[\"{{ah_service_item_id}}\"],\"desiredTime\":\"{{ah_day_off}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] pedir com horario no dia liberado (quarta) -> 422 CUT_REQUEST_DAY_RELEASED (DEC-460)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('CUT_REQUEST_DAY_RELEASED', () => pm.expect(pm.response.json().code).to.equal('CUT_REQUEST_DAY_RELEASED'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{ah_prof_id}}\",\"establishmentId\":\"{{ah_estab_id}}\",\"serviceItemIds\":[\"{{ah_service_item_id}}\"],\"desiredTime\":\"{{ah_released_day}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
     }
    ]
   },
