@@ -126,6 +126,33 @@ class TestAdminSeederIntegrationTest {
     }
 
     @Test
+    @DisplayName("DEC-468: OWNER faz o dono (nenhuma permissao listada), que abre todas as areas, inclusive Acessos")
+    void ownerKeywordMakesTheOwner() throws Exception {
+        UUID id = new TestAdminSeeder(users, totps, permissions, encoder, jdbc,
+                true, EMAIL, PASSWORD, SECRET, "OWNER").seed();
+        try {
+            assertThat(permissions.permissionsOf(id)).isEmpty();
+            String panel = panelToken();
+            mvc.perform(get("/admin/users").header("Authorization", panel)).andExpect(status().isOk());
+            mvc.perform(get("/admin/users-admin").header("Authorization", panel)).andExpect(status().isOk());
+            mvc.perform(get("/admin/campaigns").header("Authorization", panel)).andExpect(status().isOk());
+        } finally {
+            seeder.seed(); // volta ao convidado FINANCE dos outros testes
+        }
+    }
+
+    private String panelToken() throws Exception {
+        String login = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + EMAIL + "\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String appToken = "Bearer " + mapper.readTree(login).get("tokens").get("access_token").asText();
+        String verify = mvc.perform(post("/admin/auth/totp/verify").header("Authorization", appToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + code() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return "Bearer " + mapper.readTree(verify).get("access_token").asText();
+    }
+
+    @Test
     @DisplayName("so o application-staging.properties tem a trava; a producao e a base nao")
     void onlyStagingFileAllows() throws Exception {
         Properties staging = new Properties();
@@ -137,6 +164,8 @@ class TestAdminSeederIntegrationTest {
         assertThat(staging.getProperty("vupth.test-admin.allowed")).isEqualTo("true");
         assertThat(prod.getProperty("vupth.test-admin.allowed")).isNull();
         assertThat(base.getProperty("vupth.test-admin.allowed")).isNull();
+        assertThat(staging.getProperty("vupth.test-admin.permissions")).isEqualTo("OWNER");
+        assertThat(prod.getProperty("vupth.test-admin.permissions")).isNull();
     }
 
     private static String code() throws Exception {
