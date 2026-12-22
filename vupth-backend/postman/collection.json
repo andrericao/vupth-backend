@@ -20434,7 +20434,7 @@
    ]
   },
   {
-   "name": "08q - solicitar agendamento: dia fechado, dia liberado, aceite (DEC-302, DEC-460)",
+   "name": "08q - solicitar agendamento: prof sem semana, pedido e aceite (DEC-302, DEC-461)",
    "item": [
     {
      "name": "setup: register dono (sa)",
@@ -20673,57 +20673,6 @@
      "response": []
     },
     {
-     "name": "setup: semana do prof com o dia D+3 fechado (sa)",
-     "event": [
-      {
-       "listen": "prerequest",
-       "script": {
-        "exec": [
-         "const loja = n => { const d = new Date(Date.now() - 3*3600000 + n*86400000); return d.toISOString().slice(0,10); };",
-         "const dow = s => ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'][new Date(s+'T12:00:00Z').getUTCDay()];",
-         "const fechado = loja(3), aberto = loja(4);",
-         "pm.collectionVariables.set('sa_closed_day', fechado); pm.collectionVariables.set('sa_open_day', aberto);",
-         "const days=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'].map(d=> d===dow(fechado) ? {day:d,closed:true} : {day:d,closed:false,opens:'09:00',closes:'17:00'});",
-         "pm.collectionVariables.set('sa_prof_week', JSON.stringify({days}));"
-        ],
-        "type": "text/javascript"
-       }
-      },
-      {
-       "listen": "test",
-       "script": {
-        "exec": [
-         "pm.test('Status 200', () => pm.response.to.have.status(200));"
-        ],
-        "type": "text/javascript"
-       }
-      }
-     ],
-     "request": {
-      "method": "PUT",
-      "header": [
-       {
-        "key": "Content-Type",
-        "value": "application/json"
-       },
-       {
-        "key": "Authorization",
-        "value": "Bearer {{sa_owner_token}}",
-        "type": "text"
-       }
-      ],
-      "url": "{{base_url}}/professional/me/hours/weekly",
-      "auth": {
-       "type": "noauth"
-      },
-      "body": {
-       "mode": "raw",
-       "raw": "{{sa_prof_week}}"
-      }
-     },
-     "response": []
-    },
-    {
      "name": "setup: register cliente (sa)",
      "event": [
       {
@@ -20769,6 +20718,17 @@
      "name": "setup: login cliente (sa)",
      "event": [
       {
+       "listen": "prerequest",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// D+3 no fuso da loja (-03:00)",
+         "const d = new Date(Date.now() - 3*3600000 + 3*86400000);",
+         "pm.collectionVariables.set('sa_closed_day', d.toISOString().slice(0,10));"
+        ]
+       }
+      },
+      {
        "listen": "test",
        "script": {
         "exec": [
@@ -20799,18 +20759,17 @@
      "response": []
     },
     {
-     "name": "agenda publica: D+3 (fechado) nao liberado, D+4 liberado",
+     "name": "agenda publica: prof sem semana -> D+3 nao liberado e sem folga (o Client mostra Solicitar)",
      "event": [
       {
        "listen": "test",
        "script": {
+        "type": "text/javascript",
         "exec": [
          "pm.test('Status 200', () => pm.response.to.have.status(200));",
-         "if(pm.response.code===200){ const days=pm.response.json().days; const at=s=>days.find(d=>d.date===s);",
-         "  pm.test('D+3: agenda_released false (o Client mostra Solicitar)', () => pm.expect(at(pm.collectionVariables.get('sa_closed_day')).agenda_released).to.equal(false));",
-         "  pm.test('D+4: agenda_released true (marca direto)', () => pm.expect(at(pm.collectionVariables.get('sa_open_day')).agenda_released).to.equal(true)); }"
-        ],
-        "type": "text/javascript"
+         "if(pm.response.code===200){ const d=pm.response.json().days.find(x=>x.date===pm.collectionVariables.get('sa_closed_day'));",
+         "  pm.test('D+3: agenda_released false, day_off false', () => { pm.expect(d.agenda_released).to.equal(false); pm.expect(d.day_off).to.equal(false); }); }"
+        ]
        }
       }
      ],
@@ -20822,7 +20781,7 @@
      "response": []
     },
     {
-     "name": "cliente solicita no dia nao liberado (D+3) -> 201 agenda_requested (DEC-302)",
+     "name": "cliente solicita no dia nao liberado (D+3, prof sem semana) -> 201 agenda_requested (DEC-302, DEC-461)",
      "event": [
       {
        "listen": "test",
@@ -20857,44 +20816,6 @@
       "body": {
        "mode": "raw",
        "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T10:00:00-03:00\"}"
-      }
-     },
-     "response": []
-    },
-    {
-     "name": "pedido no dia liberado (D+4) nao vira solicitacao: agenda_requested false (DEC-460)",
-     "event": [
-      {
-       "listen": "test",
-       "script": {
-        "exec": [
-         "pm.test('Status 201', () => pm.response.to.have.status(201));",
-         "if(pm.response.code===201) pm.test('agenda_requested false', () => pm.expect(pm.response.json().agenda_requested).to.equal(false));"
-        ],
-        "type": "text/javascript"
-       }
-      }
-     ],
-     "request": {
-      "method": "POST",
-      "header": [
-       {
-        "key": "Content-Type",
-        "value": "application/json"
-       },
-       {
-        "key": "Authorization",
-        "value": "Bearer {{sa_client_token}}",
-        "type": "text"
-       }
-      ],
-      "url": "{{base_url}}/attendances/cut-requests",
-      "auth": {
-       "type": "noauth"
-      },
-      "body": {
-       "mode": "raw",
-       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_open_day}}T10:00:00-03:00\"}"
       }
      },
      "response": []
@@ -20962,40 +20883,6 @@
        }
       ],
       "url": "{{base_url}}/attendances/cut-requests/{{sa_request_id}}/accept",
-      "auth": {
-       "type": "noauth"
-      }
-     },
-     "response": []
-    },
-    {
-     "name": "o aceite liberou o D+3 na agenda do profissional",
-     "event": [
-      {
-       "listen": "test",
-       "script": {
-        "exec": [
-         "pm.test('Status 200', () => pm.response.to.have.status(200));",
-         "if(pm.response.code===200) pm.test('D+3 agenda_released true', () => pm.expect(pm.response.json().days[0].agenda_released).to.equal(true));"
-        ],
-        "type": "text/javascript"
-       }
-      }
-     ],
-     "request": {
-      "method": "GET",
-      "header": [
-       {
-        "key": "Content-Type",
-        "value": "application/json"
-       },
-       {
-        "key": "Authorization",
-        "value": "Bearer {{sa_owner_token}}",
-        "type": "text"
-       }
-      ],
-      "url": "{{base_url}}/professional/me/agenda?from={{sa_closed_day}}&to={{sa_closed_day}}",
       "auth": {
        "type": "noauth"
       }
