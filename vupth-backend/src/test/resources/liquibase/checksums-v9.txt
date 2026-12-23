@@ -207,3 +207,4 @@ liquibase/changelog/changesets/60-professional/093-professional-instagram.yaml::
 liquibase/changelog/changesets/50-establishment/094-price-change-notice.yaml::094-create-price_change_notice::andrericao = 9:0e144f9ce1c306b275f5fc06655c1b36
 liquibase/changelog/changesets/97-finance/095-investigation-resolution.yaml::095-create-investigation_resolution::andrericao = 9:735fb1ab66a42c6ad76a951a98ae1ecb
 liquibase/changelog/changesets/20-auth/096-refresh-token-session.yaml::096-refresh-token-session::andrericao = 9:414ee7d95f603fa66333c5e868361943
+liquibase/changelog/changesets/60-professional/097-professional-accepting-appointments.yaml::097-professional-accepting-appointments::andrericao = 9:d1370aecf2dff6d44cacf955f3a5caef
