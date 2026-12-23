@@ -160,6 +160,7 @@ class PaymentGatewayServiceTest {
         a.setPaymentStatus(PaymentStatus.PENDING);
         a.setAsaasPaymentId("pay_1");
         when(repo.findById(a.getId())).thenReturn(Optional.of(a));
+        when(repo.lockById(a.getId())).thenReturn(Optional.of(a));
 
         assertThat(payments.onGatewayEvent(a.getId(), "pay_other", "RECEIVED", true)).as("outra cobranca").isFalse();
         assertThat(a.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
@@ -185,6 +186,7 @@ class PaymentGatewayServiceTest {
         PaymentService payments = new PaymentService(repo, mock(ClientPenaltyEventRepository.class), mock(UserRepository.class));
         Attendance a = attendance();
         when(repo.findById(a.getId())).thenReturn(Optional.of(a));
+        when(repo.lockById(a.getId())).thenReturn(Optional.of(a));
 
         payments.assertNoGatewayCharge(a.getId()); // ainda sem cobranca
         payments.assertNoGatewayCharge(UUID.randomUUID()); // atendimento que nao existe: so a referencia, sem erro

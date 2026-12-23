@@ -96,6 +96,7 @@ class PaymentServiceTest {
         a.setPaymentStatus(payment);
         a.setEndTime(OffsetDateTime.now());
         when(attendanceRepository.findById(a.getId())).thenReturn(Optional.of(a));
+        when(attendanceRepository.lockById(a.getId())).thenReturn(Optional.of(a));
         return a;
     }
 
