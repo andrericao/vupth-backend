@@ -722,3 +722,9 @@ databaseChangeLog:
   - include:
       file: changesets/20-auth/098-admin-session-login.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/099-cut-request-proposed-time.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/50-establishment/100-service-item-removed-at.yaml
+      relativeToChangeLogFile: true

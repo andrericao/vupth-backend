@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # cliente-confirma-outro-horario (DEC-508): o horario que o profissional propos porque o pedido ja estava ocupado. Preenchido = a
+  # solicitacao espera o cliente. So acrescenta: coluna anulavel; as solicitacoes de hoje seguem como estao.
+  - changeSet:
+      id: 099-cut-request-proposed-time
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: cut_request
+                columnName: proposed_time
+      changes:
+        - addColumn:
+            tableName: cut_request
+            columns:
+              - column: {name: proposed_time, type: timestamp with time zone, constraints: {nullable: true}}
