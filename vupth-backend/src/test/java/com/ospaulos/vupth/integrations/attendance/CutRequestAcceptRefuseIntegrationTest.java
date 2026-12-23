@@ -293,4 +293,59 @@ class CutRequestAcceptRefuseIntegrationTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    @Order(95)
+    @DisplayName("DEC-507: apagar servico vale dali para a frente: some da lista e da escolha, o pendente e recusado, o agendado continua")
+    void deleteServiceInARequest() throws Exception {
+        String item = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, ownerProfToken,
+                ServiceItemType.CORTE_MAQUINA, "Corte a apagar", BigDecimal.valueOf(30)).id();
+        String accepted = requestFor(clientToken, item);
+        decide(accepted, "accept", ownerProfToken);
+        assertThat(queueSize()).isEqualTo(1);
+        String other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        String pending = requestFor(other, item);
+        String untouched = createRequest(); // outro servico: segue pendente
+
+        assertThat(delete(item)).isEqualTo(204);
+        assertThat(delete(item)).as("ja apagado").isEqualTo(404);
+
+        assertThat(statusOf(pending)).isEqualTo("REFUSED");
+        assertThat(statusOf(untouched)).isEqualTo("PENDING");
+        assertThat(queueSize()).as("quem ja entrou continua").isEqualTo(1);
+        // o apagado nao volta em lista nem em escolha nenhuma
+        for (String list : List.of("/professional/" + professionalId + "/service-items",
+                "/establishment/id/" + establishmentId + "/professionals-with-queue")) {
+            var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(list)
+                    .header("Authorization", ownerProfToken)).andReturn().getResponse();
+            assertThat(response.getStatus()).as(list).isEqualTo(200);
+            assertThat(response.getContentAsString()).as(list).doesNotContain(item);
+        }
+        mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON).header("Authorization", other)
+                .content(requestBody(item))).andExpect(status().isNotFound());
+        // o nome volta a ficar livre
+        TestUserUtils.createServiceItem(mvc, mapper, establishmentId, ownerProfToken,
+                ServiceItemType.CORTE_MAQUINA, "Corte a apagar", BigDecimal.valueOf(30));
+    }
+
+    private String requestBody(String item) {
+        return "{\"professionalId\":\"" + professionalId + "\",\"establishmentId\":\"" + establishmentId
+                + "\",\"serviceItemIds\":[\"" + item + "\"]}";
+    }
+
+    private String requestFor(String token, String item) throws Exception {
+        return new JSONObject(mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", token).content(requestBody(item))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).getString("id");
+    }
+
+    private int delete(String item) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/professional-queue/{profId}/service-items/{itemId}", professionalId, item)
+                .header("Authorization", ownerProfToken)).andReturn().getResponse().getStatus();
+    }
+
+    private String statusOf(String id) {
+        return cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().getStatus().name();
+    }
 }

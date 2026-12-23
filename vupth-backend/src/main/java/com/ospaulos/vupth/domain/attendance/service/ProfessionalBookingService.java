@@ -118,6 +118,7 @@ public class ProfessionalBookingService {
                 throw new ServiceItemNotOfProfessionalException(item.getId(), professionalId);
             }
         }
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
         int duration = serviceItems.stream()
                 .mapToInt(i -> i.getEstimatedMinutes() != null ? i.getEstimatedMinutes() : 0).sum();
 

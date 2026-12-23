@@ -28,6 +28,9 @@ public interface CutRequestService {
      */
     CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId);
 
+    /** O servico foi apagado (DEC-507): recusa, com aviso, os pedidos pendentes com ele. Devolve quantos. */
+    int refuseForRemovedService(UUID serviceItemId);
+
     /**
      * Profissional dono RECUSA o pedido (fatia 2): vira REFUSED e o cliente e notificado. So PENDING.
      */

@@ -269,7 +269,8 @@ public class VacancyService {
             if (serviceItemId == null) {
                 throw VacancyException.invalid("Escolha o serviço.");
             }
-            ServiceItem item = serviceItemRepository.findById(serviceItemId).orElseThrow(() -> VacancyException.invalid("Serviço inválido."));
+            ServiceItem item = serviceItemRepository.findById(serviceItemId).filter(i -> !i.isRemoved())
+                    .orElseThrow(() -> VacancyException.invalid("Serviço inválido."));
             if (item.getProfessional() == null || !v.getProfessionalId().equals(item.getProfessional().getId())) {
                 throw VacancyException.invalid("Escolha um serviço deste profissional.");
             }

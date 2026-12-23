@@ -114,6 +114,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (serviceItems.isEmpty()) {
             throw new ServiceItemNotFoundException();
         }
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
         // Invariante servico<->profissional (mesma do createAttendance — BUG8): todo item e do prof.
         for (ServiceItem item : serviceItems) {
             if (item.getProfessional() == null || !professional.getId().equals(item.getProfessional().getId())) {
@@ -261,6 +262,29 @@ public class CutRequestServiceImpl implements CutRequestService {
 
         log.info("[CutRequest] refuse — id={} REFUSED", cutRequestId);
         return CutRequestResponse.fromEntity(saved);
+    }
+
+    @Override
+    public int refuseForRemovedService(UUID serviceItemId) {
+        int refused = 0;
+        for (CutRequest cut : cutRequestRepository.findPendingWithService(serviceItemId)) {
+            if (!stillPending(cut.getId())) {
+                continue;
+            }
+            cut.setStatus(CutRequestStatus.REFUSED);
+            cut.setRespondedAt(OffsetDateTime.now(clock));
+            cutRequestRepository.save(cut);
+            String message = "O serviço que você pediu não está mais disponível. Escolha outro.";
+            queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
+                    "CUT_REFUSED", null, cut.getEstablishment().getId(), message).withCutRequestId(cut.getId()));
+            pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento recusado", message,
+                    Map.of("type", "CUT_REFUSED",
+                            "cutRequestId", String.valueOf(cut.getId()),
+                            "establishmentId", String.valueOf(cut.getEstablishment().getId())));
+            refused++;
+        }
+        log.info("[CutRequest] refuse — servico={} apagado, {} pendentes recusados", serviceItemId, refused);
+        return refused;
     }
 
     @Override

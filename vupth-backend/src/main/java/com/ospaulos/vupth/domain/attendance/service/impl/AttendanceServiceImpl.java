@@ -163,6 +163,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ServiceItemNotFoundException();
         }
         assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         com.ospaulos.vupth.domain.attendance.model.Attendance attendance =
                 new com.ospaulos.vupth.domain.attendance.model.Attendance();
@@ -362,6 +363,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ServiceItemNotFoundException();
         }
         assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         // Ponto UNICO de entrada: create e edit passam pelo mesmo algoritmo antes de persistir.
         requireReleasedAgenda(professional, desiredTime);
@@ -854,6 +856,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ServiceItemNotFoundException();
         }
         assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         // Item #38 — invariante do duplo ingresso. O cliente ja OCUPADO com este profissional nao
         // entra de novo. Reproduzido em device (Client §4.2, 07/08): o Andre estava IN_PROGRESS e
@@ -962,6 +965,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (request.serviceItemIds() != null && !request.serviceItemIds().isEmpty()) {
             List<ServiceItem> serviceItems = serviceItemRepository.findAllById(request.serviceItemIds());
             assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
             attendance.setServiceItems(serviceItems);
             log.debug("[Attendance] createGuestAttendance — {} service items linked", serviceItems.size());
         } else {
@@ -1382,6 +1386,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .map(ServiceItem::getId)
                 .collect(Collectors.toSet());
         List<ServiceItem> added = requested.stream().filter(si -> !current.contains(si.getId())).toList();
+        ServiceItemNotFoundException.rejectRemoved(added);
         if (added.isEmpty()) {
             log.info("[Attendance] addServiceItems — attendance={} ja tinha todos os itens (no-op)", attendanceId);
             return buildAttendanceInQueueResponse(attendance);

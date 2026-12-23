@@ -49,6 +49,11 @@ public interface CutRequestRepository extends JpaRepository<CutRequest, UUID> {
     @Query(value = "SELECT status FROM cut_request WHERE id = :id FOR UPDATE", nativeQuery = true)
     java.util.Optional<String> lockStatus(@Param("id") UUID id);
 
+    /** Os pendentes com este servico (DEC-507: ele foi apagado). */
+    @Query("SELECT c FROM CutRequest c JOIN c.serviceItems s WHERE s.id = :serviceItemId"
+            + " AND c.status = com.ospaulos.vupth.domain.attendance.cut.CutRequestStatus.PENDING")
+    List<CutRequest> findPendingWithService(@Param("serviceItemId") UUID serviceItemId);
+
     /** Carrega com os serviceItems (para o aceite montar o Attendance sem LazyInit). */
     @Query("SELECT c FROM CutRequest c LEFT JOIN FETCH c.serviceItems WHERE c.id = :id")
     java.util.Optional<CutRequest> findByIdEager(@Param("id") UUID id);
