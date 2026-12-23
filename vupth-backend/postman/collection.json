@@ -30481,7 +30481,8 @@
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
          "pm.test(\"lista\", () => pm.expect(b).to.be.an('array'));",
-         "pm.test(\"cada premio traz o atendimento, o status e o valor\", () => b.forEach(i => { pm.expect(i.attendance_id).to.be.a('string'); pm.expect(['LOCKED','TO_PAY','PAID']).to.include(i.status); pm.expect(i.amount).to.be.a('number'); pm.expect(['REFERRER','OWNER','PROFESSIONAL']).to.include(i.share); }));"
+         "pm.test(\"cada premio traz o atendimento, o status e o valor\", () => b.forEach(i => { pm.expect(i.attendance_id).to.be.a('string'); pm.expect(['LOCKED','TO_PAY','PAID']).to.include(i.status); pm.expect(i.amount).to.be.a('number'); pm.expect(['REFERRER','OWNER','PROFESSIONAL']).to.include(i.share); }));",
+         "pm.test(\"campos-da-bonificacao: data prevista so no premio a pagar; periodo da campanha\", () => b.forEach(i => { pm.expect(!!i.expected_on).to.eql(i.status === 'TO_PAY'); pm.expect(i.campaign_starts_at).to.be.a('string'); pm.expect(i.campaign_ends_at).to.be.a('string'); }));"
         ]
        }
       }

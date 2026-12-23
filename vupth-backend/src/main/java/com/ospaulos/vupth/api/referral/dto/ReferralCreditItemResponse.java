@@ -24,7 +24,11 @@ public record ReferralCreditItemResponse(
         @JsonProperty("created_at") OffsetDateTime createdAt,
         @JsonProperty("released_at") OffsetDateTime releasedAt,
         @JsonProperty("paid_at") OffsetDateTime paidAt,
-        @JsonProperty("test") boolean test
+        @JsonProperty("test") boolean test,
+        // campos-da-bonificacao (DEC-472): a quarta do pagamento (DEC-404), so no premio liberado e ainda nao pago; e o periodo da campanha
+        @JsonProperty("expected_on") java.time.LocalDate expectedOn,
+        @JsonProperty("campaign_starts_at") OffsetDateTime campaignStartsAt,
+        @JsonProperty("campaign_ends_at") OffsetDateTime campaignEndsAt
 ) {
     public static String statusOf(OffsetDateTime releasedAt, OffsetDateTime paidAt) {
         if (paidAt != null) {
