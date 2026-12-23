@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -251,5 +252,45 @@ class CutRequestAcceptRefuseIntegrationTest {
     void notFound() throws Exception {
         assertThat(decide(UUID.randomUUID().toString(), "accept", ownerProfToken)
                 .getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    @Order(90)
+    @DisplayName("aceitar quatro vezes ao mesmo tempo -> um 200, tres 409, um atendimento so")
+    void acceptTogether_onlyOneAttendance() throws Exception {
+        String id = createRequest();
+        java.util.concurrent.Callable<Integer> accept = () -> decide(id, "accept", ownerProfToken).getResponse().getStatus();
+
+        assertThat(together(List.of(accept, accept, accept, accept))).containsExactly(200, 409, 409, 409);
+        assertThat(attendanceRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @Order(91)
+    @DisplayName("aceitar e o cliente cancelar ao mesmo tempo, 5 vezes -> um vence, e o atendimento so existe se foi o aceite")
+    void acceptAndCancelTogether_oneWins() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            String id = createRequest();
+            assertThat(together(List.of(() -> decide(id, "accept", ownerProfToken).getResponse().getStatus(),
+                    () -> decide(id, "cancel", clientToken).getResponse().getStatus()))).containsExactly(200, 409);
+            boolean accepted = cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().getStatus()
+                    == com.ospaulos.vupth.domain.attendance.cut.CutRequestStatus.ACCEPTED;
+            assertThat(attendanceRepository.count()).isEqualTo(accepted ? 1 : 0);
+            clean();
+        }
+    }
+
+    /** Dispara todos juntos e devolve os status, em ordem crescente. */
+    private static List<Integer> together(List<java.util.concurrent.Callable<Integer>> calls) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(calls.size());
+        try {
+            List<Integer> statuses = new java.util.ArrayList<>();
+            for (var f : pool.invokeAll(calls)) {
+                statuses.add(f.get());
+            }
+            return statuses.stream().sorted().toList();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

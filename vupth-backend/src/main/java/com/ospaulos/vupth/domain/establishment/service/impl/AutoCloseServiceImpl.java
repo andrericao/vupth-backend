@@ -7,8 +7,12 @@ import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.establishment.service.AutoCloseService;
 import com.ospaulos.vupth.domain.establishment.service.ClosingTimeMath;
 import com.ospaulos.vupth.domain.establishment.service.EstablishmentOpenStatusService;
+import com.ospaulos.vupth.domain.establishment.valueObject.BusinessHours;
+import com.ospaulos.vupth.domain.establishment.valueObject.DayHours;
 import com.ospaulos.vupth.domain.professional.model.Professional;
+import com.ospaulos.vupth.domain.professional.model.ProfessionalShift;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalShiftRepository;
 import com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,12 +21,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Implementacao do auto-fechamento (S1 fatia 5 / BUG1). Ver contrato em {@link AutoCloseService}.
@@ -52,14 +58,16 @@ public class AutoCloseServiceImpl implements AutoCloseService {
     private final ProfessionalRepository professionalRepository;
     private final AttendanceRepository attendanceRepository;
     private final EstablishmentOpenStatusService openStatusService;
+    private final ProfessionalShiftRepository shiftRepository;
 
     /** Carencia entre o prompt e o auto-OFF. */
     @Value("${vupth.auto-close.grace-minutes:15}")
     private long graceMinutes = 15;
 
     /**
-     * Regiao "logo apos o fechamento" (gatilho do prompt). Fora da janela MAS a mais de este tanto
-     * do ultimo {@code closing_time} = madrugada/antes de abrir — nao incomodar quem chega cedo.
+     * Regiao "logo apos o fechamento": quem CHEGA fora do horario a mais de este tanto do ultimo
+     * {@code closing_time} chegou cedo para abrir e nao e incomodado. Nao vale para quem ja estava em
+     * expediente naquele fechamento (loja-nao-dorme-aberta): esse fecha, passe o tempo que passar.
      */
     @Value("${vupth.auto-close.after-close-horizon-hours:6}")
     private long afterCloseHorizonHours = 6;
@@ -77,10 +85,10 @@ public class AutoCloseServiceImpl implements AutoCloseService {
                 continue;
             }
 
-            // O gatilho SEMPRE fecha a fila aqui (o predicado ja garante acceptingNew=true — quem
-            // fechou na mao ja foi tratado pela fatia 3 e nao e re-prompado). Captura a fila viva
-            // para o anuncio QUEUE_CLOSING (eles seguem sendo atendidos — drenagem).
-            List<WaitingClient> waiting = attendanceRepository
+            // O gatilho SEMPRE fecha a fila. Captura a fila viva para o anuncio QUEUE_CLOSING (eles
+            // seguem sendo atendidos — drenagem); fila que ja estava fechada nao tem o que anunciar.
+            boolean queueWasClosed = Boolean.FALSE.equals(professional.getAcceptingNew());
+            List<WaitingClient> waiting = queueWasClosed ? List.of() : attendanceRepository
                     .findByProfessional_IdAndStatusInOrderByScheduledTimeAsc(
                             professional.getId(), WAITING_STATUSES)
                     .stream()
@@ -109,19 +117,21 @@ public class AutoCloseServiceImpl implements AutoCloseService {
 
         for (Professional professional : professionalRepository.findByClosingGraceUntilLessThanEqual(now)) {
             Establishment establishment = professional.getEstablishment();
-            professional.setClosingGraceUntil(null); // a carencia se consome em todos os desfechos
+            professional.setClosingGraceUntil(null); // so a drenagem arma outra
 
             boolean autoOff = false;
             if (professional.getWorkStatus().countsAsOpen() && establishment != null) {
-                if (establishment.isWithinBusinessHours(now)) {
+                if (ClosingTimeMath.isWithin(scheduleOf(professional, establishment), now)) {
                     // Expediente foi ESTENDIDO (closing_time mudou) — auto-correcao, nada a fechar.
                     log.info("[AutoClose] grace — professional={} de volta DENTRO do expediente; carencia limpa",
                             professional.getId());
                 } else if (attendanceRepository.existsByProfessional_IdAndStatusIn(
                         professional.getId(), ACTIVE_STATUSES)) {
-                    // Drenando: o auto-OFF fica com o finish do ultimo (fatia 3).
-                    log.info("[AutoClose] grace — professional={} drenando; auto-OFF fica com o fim da drenagem",
-                            professional.getId());
+                    // Drenando: o finish do ultimo da o OFF (fatia 3). A fila tambem esvazia por cancelamento,
+                    // saida ou falta, que nao dao OFF: outra carencia, sem novo aviso, confere de novo.
+                    professional.setClosingGraceUntil(now.plusMinutes(graceMinutes));
+                    log.info("[AutoClose] grace — professional={} drenando; confere de novo em {}min",
+                            professional.getId(), graceMinutes);
                 } else {
                     professional.setWorkStatus(ProfessionalStatus.OFF);
                     autoOff = true;
@@ -154,15 +164,14 @@ public class AutoCloseServiceImpl implements AutoCloseService {
 
         for (Professional professional : professionalRepository.findByWorkStatusIn(IN_SHIFT)) {
             Establishment establishment = professional.getEstablishment();
-            if (establishment == null || !ClosingTimeMath.hasClosingEvent(establishment)) {
+            if (establishment == null) {
                 continue;
             }
-            // Prompt devido AGORA (em expediente logo apos o fechamento, fila ainda aberta) -> evento
-            // = ja. Quem ja teve a fila fechada (acceptingNew=false) NAO conta como "ja" — senao o
-            // timer ficaria em busy-loop reagendando para "agora" enquanto a drenagem nao termina.
+            // Prompt devido AGORA -> evento = ja. Quem ja foi avisado tem carencia armada e NAO conta como
+            // "ja" — senao o timer ficaria em busy-loop reagendando para "agora".
             OffsetDateTime candidate = isPromptDue(professional, establishment, now, horizon)
                     ? now
-                    : ClosingTimeMath.nextClosingInstant(establishment, now);
+                    : ClosingTimeMath.nextClosingInstant(scheduleOf(professional, establishment), now);
             // Loja sem fechamento FUTURO (o de hoje ja passou e o resto da semana e 24h, fechado ou sem
             // horario): nao ha evento dela. Sem isto, o candidato nulo derrubava o laco de TODAS as lojas —
             // e com ele a troca de status de qualquer profissional (500 NPE no app, 26/09).
@@ -177,16 +186,51 @@ public class AutoCloseServiceImpl implements AutoCloseService {
     }
 
     /**
-     * O profissional deve receber o prompt "quer fechar?" AGORA? Em expediente, logo apos o
-     * fechamento, <b>sem carencia armada</b> e com a <b>fila ainda aberta</b> ({@code accepting_new}
-     * != false). A fila ja fechada = ja tratado (fatia 3 / prompt anterior) — nao re-prompar, sob
-     * pena de nag a cada 15min e de busy-loop no {@link #nextEventAt()}.
+     * O profissional deve receber o prompt "quer fechar?" AGORA? Em expediente, fora do horario dele e
+     * <b>sem carencia armada</b>, numa de duas situacoes:
+     * <ul>
+     *   <li>logo apos o fechamento (ate {@code horizon});</li>
+     *   <li>em qualquer hora, se ja estava em expediente naquele fechamento — o servidor parado na hora de
+     *       fechar nao perde mais o fechamento do dia.</li>
+     * </ul>
+     *
+     * <p>loja-nao-dorme-aberta (DEC-474): a fila fechada ({@code accepting_new=false}) NAO isenta. O profissional
+     * nasce com ela fechada e "Trabalhando" nao a abre, entao quem nunca a abriu (ou so usa agenda) dormia aberto.</p>
      */
     private boolean isPromptDue(Professional professional, Establishment establishment,
                                OffsetDateTime now, Duration horizon) {
-        return professional.getClosingGraceUntil() == null
-                && !Boolean.FALSE.equals(professional.getAcceptingNew())
-                && establishment != null
-                && ClosingTimeMath.isJustAfterClosing(establishment, now, horizon);
+        if (establishment == null || professional.getClosingGraceUntil() != null) {
+            return false;
+        }
+        Function<LocalDate, DayHours> schedule = scheduleOf(professional, establishment);
+        if (ClosingTimeMath.isWithin(schedule, now)) {
+            return false;
+        }
+        OffsetDateTime lastClosing = ClosingTimeMath.mostRecentClosingInstant(schedule, now);
+        if (lastClosing == null) {
+            return false; // sem hora de fechar na ultima semana: regra em aberto com o Andre (DEC-474)
+        }
+        return Duration.between(lastClosing, now).compareTo(horizon) <= 0
+                || wasInShiftAt(professional, lastClosing);
+    }
+
+    /**
+     * O horario de cada data para o fechamento (DEC-474): o que o PROFISSIONAL determinou para o dia (a data vale
+     * sobre a semana). Dia em que ele nao tem hora de fechar (sem agenda, fechado ou 24h) segue o da loja.
+     */
+    private static Function<LocalDate, DayHours> scheduleOf(Professional professional, Establishment establishment) {
+        BusinessHours own = professional.getWorkingHours();
+        BusinessHours store = establishment.getBusinessHours();
+        return date -> {
+            DayHours day = own.on(date);
+            return ClosingTimeMath.hasClosing(day) ? day : store.on(date);
+        };
+    }
+
+    /** Sem turno aberto registrado, conta como quem ja estava: na duvida, a loja nao dorme aberta. */
+    private boolean wasInShiftAt(Professional professional, OffsetDateTime instant) {
+        return shiftRepository.findByProfessionalIdAndEndedAtIsNull(professional.getId()).stream()
+                .map(ProfessionalShift::getStartedAt)
+                .allMatch(startedAt -> startedAt.isBefore(instant));
     }
 }

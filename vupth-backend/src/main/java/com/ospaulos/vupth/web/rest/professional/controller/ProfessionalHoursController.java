@@ -25,6 +25,7 @@ import java.util.UUID;
 public class ProfessionalHoursController {
 
     private final ManageProfessionalHoursUseCase useCase;
+    private final com.ospaulos.vupth.domain.establishment.service.EstablishmentAutoCloseScheduler autoCloseScheduler;
 
     @GetMapping("/{professionalId}/hours")
     public ResponseEntity<BusinessHoursResponse> getHours(@PathVariable UUID professionalId) {
@@ -43,14 +44,14 @@ public class ProfessionalHoursController {
     public ResponseEntity<BusinessHoursResponse> replaceWeek(
             @RequestBody WeeklyHoursRequest request,
             @AuthenticationPrincipal UserDetailsImpl user) {
-        return ResponseEntity.ok(useCase.replaceWeek(user.getUserId(), request));
+        return rearmed(useCase.replaceWeek(user.getUserId(), request));
     }
 
     @PostMapping("/me/hours/open")
     public ResponseEntity<BusinessHoursResponse> openDays(
             @RequestBody com.ospaulos.vupth.api.professional.dto.request.OpenDaysRequest request,
             @AuthenticationPrincipal UserDetailsImpl user) {
-        return ResponseEntity.ok(useCase.openDays(user.getUserId(), request));
+        return rearmed(useCase.openDays(user.getUserId(), request));
     }
 
     @PutMapping("/me/hours/dates/{date}")
@@ -58,7 +59,7 @@ public class ProfessionalHoursController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestBody DateHoursRequest request,
             @AuthenticationPrincipal UserDetailsImpl user) {
-        return ResponseEntity.ok(useCase.putDate(user.getUserId(), date, request));
+        return rearmed(useCase.putDate(user.getUserId(), date, request));
     }
 
     @DeleteMapping("/me/hours/dates/{date}")
@@ -66,6 +67,13 @@ public class ProfessionalHoursController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @AuthenticationPrincipal UserDetailsImpl user) {
         useCase.deleteDate(user.getUserId(), date);
+        autoCloseScheduler.reschedule();
         return ResponseEntity.noContent().build();
+    }
+
+    /** A hora de fechar do profissional manda no fechamento automatico (DEC-474): mudou, o despertador vai junto. */
+    private ResponseEntity<BusinessHoursResponse> rearmed(BusinessHoursResponse response) {
+        autoCloseScheduler.reschedule();
+        return ResponseEntity.ok(response);
     }
 }
