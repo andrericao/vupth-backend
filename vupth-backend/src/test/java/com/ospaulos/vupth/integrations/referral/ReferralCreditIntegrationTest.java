@@ -140,6 +140,9 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$[0].amount").value(5.0))
                 .andExpect(jsonPath("$[0].share").value("REFERRER"))
                 .andExpect(jsonPath("$[0].status").value("LOCKED"))
+                .andExpect(jsonPath("$[0].expected_on").doesNotExist())
+                .andExpect(jsonPath("$[0].campaign_starts_at").isNotEmpty())
+                .andExpect(jsonPath("$[0].campaign_ends_at").isNotEmpty())
                 .andExpect(jsonPath("$[0].client_name").value(clientFirst))
                 .andExpect(jsonPath("$[0].finished_at").isNotEmpty())
                 .andExpect(jsonPath("$[0].test").value(false));
@@ -233,7 +236,9 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/referrals/me/credits").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].status").value("TO_PAY"))
-                .andExpect(jsonPath("$[0].released_at").isNotEmpty());
+                .andExpect(jsonPath("$[0].released_at").isNotEmpty())
+                .andExpect(jsonPath("$[0].expected_on").value(com.ospaulos.vupth.domain.balance.ProfessionalBalanceService
+                        .payoutWednesday(java.time.OffsetDateTime.now()).toString()));
 
         // O painel ve o que pagar, paga a mao e marca; o "a receber" zera
         String row = "$[?(@.beneficiary_id == '" + pro.id() + "')]";
@@ -271,6 +276,7 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$[0].generated").value(5.0));
         mvc.perform(get("/referrals/me/credits").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$[0].status").value("PAID"))
+                .andExpect(jsonPath("$[0].expected_on").doesNotExist())
                 .andExpect(jsonPath("$[0].paid_at").isNotEmpty());
         mvc.perform(get("/referrals/me/credits")).andExpect(status().isUnauthorized());
         mvc.perform(get("/admin/referrals/payouts").header("Authorization", pro.token()))
