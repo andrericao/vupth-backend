@@ -32,7 +32,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -79,7 +78,7 @@ public class OpenTodayUseCase {
             throw new ProfessionalNotAffiliatedException(professionalId);
         }
         DayHours hours = DayHours.open(request.opens(), request.closes());
-        requireStillOpen(today, hours, zone);
+        hours.requireStillOpen(today, zone, OffsetDateTime.now());
         requireMealsInside(today, hours, request, zone);
 
         openStoreToday(store, today, hours);
@@ -114,14 +113,6 @@ public class OpenTodayUseCase {
         }
         log.info("[OpenToday] releaseAgenda — professional={} released={}", professionalId, released);
         return describe(professional);
-    }
-
-    private static void requireStillOpen(LocalDate today, DayHours hours, ZoneId zone) {
-        boolean endsTomorrow = hours.crossesMidnight() || hours.isAllDay();
-        OffsetDateTime end = BusinessClock.at(endsTomorrow ? today.plusDays(1) : today, hours.closes(), zone);
-        if (!end.isAfter(OffsetDateTime.now())) {
-            throw new InvalidBusinessHoursException("O horário de fechamento de hoje já passou");
-        }
     }
 
     /**
@@ -237,19 +228,7 @@ public class OpenTodayUseCase {
                 professional.getWorkStatus(), professional.getOperationMode(),
                 Boolean.TRUE.equals(professional.getAcceptingNew()), professional.isAgendaReleasedOn(today), professional.hasClosedAgendaOn(today),
                 professional.closingTimeAt(today, BusinessClock.nowTime(zone)),
-                lastHours(professional.getWorkingHours(), today), lastMeal(intervals, LUNCH, zone), lastMeal(intervals, DINNER, zone));
-    }
-
-    /** O ultimo dia que ele abriu a parte (hoje incluido); sem nenhum, o ultimo dia aberto da semana dele. */
-    private static OpenTodayResponse.Hours lastHours(BusinessHours own, LocalDate today) {
-        DayHours last = own.allExceptions().entrySet().stream()
-                .filter(e -> !e.getKey().isAfter(today) && !e.getValue().closed())
-                .max(Map.Entry.comparingByKey()).map(Map.Entry::getValue).orElse(null);
-        for (int i = 1; last == null && own.isConfigured() && i <= 7; i++) {
-            DayHours day = own.onWeekday(today.minusDays(i).getDayOfWeek());
-            last = day.closed() ? null : day;
-        }
-        return last == null ? null : new OpenTodayResponse.Hours(last.opens(), last.closes());
+                OpenTodayResponse.Hours.of(professional.getWorkingHours().lastOpenDay(today)), lastMeal(intervals, LUNCH, zone), lastMeal(intervals, DINNER, zone));
     }
 
     /** A ultima pausa do dia com esse nome; sem nenhuma, a refeicao recorrente dele. */
