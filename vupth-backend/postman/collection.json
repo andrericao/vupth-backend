@@ -14696,6 +14696,112 @@
      }
     },
     {
+     "name": "[ERRO] update email - e-mail de outra conta (409 EMAIL_NOT_AVAILABLE)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 409 - e-mail ja usado (antes 500)\", () => pm.response.to.have.status(409));",
+         "pm.test(\"code EMAIL_NOT_AVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"EMAIL_NOT_AVAILABLE\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "auth": {
+       "type": "noauth"
+      },
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json",
+        "type": "text"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/update-email/me",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "update-email",
+        "me"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"email\":\"{{client_email}}\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "[ERRO] update email - sem email (422)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 422 - email obrigatorio (antes 500)\", () => pm.response.to.have.status(422));",
+         "pm.test(\"code VALIDATION_ERROR\", () => pm.expect(pm.response.json().code).to.eql(\"VALIDATION_ERROR\"));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "auth": {
+       "type": "noauth"
+      },
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json",
+        "type": "text"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{partner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/profile/update-email/me",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "profile",
+        "update-email",
+        "me"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
      "name": "leitura dos termos - GET (DEC-323)",
      "event": [
       {

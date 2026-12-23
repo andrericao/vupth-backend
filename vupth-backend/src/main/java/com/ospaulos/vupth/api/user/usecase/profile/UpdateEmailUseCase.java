@@ -25,6 +25,7 @@ public class UpdateEmailUseCase {
     private final UserMapper mapper;
     private final UserRepository repository;
     private final UtilsTokens utilsTokens;
+    private final com.ospaulos.vupth.api.user.specification.EmailAvailabilitySpecification emailAvailability;
 
     /** F1: o e-mail antigo e avisado da troca (a porta lateral da conta tomada). Opcional nos testes de unidade. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -42,6 +43,10 @@ public class UpdateEmailUseCase {
 
         if(request.email().equals(user.getEmail())){
             throw new EmailsAreTheSameException();
+        }
+        // troca-de-email-repetido: 409 EMAIL_NOT_AVAILABLE, como no cadastro (antes a unicidade do banco dava 500)
+        if (!emailAvailability.isAvaliable(request.email())) {
+            throw new com.ospaulos.vupth.api.user.exception.EmailNotAvailableException(request.email());
         }
 
         String oldEmail = user.getEmail();
