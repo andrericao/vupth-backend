@@ -28,8 +28,13 @@ public class AdminDebtController {
     private final ProfessionalDebtService debts;
     private final AppSettingService settings;
     private final DebtDetailService details;
+    private final com.ospaulos.vupth.domain.admin.service.AdminTotpService totp;
 
     public record Flag(@NotNull @JsonProperty("real") Boolean real) {}
+
+    /** {@code totp}: o codigo do segundo fator, conferido a cada mudanca. */
+    public record FlagChange(@NotNull @JsonProperty("real") Boolean real,
+                             @jakarta.validation.constraints.Size(max = 40) String totp) {}
 
     public record Settled(@JsonProperty("settled_amount") BigDecimal settledAmount) {}
 
@@ -39,7 +44,8 @@ public class AdminDebtController {
     }
 
     @PutMapping("/settings/debt")
-    public ResponseEntity<Flag> setFlag(@AuthenticationPrincipal UserDetailsImpl user, @RequestBody @jakarta.validation.Valid Flag body) {
+    public ResponseEntity<Flag> setFlag(@AuthenticationPrincipal UserDetailsImpl user, @RequestBody @jakarta.validation.Valid FlagChange body) {
+        totp.requireCode(user.getUserId(), body.totp());
         settings.setFlag(AppSettingService.DEBT_REAL, body.real(), user.getUserId());
         return ResponseEntity.ok(new Flag(debts.isReal()));
     }

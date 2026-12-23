@@ -7,6 +7,7 @@ import com.ospaulos.vupth.infrastructure.asaas.AsaasProperties;
 import com.ospaulos.vupth.infrastructure.security.jwt.filter.UserDetailsImpl;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,6 +24,7 @@ public class PaymentGatewayController {
 
     private final PaymentGatewayService gateway;
     private final AsaasProperties properties;
+    private final com.ospaulos.vupth.domain.admin.service.AdminTotpService totp;
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(@JsonProperty("connected") boolean connected, @JsonProperty("mode") String mode,
@@ -45,7 +47,8 @@ public class PaymentGatewayController {
     public record Notice(@JsonProperty("opened_at") java.time.OffsetDateTime openedAt,
                          @JsonProperty("changes_at") java.time.OffsetDateTime changesAt) {}
 
-    public record Connection(@NotNull @JsonProperty("connected") Boolean connected) {}
+    /** {@code totp}: o codigo do segundo fator, conferido a cada mudanca. */
+    public record Connection(@NotNull @JsonProperty("connected") Boolean connected, @Size(max = 40) String totp) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AdminState(@JsonProperty("connected") boolean connected, @JsonProperty("mode") String mode,
@@ -81,7 +84,14 @@ public class PaymentGatewayController {
 
     @PutMapping("/admin/settings/asaas-connection")
     public ResponseEntity<AdminState> setConnection(@AuthenticationPrincipal UserDetailsImpl user,
+                                                    org.springframework.security.core.Authentication auth,
                                                     @RequestBody @Valid Connection body) {
+        // o token de teste so existe no sandbox, e quem o emitiu ja provou o segundo fator
+        boolean testToken = auth.getAuthorities().stream().anyMatch(a ->
+                com.ospaulos.vupth.infrastructure.security.jwt.token.TestTokenPolicy.AUTHORITY.equals(a.getAuthority()));
+        if (!testToken) {
+            totp.requireCode(user.getUserId(), body.totp());
+        }
         gateway.setConnected(body.connected(), user.getUserId());
         return ResponseEntity.ok(adminView());
     }

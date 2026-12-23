@@ -59,6 +59,8 @@ class DebtIntegrationTest {
     @Autowired PaymentService paymentService;
     @Autowired ProfessionalDebtRepository debtRepository;
     @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.domain.feature.AppFeatureService features;
+    /** O codigo do segundo fator e testado em PaymentGatewayIntegrationTest; aqui o assunto e a divida. */
+    @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.domain.admin.service.AdminTotpService totp;
 
     private final Faker faker = new Faker();
 
@@ -107,6 +109,7 @@ class DebtIntegrationTest {
     }
 
     private void flag(String adminToken, boolean real) throws Exception {
+        org.mockito.Mockito.doNothing().when(totp).requireCode(any(), any());
         mvc.perform(put("/admin/settings/debt").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"real\":" + real + "}").header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.real").value(real));

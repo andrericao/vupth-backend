@@ -32,6 +32,12 @@ class AdminAccessFilterTest {
         assertThat(AdminPermission.forPath("/admin/audit")).isEqualTo(AdminPermission.AUDIT);
         assertThat(AdminPermission.forPath("/admin/qualquer-outra")).isNull();
         assertThat(AdminPermission.forPath(null)).isNull();
+        // ler e do financeiro; mudar, so do dono
+        for (String path : new String[]{"/admin/settings/asaas-connection", "/admin/settings/debt"}) {
+            assertThat(AdminPermission.forRequest("GET", path)).isEqualTo(AdminPermission.FINANCE);
+            assertThat(AdminPermission.forRequest("PUT", path)).isNull();
+        }
+        assertThat(AdminPermission.forRequest("POST", "/admin/debts/1/settle")).isEqualTo(AdminPermission.FINANCE);
     }
 
     @Test
