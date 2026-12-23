@@ -43,39 +43,20 @@ public class AdminReferralService {
     private final UserRepository userRepository;
     private final com.ospaulos.vupth.domain.referral.repository.ProfessionalPaymentRepository paymentRepository;
 
-    /** Repasse automatico (DEC-132): pronto, testado e DESLIGADO. So liga com {@code vupth.asaas.payout-auto=true} e so no sandbox. */
-    @org.springframework.beans.factory.annotation.Value("${vupth.asaas.payout-auto:false}")
-    private boolean payoutAuto;
+    /** O pagamento que o repasse automatico ja gravou e o que ele precisa para mandar o Pix ({@link AutoPayoutService}). */
+    public record AutoPayout(UUID paymentId, java.math.BigDecimal amount, String pixKey, String pixKeyType, AdminReferralPaidResponse paid) {}
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.infrastructure.asaas.AsaasClient asaasClient;
-
-    public record AutoPaid(AdminReferralPaidResponse paid, String transferId, java.math.BigDecimal amount) {}
-
-    /**
-     * repasse-bonificacao-manual (DEC-132): o repasse automatico, por transferencia Pix do Asaas para a chave do beneficiario, de tudo que
-     * esta liberado e a pagar na campanha. Desligado por padrao (409 PAYOUT_AUTO_DISABLED); fora do sandbox tambem nao roda. Depois da
-     * transferencia o pago e registrado como no manual ({@link #markPaid}); o manual segue intacto.
-     */
-    public AutoPaid payAuto(UUID adminId, UUID campaignId, UUID userId) {
-        if (!payoutAuto || asaasClient == null) {
-            throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                    "PAYOUT_AUTO_DISABLED", "O repasse automático está desligado: pague pelo Pix e marque como pago.");
-        }
-        AdminReferralPayoutResponse row = payouts().stream()
-                .filter(p -> campaignId.equals(p.campaignId()) && userId.equals(p.beneficiaryId())).findFirst()
-                .orElseThrow(ReferralException::nothingToPay);
+    /** Grava o pago (como no manual) antes de o Pix sair; quando este metodo volta, a transacao ja foi confirmada. */
+    public AutoPayout startAutoPayout(UUID adminId, UUID campaignId, UUID userId, OffsetDateTime before) {
         BaseUser user = userRepository.findById(userId).orElseThrow(ReferralException::nothingToPay);
         if (user.getPixKey() == null || user.getPixKeyType() == null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
                     "PAYOUT_NO_PIX_KEY", "O beneficiário não cadastrou a chave Pix.");
         }
-        String transferId = asaasClient.transferPix(row.amount(), user.getPixKey(),
+        Paid done = pay(adminId, campaignId, userId, "Repasse automático pelo Asaas", before);
+        return new AutoPayout(done.payment().getId(), done.payment().getAmount(), user.getPixKey(),
                 user.getPixKeyType() == com.ospaulos.vupth.domain.payment.PixKeyType.RANDOM ? "EVP" : user.getPixKeyType().name(),
-                "VUPTH bonificacao");
-        log.info("[Referral] admin={} repasse automatico campaign={} user={} valor={} transferencia={}", adminId, campaignId, userId,
-                row.amount(), transferId);
-        return new AutoPaid(markPaid(adminId, campaignId, userId, "Asaas " + transferId), transferId, row.amount());
+                new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt()));
     }
 
     /**
@@ -140,6 +121,13 @@ public class AdminReferralService {
 
     /** O mesmo, so do que foi ganho antes de {@code before} ({@code null} = tudo; DEC-404). */
     public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
+        Paid done = pay(adminId, campaignId, userId, note, before);
+        return new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt());
+    }
+
+    private record Paid(com.ospaulos.vupth.domain.referral.model.ProfessionalPayment payment, int credits) {}
+
+    private Paid pay(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
         // em microssegundos, como o banco guarda: o estorno acha os premios pagos por esta data exata
         OffsetDateTime now = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         java.math.BigDecimal amount;
@@ -156,9 +144,10 @@ public class AdminReferralService {
         if (paid == 0) {
             throw ReferralException.nothingToPay();
         }
-        paymentRepository.save(com.ospaulos.vupth.domain.referral.model.ProfessionalPayment.payment(userId, campaignId, amount, now, note, adminId));
+        var payment = com.ospaulos.vupth.domain.referral.model.ProfessionalPayment.payment(userId, campaignId, amount, now, note, adminId);
+        paymentRepository.save(payment);
         log.info("[Referral] admin={} marcou pago campaign={} user={} creditos={} valor={}", adminId, campaignId, userId, paid, amount);
-        return new AdminReferralPaidResponse(paid, now);
+        return new Paid(payment, paid);
     }
 
     /**

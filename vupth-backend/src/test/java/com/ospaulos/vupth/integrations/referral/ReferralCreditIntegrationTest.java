@@ -27,8 +27,10 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -351,6 +353,64 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments/summary").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(jsonPath(person + ".to_pay").value(hasItem(0)))
                 .andExpect(jsonPath(person + ".paid").value(hasItem(5.0)));
+        autoPayoutOnce(pro.id(), campaignId, admin);
+    }
+
+    @Autowired com.ospaulos.vupth.domain.referral.service.AutoPayoutService autoPayout;
+
+    /** DEC-488: recusado, volta ao "a pagar"; o premio da semana corrente nao entra; dois toques juntos mandam um Pix so. */
+    private void autoPayoutOnce(String proId, String campaignId, String admin) throws Exception {
+        UUID pro = UUID.fromString(proId);
+        UUID campaign = UUID.fromString(campaignId);
+        String url = "/admin/referrals/payouts/{c}/{u}/pay-auto";
+        mvc.perform(post(url, campaignId, proId).header("Authorization", admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYOUT_AUTO_DISABLED"));
+
+        jdbc.update("UPDATE base_user SET pix_key = ?, pix_key_type = 'EMAIL' WHERE id = ?", "pro@vupth.test", pro);
+        jdbc.update("UPDATE referral_credit SET paid_at = NULL, created_at = now() WHERE campaign_id = ?", campaign);
+        var asaas = org.mockito.Mockito.mock(com.ospaulos.vupth.infrastructure.asaas.AsaasClient.class);
+        Object realClient = org.springframework.test.util.ReflectionTestUtils.getField(autoPayout, "asaasClient");
+        org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "asaasClient", asaas);
+        org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "payoutAuto", true);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            mvc.perform(post(url, campaignId, proId).header("Authorization", admin))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("REFERRAL_NOTHING_TO_PAY"));
+            jdbc.update("UPDATE referral_credit SET created_at = now() - INTERVAL '8 days' WHERE campaign_id = ?", campaign);
+
+            org.mockito.Mockito.doThrow(new com.ospaulos.vupth.infrastructure.asaas.AsaasException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY, "ASAAS_REJECTED", "saldo", true))
+                    .when(asaas).transferPix(any(), any(), any(), any());
+            mvc.perform(post(url, campaignId, proId).header("Authorization", admin)).andExpect(status().isBadGateway());
+            mvc.perform(get("/admin/referrals/payouts").header("Authorization", admin))
+                    .andExpect(jsonPath("$[?(@.beneficiary_id == '" + proId + "')].amount").value(5.0));
+
+            org.mockito.Mockito.reset(asaas);
+            org.mockito.Mockito.doAnswer(call -> {
+                Thread.sleep(500);
+                return "tra_1";
+            }).when(asaas).transferPix(any(), any(), any(), any());
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<String> tap = () -> {
+                start.await();
+                try {
+                    return autoPayout.pay(UUID.randomUUID(), campaign, pro).transferId();
+                } catch (com.ospaulos.vupth.domain.referral.exception.ReferralException e) {
+                    return e.getCode();
+                }
+            };
+            var one = pool.submit(tap);
+            var two = pool.submit(tap);
+            start.countDown();
+            assertThat(List.of(one.get(), two.get())).containsExactlyInAnyOrder("tra_1", "REFERRAL_NOTHING_TO_PAY");
+            org.mockito.Mockito.verify(asaas, org.mockito.Mockito.times(1)).transferPix(any(), any(), any(), any());
+        } finally {
+            pool.shutdownNow();
+            org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "asaasClient", realClient);
+            org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "payoutAuto", false);
+        }
     }
 
     @Test
