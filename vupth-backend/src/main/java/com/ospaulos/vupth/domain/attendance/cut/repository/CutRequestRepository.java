@@ -42,6 +42,13 @@ public interface CutRequestRepository extends JpaRepository<CutRequest, UUID> {
     /** Pedidos PENDING para dia sem agenda liberada de um profissional (solicitar-agendamento): o aviso da primeira vez e o vencimento ao abrir o dia. */
     List<CutRequest> findByProfessionalIdAndStatusAndAgendaRequestedTrue(UUID professionalId, CutRequestStatus status);
 
+    /**
+     * Trava o pedido ate o fim da transacao e devolve o estado gravado: aceitar, recusar, cancelar e vencer ao mesmo tempo viram um de
+     * cada vez. Le a coluna, e nao a entidade, que pode ja estar carregada com o estado antigo.
+     */
+    @Query(value = "SELECT status FROM cut_request WHERE id = :id FOR UPDATE", nativeQuery = true)
+    java.util.Optional<String> lockStatus(@Param("id") UUID id);
+
     /** Carrega com os serviceItems (para o aceite montar o Attendance sem LazyInit). */
     @Query("SELECT c FROM CutRequest c LEFT JOIN FETCH c.serviceItems WHERE c.id = :id")
     java.util.Optional<CutRequest> findByIdEager(@Param("id") UUID id);

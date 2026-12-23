@@ -288,6 +288,7 @@ public class FitInRequestService {
 
     private FitInRequest openFor(UUID id, UUID userId) {
         requireEnabled(userId);
+        repository.lockStatus(id); // antes de ler: o segundo toque ao mesmo tempo ve o que o primeiro gravou
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         if (!req.getStatus().open()) {
