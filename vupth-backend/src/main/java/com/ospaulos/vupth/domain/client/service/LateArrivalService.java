@@ -143,7 +143,7 @@ public class LateArrivalService {
             // limite de duas multas pendentes (DEC-83): com duas, a multa nova nao acumula
             boolean atLimit = clientPenaltyService != null
                     && clientPenaltyService.pendingFor(client.getId()).size() >= MAX_PENDING_PENALTIES;
-            if (!atLimit) {
+            if (!atLimit && !penaltyEventRepository.alreadyFined(attendance.getId())) { // uma multa por atendimento (DEC-498)
                 penaltyEventRepository.save(new ClientPenaltyEvent(
                         client, PenaltyType.LATE_ARRIVAL, attendance.getId(), 0, LATE_PENALTY));
                 penalized = true;

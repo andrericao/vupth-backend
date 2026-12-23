@@ -443,7 +443,10 @@ public class PaymentService {
             attendance.setPaymentStatus(PaymentStatus.REFUNDED);
         }
         attendanceRepository.save(attendance);
-        var penalties = penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(java.util.List.of(attendance.getId()));
+        // DEC-498: no pagamento duplo a multa foi paga no "Recebi" manual e continua paga; nos outros o dinheiro voltou e ela tambem
+        var penalties = reason == com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT
+                ? java.util.List.<com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent>of()
+                : penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(java.util.List.of(attendance.getId()));
         penalties.forEach(p -> p.setChargedAttendanceId(null));
         if (!penalties.isEmpty()) {
             penaltyEventRepository.saveAll(penalties);
