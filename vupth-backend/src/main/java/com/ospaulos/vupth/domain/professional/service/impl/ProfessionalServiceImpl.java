@@ -326,6 +326,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
 
         // D4: o atraso foi engano — sai do contador (e a multa que ele gerou, se ainda nao cobrada).
         lateArrivalService.undoLate(attendance);
+        eventPublisher.publishEvent(new com.ospaulos.vupth.domain.client.event.ClientNoShowUndoneEvent(attendanceId));
 
         queueService.updateQueueEstimates(professional);
         log.info("[Professional] undoAttendanceLate — attendance={} voltou para SCHEDULED", attendanceId);
