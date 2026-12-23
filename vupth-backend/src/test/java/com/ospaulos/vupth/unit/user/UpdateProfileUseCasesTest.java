@@ -86,12 +86,15 @@ class UpdateProfileUseCasesTest {
         @Mock UserMapper mapper;
         @Mock UtilsTokens utilsTokens;
 
+        @Mock com.ospaulos.vupth.api.user.specification.EmailAvailabilitySpecification emailAvailability;
+
         @InjectMocks UpdateEmailUseCase updateEmailUseCase;
 
         @Test
         @DisplayName("executeUpdateEmail — sucesso: email atualizado, tokens rotacionados")
         void updateEmail_success() {
             when(repository.findById(USER_ID)).thenReturn(Optional.of(user));
+            when(emailAvailability.isAvaliable(NEW_EMAIL)).thenReturn(true);
             when(repository.save(any())).thenReturn(user);
             when(utilsTokens.rotateTokens(any())).thenReturn(fakeTokens);
             when(mapper.toGeneralInfosUserResponse(any())).thenReturn(generalInfos);
@@ -116,6 +119,21 @@ class UpdateProfileUseCasesTest {
                     updateEmailUseCase.executeUpdateEmail(USER_ID, new EmailRequest(CURRENT_EMAIL)))
                     .isInstanceOf(EmailsAreTheSameException.class);
 
+            verify(repository, never()).save(any());
+            verify(utilsTokens, never()).rotateTokens(any());
+        }
+
+        @Test
+        @DisplayName("executeUpdateEmail — e-mail de outra conta: EmailNotAvailableException e nada muda")
+        void updateEmail_taken_throws() {
+            when(repository.findById(USER_ID)).thenReturn(Optional.of(user));
+            when(emailAvailability.isAvaliable(NEW_EMAIL)).thenReturn(false);
+
+            assertThatThrownBy(() ->
+                    updateEmailUseCase.executeUpdateEmail(USER_ID, new EmailRequest(NEW_EMAIL)))
+                    .isInstanceOf(com.ospaulos.vupth.api.user.exception.EmailNotAvailableException.class);
+
+            assertThat(user.getEmail()).isEqualTo(CURRENT_EMAIL);
             verify(repository, never()).save(any());
             verify(utilsTokens, never()).rotateTokens(any());
         }
