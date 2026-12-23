@@ -50,6 +50,7 @@ public class AdminSessionService {
     private final AppSettingService settings;
     private final UserRepository users;
     private final JwtTokenProvider tokens;
+    private final com.ospaulos.vupth.infrastructure.security.jwt.token.RefreshTokenProvider loginSessions;
     private final SecureRandom random = new SecureRandom();
 
     public record Opened(String refreshToken, long expiresIn) {}
@@ -72,7 +73,7 @@ public class AdminSessionService {
     }
 
     @Transactional
-    public Opened open(UUID userId) {
+    public Opened open(UUID userId, UUID loginSessionId) {
         OffsetDateTime now = OffsetDateTime.now();
         sessions.deleteStartedBefore(userId, now.minusDays(MAX_DAYS));
         String raw = newToken();
@@ -80,6 +81,7 @@ public class AdminSessionService {
         session.setId(UUID.randomUUID());
         session.setUserId(userId);
         session.setTokenHash(hash(raw));
+        session.setLoginSessionId(loginSessionId);
         session.setIdleMinutes(idleMinutes());
         session.setStartedAt(now);
         session.setLastUsedAt(now);
@@ -126,14 +128,19 @@ public class AdminSessionService {
         return new Renewed(tokens.createAdminToken(admin), next, secondsLeft(session, now));
     }
 
-    /** Sair do painel. Token desconhecido nao e erro: quem saiu ja esta fora. */
+    /** Sair do painel: encerra a sessao dele e a do login (DEC-488). Token desconhecido nao e erro: quem saiu ja esta fora. */
     @Transactional
     public void close(String raw) {
         if (raw == null || raw.isBlank()) {
             return;
         }
         sessions.findForUpdate(hash(raw)).filter(s -> s.getRevokedAt() == null)
-                .ifPresent(s -> revoke(s, OffsetDateTime.now()));
+                .ifPresent(s -> {
+                    revoke(s, OffsetDateTime.now());
+                    if (s.getLoginSessionId() != null) {
+                        loginSessions.endSession(s.getLoginSessionId());
+                    }
+                });
     }
 
     /** Troca de senha ou de e-mail: toda sessao do painel dessa conta cai. */
