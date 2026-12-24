@@ -889,4 +889,35 @@ class PaymentServiceTest {
         service.confirm(a.getId(), professionalId);
         return a.getReceivedAmount();
     }
+
+    @Test
+    @DisplayName("DEC-525: cliente sem app — o profissional e o dono veem o copia-e-cola e a chave por extenso; com app, a chave e so do cliente")
+    void guestKeyForTheProfessional() {
+        withPixKey();
+        Attendance guest = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        guest.setClient(null);
+        guest.setGuestName("Visitante");
+        for (UUID viewer : List.of(professionalId, ownerId)) {
+            var payment = service.getPayment(guest.getId(), viewer);
+            assertThat(payment.pixKey()).isEqualTo("beto@mail.com");
+            assertThat(payment.pixCopyPaste()).startsWith("000201").contains("beto@mail.com");
+            assertThat(payment.holderName()).isEqualTo("Beto");
+        }
+        assertThatThrownBy(() -> service.getPayment(guest.getId(), strangerId)).isInstanceOf(PaymentAccessDeniedException.class);
+
+        Attendance withApp = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThat(service.getPayment(withApp.getId(), professionalId).pixKey()).isNull();
+        assertThat(service.getPayment(withApp.getId(), clientId).pixKey()).isEqualTo("beto@mail.com");
+    }
+
+    @Test
+    @DisplayName("DEC-525: cliente sem app e ninguem com chave Pix — sem QR e sem chave, so o valor")
+    void guestWithoutKey() {
+        Attendance guest = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        guest.setClient(null);
+        var payment = service.getPayment(guest.getId(), professionalId);
+        assertThat(payment.pixKey()).isNull();
+        assertThat(payment.pixCopyPaste()).isNull();
+        assertThat(payment.amount()).isEqualByComparingTo("40.00");
+    }
 }
