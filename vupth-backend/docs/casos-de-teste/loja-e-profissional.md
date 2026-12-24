@@ -103,7 +103,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 |---|---|---|---|---|
 | 51 | Criar, mudar e apagar, pelo profissional e pelo dono; nome repetido 409; não existe 404 | ✅ `ServiceItemServiceImplTest`, `ProfessionalServiceImplCoverageTest` | ✅ `ServiceItemIntegrationTest` | ✅ `04` |
 | 52 | Preço ao cliente e valor recebido: conta que não fecha 422; mudar só o preço apaga o recebido antigo | ✅ `PriceSplitTest`, `ServiceItemServiceImplTest` | ✅ `ServiceItemIntegrationTest` | ✅ `04` |
-| 53 | Preço abaixo do mínimo: aviso, sem impedir | ✅ `ServiceItemServiceImplTest` | — | ✅ `27` (só o valor mínimo) |
+| 53 | Preço abaixo do mínimo: aviso, sem impedir | ✅ `ServiceItemServiceImplTest` | ✅ `ServiceMinPriceIntegrationTest` | ✅ `27` (só o valor mínimo) |
 | 54 | Regra de preço nova: aviso de 7 dias, o preço entra na data, ele recebe o mesmo; ler só registra | ✅ `PricePolicyServiceTest` | ✅ `PricePolicyIntegrationTest` | — |
 | 55 | Sinônimo do tipo de serviço acha sem acento; repetido 409; cliente não cria | — | ✅ `ServiceTypeKeywordIntegrationTest` | ✅ `04` |
 
@@ -134,9 +134,8 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 - **Caso 49:** o 409 de sair da loja, ou ser tirado, com cliente ativo só tem unidade. Falta provar pela rota.
 - **Casos 26 e 29** (nota da loja, próxima abertura e virada da meia-noite): só unidade. A virada pela rota entra com o abrir
   hoje (DEC-473).
-- **Caso 53:** o aviso ao cadastrar abaixo do mínimo só tem unidade.
 - **Rotas fora do Newman:** abrir dias soltos (31), regra de preço (54) e esconder o lembrete da semana (32).
 - **Só o 401 no Newman:** foto da loja (8), modo só agenda (42) e “iniciar a próxima” (61).
 - **Teste fraco:** `EstablishmentIntegrationTest` e `AffiliationIntegrationTest` são em ordem, um caso usa o resultado do
   anterior; se um falha, os seguintes falham junto.
-- Os casos 49 e 53 e os do Newman cabem em `faltas-de-teste-da-varredura`.
+- O caso 49 e os do Newman cabem em `faltas-de-teste-da-varredura`.
