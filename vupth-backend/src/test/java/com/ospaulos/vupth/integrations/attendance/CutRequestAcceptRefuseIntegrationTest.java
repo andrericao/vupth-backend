@@ -319,7 +319,10 @@ class CutRequestAcceptRefuseIntegrationTest {
             var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(list)
                     .header("Authorization", ownerProfToken)).andReturn().getResponse();
             assertThat(response.getStatus()).as(list).isEqualTo(200);
-            assertThat(response.getContentAsString()).as(list).doesNotContain(item);
+            // na loja, quem ja estava marcado segue com o servico dele na fila: so a escolha e conferida
+            List<String> choices = com.jayway.jsonpath.JsonPath.read(response.getContentAsString(),
+                    list.startsWith("/professional/") ? "$[*].id" : "$.professionals[*].service_items[*].id");
+            assertThat(choices).as(list).isNotEmpty().doesNotContain(item);
         }
         mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON).header("Authorization", other)
                 .content(requestBody(item))).andExpect(status().isNotFound());
