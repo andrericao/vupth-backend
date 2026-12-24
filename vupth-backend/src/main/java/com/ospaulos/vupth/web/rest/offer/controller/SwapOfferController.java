@@ -5,7 +5,7 @@ import com.ospaulos.vupth.api.queue.offer.dto.response.SwapOfferResponse;
 import com.ospaulos.vupth.domain.queue.offer.service.SwapOfferService;
 import com.ospaulos.vupth.infrastructure.security.jwt.filter.UserDetailsImpl;
 import jakarta.validation.Valid;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,10 +25,14 @@ import java.util.UUID;
 @Slf4j
 @RestController
 @RequestMapping("/swap-offers")
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class SwapOfferController {
 
     private final SwapOfferService swapOfferService;
+
+    /** cpf-do-cliente (DEC-522): com o Asaas ligado, sem o CPF nao entra (409 CPF_REQUIRED). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.client.service.ClientCpfService clientCpf;
 
     /** POST /swap-offers — publica uma oferta (na fila: {@code {attendanceId, direction}}). */
     @PostMapping
@@ -37,6 +41,10 @@ public class SwapOfferController {
             @AuthenticationPrincipal UserDetailsImpl principal) {
 
         log.info("SWAP-OFFER CONTROLLER CREATE — by client={}", principal.getUserId());
+        // de fora da fila, o aceite poe o cliente nela; quem ja esta na fila so troca de lugar
+        if (clientCpf != null && request.professionalId() != null) {
+            clientCpf.assertInformed(principal.getUserId()); // DEC-522: 409 CPF_REQUIRED
+        }
         SwapOfferResponse response = swapOfferService.create(request, principal.getUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
