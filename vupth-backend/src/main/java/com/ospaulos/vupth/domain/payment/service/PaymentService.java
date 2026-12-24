@@ -682,7 +682,7 @@ public class PaymentService {
                 penaltyPix ? appPix.copyPaste(realPenalties, "VUPTHMULTA" + attendance.getId().toString().replace("-", "")) : null,
                 penaltyPix && appPix.configured() ? appPix.holderName() : null,
                 attendance.getPaymentMethod(),
-                hasKey && forClient ? keyOwner.getPixKey() : null,
+                hasKey && (forClient || attendance.getClient() == null) ? keyOwner.getPixKey() : null,
                 gatewayOf(attendance, forClient),
                 breakdownOf(attendance, realPenalties),
                 attendance.isPaymentDeclared(),
