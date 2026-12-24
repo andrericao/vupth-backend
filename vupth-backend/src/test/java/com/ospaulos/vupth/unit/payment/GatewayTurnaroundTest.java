@@ -184,4 +184,12 @@ class GatewayTurnaroundTest {
         assertThat(gateway(SANDBOX, true, opened.toString()).cpfLockStartsAt()).isNull();
         assertThat(gateway(REAL, false, opened.toString()).cpfRequired()).isFalse();
     }
+
+    @Test
+    @DisplayName("DEC-523: o CPF do cliente e exigido na hora em que liga, tambem dentro dos 7 dias; desligado, nao")
+    void clientCpfFromTheSwitch() {
+        assertThat(gateway(REAL, true, OffsetDateTime.now().toString()).clientCpfRequired()).isTrue();
+        assertThat(gateway(REAL, true, OffsetDateTime.now().minusDays(9).toString()).clientCpfRequired()).isTrue();
+        assertThat(gateway(REAL, false, null).clientCpfRequired()).isFalse();
+    }
 }

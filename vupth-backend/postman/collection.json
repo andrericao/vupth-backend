@@ -7650,6 +7650,157 @@
        }
       ]
      }
+    },
+    {
+     "name": "cpf do cliente - ainda sem (DEC-522)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.response.to.have.status(200));",
+         "const j = pm.response.json();",
+         "pm.test(\"exigido e informado, sem o numero\", () => {",
+         "  pm.expect(j.required).to.be.a(\"boolean\");",
+         "  pm.expect(j.informed).to.eql(false);",
+         "  pm.expect(Object.keys(j).sort()).to.eql([\"informed\", \"required\"]);",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/clients/me/cpf",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "[ERRO] cpf do cliente - digitos que nao fecham (422 CPF_INVALID)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"422 CPF_INVALID, sem repetir o numero\", () => {",
+         "  pm.response.to.have.status(422);",
+         "  pm.expect(pm.response.json().code).to.eql(\"CPF_INVALID\");",
+         "  pm.expect(pm.response.text()).to.not.include(\"529.982\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-26\"}"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "cpf do cliente - informar (DEC-522)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200 informado, sem o numero\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"982\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
     }
    ]
   },
