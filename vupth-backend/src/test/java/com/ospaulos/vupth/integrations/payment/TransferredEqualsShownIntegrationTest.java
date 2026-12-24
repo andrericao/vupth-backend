@@ -157,6 +157,7 @@ class TransferredEqualsShownIntegrationTest {
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
     @Autowired ProfessionalDebtRepository debtRepository;
     @Autowired ClientPenaltyEventRepository penaltyEvents;
+    @Autowired com.ospaulos.vupth.domain.client.repository.ClientRepository clientRepository;
     @Autowired PaymentAccountRepository paymentAccounts;
     @Autowired ProfessionalPaymentRepository professionalPayments;
     @Autowired PaymentGatewayService gateway;
@@ -213,11 +214,16 @@ class TransferredEqualsShownIntegrationTest {
     }
 
     private UUID service(ServiceItemType type, String receives) throws Exception {
+        return service(pro, type, receives);
+    }
+
+    /** O servico e de quem o cria; o nome nao se repete na loja. */
+    private UUID service(TestUserUtils.UserAuthAndToken by, ServiceItemType type, String receives) throws Exception {
         BigDecimal wanted = new BigDecimal(receives);
         BigDecimal price = PriceSplit.clientPriceFor(wanted);
         return UUID.fromString(call(post("/establishment/" + establishmentId + "/service-items")
                 .content(mapper.writeValueAsString(new com.ospaulos.vupth.api.serviceItem.dto.request.ServiceItemRequest(
-                        UUID.fromString(establishmentId), type, type.name(), price, 30, price, true, wanted, wanted))), pro.token())
+                        UUID.fromString(establishmentId), type, type.name() + " " + SEQUENCE.incrementAndGet(), price, 30, price, true, wanted, wanted))), by.token())
                 .get("id").asText());
     }
 
@@ -349,8 +355,7 @@ class TransferredEqualsShownIntegrationTest {
         var client = client();
         String id = cut(client, pro, null, service(ServiceItemType.CORTE_MAQUINA, "30.00"));
         BigDecimal withoutFine = money(call(get("/attendances/{id}/payment", id), pro.token()), "amount");
-        var fine = new ClientPenaltyEvent(new com.ospaulos.vupth.domain.client.model.Client(
-                userRepository.findById(UUID.fromString(client.id())).orElseThrow()), PenaltyType.LATE_ARRIVAL, null, 0, new BigDecimal("5.00"));
+        var fine = new ClientPenaltyEvent(clientRepository.findById(UUID.fromString(client.id())).orElseThrow(), PenaltyType.LATE_ARRIVAL, null, 0, new BigDecimal("5.00"));
         fine.setChargedAttendanceId(UUID.fromString(id));
         penaltyEvents.save(fine);
         JsonNode body = charge(client, id);
@@ -629,7 +634,7 @@ class TransferredEqualsShownIntegrationTest {
         ready(other);
         UUID campaign = bonusCampaign("7.11"); // 60% = 4,266: o centavo que sobra nao pode sumir
         join(campaign);
-        UUID service = service(ServiceItemType.CORTE_MAQUINA, "30.00");
+        UUID service = service(other, ServiceItemType.CORTE_MAQUINA, "30.00");
         referred(campaign, other, service);
         closeWeek(campaign);
         for (var who : List.of(pro, other)) {
