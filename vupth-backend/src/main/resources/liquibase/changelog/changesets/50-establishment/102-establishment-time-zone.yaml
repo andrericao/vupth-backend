@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus). So acrescenta: as lojas de antes ficam em America/Sao_Paulo,
+  # e o padrao da coluna deixa a versao anterior do codigo continuar criando loja sem informar o fuso.
+  - changeSet:
+      id: 102-establishment-time-zone
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: establishment
+                columnName: time_zone
+      changes:
+        - addColumn:
+            tableName: establishment
+            columns:
+              - column: {name: time_zone, type: varchar(40), defaultValue: America/Sao_Paulo, constraints: {nullable: false}}
