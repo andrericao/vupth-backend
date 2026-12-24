@@ -2,6 +2,7 @@ package com.ospaulos.vupth.domain.referral.service;
 
 import com.ospaulos.vupth.api.referral.dto.AdminReferralPaidResponse;
 import com.ospaulos.vupth.api.referral.dto.AdminReferralPayoutResponse;
+import com.ospaulos.vupth.api.referral.dto.AdminReferralPayoutTotalsResponse;
 import com.ospaulos.vupth.domain.campaign.model.Campaign;
 import com.ospaulos.vupth.domain.campaign.model.PayoutPeriod;
 import com.ospaulos.vupth.domain.campaign.repository.CampaignRepository;
@@ -56,7 +57,7 @@ public class AdminReferralService {
         Paid done = pay(adminId, campaignId, userId, "Repasse automático pelo Asaas", before);
         return new AutoPayout(done.payment().getId(), done.payment().getAmount(), user.getPixKey(),
                 user.getPixKeyType() == com.ospaulos.vupth.domain.payment.PixKeyType.RANDOM ? "EVP" : user.getPixKeyType().name(),
-                new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt()));
+                new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt(), done.payment().getAmount()));
     }
 
     /**
@@ -122,7 +123,7 @@ public class AdminReferralService {
     /** O mesmo, so do que foi ganho antes de {@code before} ({@code null} = tudo; DEC-404). */
     public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
         Paid done = pay(adminId, campaignId, userId, note, before);
-        return new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt());
+        return new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt(), done.payment().getAmount());
     }
 
     private record Paid(com.ospaulos.vupth.domain.referral.model.ProfessionalPayment payment, int credits) {}
@@ -130,20 +131,16 @@ public class AdminReferralService {
     private Paid pay(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
         // em microssegundos, como o banco guarda: o estorno acha os premios pagos por esta data exata
         OffsetDateTime now = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        java.math.BigDecimal amount;
-        int paid;
-        if (before == null) {
-            amount = creditRepository.sumToPay(campaignId, userId).add(couponCreditRepository.sumToPay(campaignId, userId));
-            paid = creditRepository.markPaid(campaignId, userId, now) + couponCreditRepository.markPaid(campaignId, userId, now);
-        } else {
-            amount = creditRepository.sumToPayBefore(campaignId, userId, before)
-                    .add(couponCreditRepository.sumToPayBefore(campaignId, userId, before));
-            paid = creditRepository.markPaidBefore(campaignId, userId, now, before)
-                    + couponCreditRepository.markPaidBefore(campaignId, userId, now, before);
-        }
+        int paid = before == null
+                ? creditRepository.markPaid(campaignId, userId, now) + couponCreditRepository.markPaid(campaignId, userId, now)
+                : creditRepository.markPaidBefore(campaignId, userId, now, before)
+                        + couponCreditRepository.markPaidBefore(campaignId, userId, now, before);
         if (paid == 0) {
             throw ReferralException.nothingToPay();
         }
+        // depois de marcar: o valor registrado e a soma do que foi marcado, mesmo que um premio seja liberado agora (DEC-479)
+        java.math.BigDecimal amount = creditRepository.sumPaidAt(campaignId, userId, now)
+                .add(couponCreditRepository.sumPaidAt(campaignId, userId, now));
         var payment = com.ospaulos.vupth.domain.referral.model.ProfessionalPayment.payment(userId, campaignId, amount, now, note, adminId);
         paymentRepository.save(payment);
         log.info("[Referral] admin={} marcou pago campaign={} user={} creditos={} valor={}", adminId, campaignId, userId, paid, amount);
@@ -166,13 +163,48 @@ public class AdminReferralService {
             throw ReferralException.nothingToPay();
         }
         int paid = 0;
+        java.math.BigDecimal amount = java.math.BigDecimal.ZERO;
         OffsetDateTime paidAt = null;
         for (UUID campaignId : campaigns) {
             AdminReferralPaidResponse one = markPaid(adminId, campaignId, userId, note, before);
             paid += one.paidCredits();
+            amount = amount.add(one.amount());
             paidAt = one.paidAt();
         }
-        return new AdminReferralPaidResponse(paid, paidAt);
+        return new AdminReferralPaidResponse(paid, paidAt, amount);
+    }
+
+    /** DEC-479: o mesmo, mas so se o valor for o que a tela mostrou ({@code expected}; nulo = sem conferir); senao, 409 e nada fica gravado. */
+    public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before,
+                                              java.math.BigDecimal expected) {
+        return checked(markPaid(adminId, campaignId, userId, note, before), expected);
+    }
+
+    /** {@code expected}: a soma de todas as campanhas da pessoa. */
+    public AdminReferralPaidResponse markAllPaid(UUID adminId, UUID userId, String note, OffsetDateTime before, java.math.BigDecimal expected) {
+        return checked(markAllPaid(adminId, userId, note, before), expected);
+    }
+
+    private static AdminReferralPaidResponse checked(AdminReferralPaidResponse paid, java.math.BigDecimal expected) {
+        if (expected != null && expected.compareTo(paid.amount()) != 0) {
+            throw ReferralException.amountChanged(); // desfaz a transacao inteira
+        }
+        return paid;
+    }
+
+    /** Os totais do "a pagar" (DEC-479), somados das mesmas linhas de {@link #payouts(OffsetDateTime)}; quem tem mais a receber primeiro. */
+    @Transactional(readOnly = true)
+    public AdminReferralPayoutTotalsResponse payoutTotals(OffsetDateTime before) {
+        java.util.Map<UUID, AdminReferralPayoutTotalsResponse.Beneficiary> people = new java.util.LinkedHashMap<>();
+        payouts(before).forEach(row -> people.merge(row.beneficiaryId(),
+                new AdminReferralPayoutTotalsResponse.Beneficiary(row.beneficiaryId(), row.beneficiaryName(), row.amount(), row.credits()),
+                (a, b) -> new AdminReferralPayoutTotalsResponse.Beneficiary(a.beneficiaryId(), a.beneficiaryName(),
+                        a.total().add(b.total()), a.credits() + b.credits())));
+        List<AdminReferralPayoutTotalsResponse.Beneficiary> rows = people.values().stream()
+                .sorted(Comparator.comparing(AdminReferralPayoutTotalsResponse.Beneficiary::total).reversed()).toList();
+        return new AdminReferralPayoutTotalsResponse(
+                rows.stream().map(AdminReferralPayoutTotalsResponse.Beneficiary::total).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add),
+                rows.stream().mapToLong(AdminReferralPayoutTotalsResponse.Beneficiary::credits).sum(), rows);
     }
 
     private AdminReferralPayoutResponse toResponse(ReferralPayoutRow row, LocalDate today) {

@@ -258,10 +258,28 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath(row + ".payout_period").value("MONTHLY"))
                 .andReturn().getResponse().getContentAsString();
         String payoutCampaignId = com.jayway.jsonpath.JsonPath.<List<String>>read(payouts, row + ".campaign_id").get(0);
-        mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", payoutCampaignId, pro.id()).header("Authorization", admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"PIX E123\"}"))
+        // DEC-479: os totais somam as mesmas linhas; valor diferente do mostrado e recusado e nada fica gravado
+        String owed = "$.beneficiaries[?(@.beneficiary_id == '" + pro.id() + "')]";
+        mvc.perform(get("/admin/referrals/payouts/totals").header("Authorization", admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paid_credits").value(1));
+                .andExpect(jsonPath("$.total").isNumber())
+                .andExpect(jsonPath(owed + ".total").value(5.0))
+                .andExpect(jsonPath(owed + ".credits").value(1));
+        mvc.perform(get("/admin/referrals/payouts/totals").header("Authorization", pro.token())).andExpect(status().isForbidden());
+        for (String url : List.of("/admin/referrals/payouts/" + payoutCampaignId + "/" + pro.id() + "/paid",
+                "/admin/referrals/payouts/" + pro.id() + "/paid")) {
+            mvc.perform(post(url).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{\"expected_amount\":4.99}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PAYOUT_AMOUNT_CHANGED"));
+        }
+        mvc.perform(get("/admin/referrals/payouts").header("Authorization", admin)).andExpect(jsonPath(row + ".amount").value(5.0));
+        mvc.perform(get("/admin/referrals/payments").param("professional_id", pro.id()).header("Authorization", admin))
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", payoutCampaignId, pro.id()).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"PIX E123\",\"expected_amount\":5.0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paid_credits").value(1))
+                .andExpect(jsonPath("$.amount").value(5.0));
         mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", payoutCampaignId, pro.id()).header("Authorization", admin))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("REFERRAL_NOTHING_TO_PAY"));
