@@ -644,4 +644,15 @@ class QueueUtilsTest {
         assertThat(QueueUtils.pushPastBreaks(at("2026-06-17", "00:14"), 30, List.of(pause)))
                 .isEqualTo(at("2026-06-17", "00:44"));
     }
+
+    @Test
+    @DisplayName("overlaps: cruzar conta, encostar nao; sem duracao, o mesmo inicio cruza (DEC-515)")
+    void overlaps() {
+        var ten = at("2026-06-16", "10:00");
+        assertThat(QueueUtils.overlaps(ten, 30, at("2026-06-16", "10:15"), 30)).isTrue();
+        assertThat(QueueUtils.overlaps(at("2026-06-16", "10:15"), 30, ten, 30)).isTrue();
+        assertThat(QueueUtils.overlaps(ten, 30, at("2026-06-16", "10:30"), 30)).isFalse();
+        assertThat(QueueUtils.overlaps(at("2026-06-16", "10:30"), 30, ten, 30)).isFalse();
+        assertThat(QueueUtils.overlaps(ten, 0, ten, 0)).isTrue();
+    }
 }

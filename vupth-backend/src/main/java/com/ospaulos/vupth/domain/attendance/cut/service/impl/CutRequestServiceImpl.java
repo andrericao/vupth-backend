@@ -131,10 +131,17 @@ public class CutRequestServiceImpl implements CutRequestService {
         rejectIfDayNotRequestable(professional, request.desiredTime());
         // solicitar-agendamento: o dia pedido nao esta liberado na agenda do profissional (fechado para ele ou para a loja)
         boolean agendaRequested = isAgendaClosedOn(professional, request.desiredTime());
+        if (request.desiredTime() != null) {
+            professionalRepository.lockById(professional.getId()); // a conferencia do horario e a gravacao viram uma coisa so
+        }
         // DEC-302: o pedido segura o horario; cruzamento de ate 10 min ajusta o de quem pediu depois, acima disso 409
         OffsetDateTime desiredTime = agendaRequested && request.desiredTime() != null
                 ? fitAmongRequests(professional.getId(), request.desiredTime(), minutesOf(serviceItems))
                 : request.desiredTime();
+        // DEC-515: horario que ja tem dono nao vira pedido; o cliente escolhe outro (409 AGENDA_SLOT_TAKEN)
+        if (desiredTime != null && attendanceService.isAgendaSlotTaken(professional.getId(), desiredTime, minutesOf(serviceItems))) {
+            throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException();
+        }
         boolean firstAgendaRequest = agendaRequested && cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professional.getId(), CutRequestStatus.PENDING).isEmpty();
         CutRequest cut = new CutRequest();
@@ -262,6 +269,52 @@ public class CutRequestServiceImpl implements CutRequestService {
 
         log.info("[CutRequest] refuse — id={} REFUSED", cutRequestId);
         return CutRequestResponse.fromEntity(saved);
+    }
+
+    /** O motivo que vai no aviso do pedido encerrado porque o horario foi ocupado (DEC-515). */
+    static final String SLOT_TAKEN = "SLOT_TAKEN";
+
+    @Override
+    public int closeForTakenSlot(UUID professionalId, UUID clientId, OffsetDateTime start, int minutes) {
+        int closed = 0;
+        for (CutRequest cut : cutRequestRepository
+                .findByProfessionalIdAndStatusOrderByCreatedAtAsc(professionalId, CutRequestStatus.PENDING)) {
+            if (cut.getDesiredTime() == null || cut.getClient().getId().equals(clientId)
+                    || !com.ospaulos.vupth.domain.queue.service.QueueUtils.overlaps(
+                            start, minutes, cut.getDesiredTime(), minutesOf(cut.getServiceItems()))
+                    || !stillPending(cut.getId())) {
+                continue;
+            }
+            cut.setStatus(CutRequestStatus.EXPIRED);
+            cut.setRespondedAt(OffsetDateTime.now(clock));
+            cutRequestRepository.save(cut);
+            notifySlotTaken(cut);
+            closed++;
+            log.info("[CutRequest] close — id={} PENDING -> EXPIRED (horario ocupado por outra pessoa)", cut.getId());
+        }
+        return closed;
+    }
+
+    /**
+     * O cliente sabe na hora (WS + push) e e levado a escolher outro. Continua {@code CUT_EXPIRED}, que o app ja instalado entende e
+     * tira da espera; o {@code reason} diz que foi o horario. O profissional nao recebe push: so o card sai da tela dele.
+     */
+    private void notifySlotTaken(CutRequest cut) {
+        String message = "O horário de " + formatDay(cut.getDesiredTime()).replace(" as ", " às ")
+                + " acabou de ser ocupado. Escolha outro.";
+        queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
+                "CUT_EXPIRED", null, cut.getEstablishment().getId(), message)
+                .withCutRequestId(cut.getId()).withReason(SLOT_TAKEN));
+        pushPublisher.notifyUser(cut.getClient().getId(), "Horário ocupado", message,
+                Map.of("type", "CUT_EXPIRED",
+                        "reason", SLOT_TAKEN,
+                        "cutRequestId", String.valueOf(cut.getId()),
+                        "professionalId", String.valueOf(cut.getProfessional().getId()),
+                        "establishmentId", String.valueOf(cut.getEstablishment().getId())));
+        queuePublisher.notifyClient(cut.getProfessional().getId(), QueueNotification.of(
+                "CUT_EXPIRED", null, cut.getEstablishment().getId(),
+                "Um pedido deixou de valer: o horário foi ocupado.")
+                .withCutRequestId(cut.getId()).withReason(SLOT_TAKEN));
     }
 
     @Override

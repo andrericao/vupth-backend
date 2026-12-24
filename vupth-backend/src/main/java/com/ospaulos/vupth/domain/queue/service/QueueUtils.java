@@ -625,4 +625,10 @@ public class QueueUtils {
         blocks.sort(Comparator.comparing(b -> b.start));
         return blocks;
     }
+
+    /** Os dois horarios se cruzam? Encostar (um termina quando o outro comeca) nao cruza; sem duracao conhecida, conta 1 minuto. */
+    public static boolean overlaps(OffsetDateTime aStart, int aMinutes, OffsetDateTime bStart, int bMinutes) {
+        return aStart.isBefore(bStart.plusMinutes(Math.max(1, bMinutes)))
+                && bStart.isBefore(aStart.plusMinutes(Math.max(1, aMinutes)));
+    }
 }

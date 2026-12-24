@@ -273,4 +273,7 @@ public interface AttendanceService {
             LocalDate dateFrom,
             LocalDate dateTo,
             com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage page);
+
+    /** Ha um agendamento deste profissional que cruza com o horario (DEC-515)? */
+    boolean isAgendaSlotTaken(UUID professionalId, java.time.OffsetDateTime start, int minutes);
 }
