@@ -20,6 +20,7 @@ import java.util.UUID;
 public class AdminReferralController {
 
     private final AdminReferralService adminReferralService;
+    private final com.ospaulos.vupth.domain.referral.service.AutoPayoutService autoPayoutService;
     private final com.ospaulos.vupth.domain.referral.service.ProfessionalPaymentService paymentService;
     private final com.ospaulos.vupth.domain.referral.service.AdminReferralCreditListService creditListService;
 
@@ -28,6 +29,13 @@ public class AdminReferralController {
     public ResponseEntity<List<AdminReferralPayoutResponse>> payouts(
             @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek) {
         return ResponseEntity.ok(adminReferralService.payouts(before(closedWeek)));
+    }
+
+    /** Os totais das linhas de {@code /payouts}, geral e por pessoa (DEC-479), com o mesmo {@code closed_week}. */
+    @GetMapping("/payouts/totals")
+    public ResponseEntity<com.ospaulos.vupth.api.referral.dto.AdminReferralPayoutTotalsResponse> payoutTotals(
+            @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek) {
+        return ResponseEntity.ok(adminReferralService.payoutTotals(before(closedWeek)));
     }
 
     private static java.time.OffsetDateTime before(boolean closedWeek) {
@@ -58,7 +66,7 @@ public class AdminReferralController {
                                                              @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek,
                                                              @AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.ok(adminReferralService.markPaid(principal.getUserId(), campaignId, userId,
-                request == null ? null : request.note(), before(closedWeek)));
+                request == null ? null : request.note(), before(closedWeek), request == null ? null : request.expectedAmount()));
     }
 
     /** pagamento-ao-profissional: paga tudo o que a pessoa tem a pagar, uma linha do historico por campanha. */
@@ -68,11 +76,12 @@ public class AdminReferralController {
                                                                  @RequestParam(name = "closed_week", defaultValue = "false") boolean closedWeek,
                                                                  @AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.ok(adminReferralService.markAllPaid(principal.getUserId(), userId, request == null ? null : request.note(),
-                before(closedWeek)));
+                before(closedWeek), request == null ? null : request.expectedAmount()));
     }
 
-    /** {@code note}: a nota ou o ID do PIX (opcional). */
-    public record MarkPaidRequest(@jakarta.validation.constraints.Size(max = 200) String note) {
+    /** {@code note}: a nota ou o ID do PIX. {@code expected_amount}: o valor que a tela mostrou; diferente do aberto, 409 (DEC-479). Opcionais. */
+    public record MarkPaidRequest(@jakarta.validation.constraints.Size(max = 200) String note,
+                                  @com.fasterxml.jackson.annotation.JsonProperty("expected_amount") java.math.BigDecimal expectedAmount) {
     }
 
     public record ReverseRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 200) String reason) {
@@ -129,7 +138,7 @@ public class AdminReferralController {
     @PostMapping("/payouts/{campaignId}/{userId}/pay-auto")
     public ResponseEntity<AutoPaidResponse> payAuto(@PathVariable UUID campaignId, @PathVariable UUID userId,
                                                     @AuthenticationPrincipal UserDetailsImpl principal) {
-        var r = adminReferralService.payAuto(principal.getUserId(), campaignId, userId);
+        var r = autoPayoutService.pay(principal.getUserId(), campaignId, userId);
         return ResponseEntity.ok(new AutoPaidResponse(r.paid().paidCredits(), r.paid().paidAt(), r.amount(), r.transferId()));
     }
 }

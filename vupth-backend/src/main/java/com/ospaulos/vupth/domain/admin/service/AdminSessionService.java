@@ -3,6 +3,7 @@ package com.ospaulos.vupth.domain.admin.service;
 import com.ospaulos.vupth.domain.admin.exception.AdminTotpException;
 import com.ospaulos.vupth.domain.admin.model.AdminSession;
 import com.ospaulos.vupth.domain.admin.repository.AdminSessionRepository;
+import com.ospaulos.vupth.domain.refreshToken.repository.RefreshTokenRepository;
 import com.ospaulos.vupth.domain.setting.AppSettingService;
 import com.ospaulos.vupth.domain.user.model.BaseUser;
 import com.ospaulos.vupth.domain.user.repository.UserRepository;
@@ -50,6 +51,8 @@ public class AdminSessionService {
     private final AppSettingService settings;
     private final UserRepository users;
     private final JwtTokenProvider tokens;
+    /** O repositorio, e nao o RefreshTokenProvider: ele ja depende desta classe, e o ciclo impede o servidor de subir. */
+    private final RefreshTokenRepository loginSessions;
     private final SecureRandom random = new SecureRandom();
 
     public record Opened(String refreshToken, long expiresIn) {}
@@ -72,7 +75,7 @@ public class AdminSessionService {
     }
 
     @Transactional
-    public Opened open(UUID userId) {
+    public Opened open(UUID userId, UUID loginSessionId) {
         OffsetDateTime now = OffsetDateTime.now();
         sessions.deleteStartedBefore(userId, now.minusDays(MAX_DAYS));
         String raw = newToken();
@@ -80,6 +83,7 @@ public class AdminSessionService {
         session.setId(UUID.randomUUID());
         session.setUserId(userId);
         session.setTokenHash(hash(raw));
+        session.setLoginSessionId(loginSessionId);
         session.setIdleMinutes(idleMinutes());
         session.setStartedAt(now);
         session.setLastUsedAt(now);
@@ -126,14 +130,19 @@ public class AdminSessionService {
         return new Renewed(tokens.createAdminToken(admin), next, secondsLeft(session, now));
     }
 
-    /** Sair do painel. Token desconhecido nao e erro: quem saiu ja esta fora. */
+    /** Sair do painel: encerra a sessao dele e a do login (DEC-488). Token desconhecido nao e erro: quem saiu ja esta fora. */
     @Transactional
     public void close(String raw) {
         if (raw == null || raw.isBlank()) {
             return;
         }
         sessions.findForUpdate(hash(raw)).filter(s -> s.getRevokedAt() == null)
-                .ifPresent(s -> revoke(s, OffsetDateTime.now()));
+                .ifPresent(s -> {
+                    revoke(s, OffsetDateTime.now());
+                    if (s.getLoginSessionId() != null) {
+                        loginSessions.revokeBySessionId(s.getLoginSessionId());
+                    }
+                });
     }
 
     /** Troca de senha ou de e-mail: toda sessao do painel dessa conta cai. */

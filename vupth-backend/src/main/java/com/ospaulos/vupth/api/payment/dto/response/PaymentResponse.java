@@ -31,7 +31,8 @@ public record PaymentResponse(
         @JsonProperty("penalty_holder_name") String penaltyHolderName,
         // DEC-85: como o profissional disse que recebeu (PIX, CARTAO, DINHEIRO ou NOTA); nulo = nao informado ou ainda nao pago
         @JsonProperty("payment_method") com.ospaulos.vupth.domain.payment.PaymentMethod paymentMethod,
-        // pix-key-no-pagamento: a chave em texto, a MESMA do pix_copy_paste (de quem diz pix_owner); so o cliente a recebe, nulo sem Pix
+        // pix-key-no-pagamento: a chave em texto, a MESMA do pix_copy_paste (de quem diz pix_owner); so o cliente a recebe, nulo sem Pix.
+        // DEC-525: no cliente sem app, quem recebe (o profissional ou o dono) tambem a ve, para mostrar no proprio celular
         @JsonProperty("pix_key") String pixKey,
         // asaas-sandbox-no-fluxo (DEC-119): a cobranca Pix do Asaas, quando existe uma para o atendimento; nulo = vale o Pix do
         // profissional e o "Ja paguei". Cobranca aberta num modo termina nele, mesmo que a conexao mude depois.

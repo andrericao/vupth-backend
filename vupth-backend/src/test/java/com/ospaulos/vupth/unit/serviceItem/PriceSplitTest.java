@@ -66,6 +66,22 @@ class PriceSplitTest {
             assertThat(PriceSplit.clientPriceFor(brl(pro))).isEqualByComparingTo(price);
         }
 
+        @ParameterizedTest(name = "recebe {0}, o cliente ve {1}: gateway {2}, minimo do app {3}")
+        @CsvSource({"30.00, 32.90, 1.99, 0.66", "50.00, 53.90, 2.11, 1.08", "100.00, 105.90, 3.66, 2.12"})
+        @DisplayName("DEC-486: as duas taxas saem do valor cheio (o que o cliente ve), nao do que o profissional cobra")
+        void feesComeFromTheFullPrice(String receives, String price, String gateway, String appMinimum) {
+            BigDecimal full = brl(price);
+            BigDecimal pro = brl(receives);
+            PriceSplit split = PriceSplit.of(full, pro, pro);
+
+            assertThat(split.intermediaryFee()).isEqualByComparingTo(gateway);
+            assertThat(split.platformFee()).isGreaterThanOrEqualTo(brl(appMinimum));
+            // o digitado maior (o profissional absorve uma parte) nao muda taxa nenhuma: mesmo preco, mesmas taxas
+            PriceSplit absorbed = PriceSplit.of(full, pro, pro.add(brl("1.00")));
+            assertThat(absorbed.intermediaryFee()).isEqualByComparingTo(split.intermediaryFee());
+            assertThat(absorbed.platformFee()).isEqualByComparingTo(split.platformFee());
+        }
+
         @Test
         @DisplayName("todas as partes saem com 2 casas")
         void twoDecimals() {

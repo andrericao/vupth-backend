@@ -17,6 +17,9 @@ public record NoShowStatusResponse(
         @JsonProperty("reason") String reason,
         @JsonProperty("available_at") OffsetDateTime availableAt,
         @JsonProperty("seconds_left") Long secondsLeft,
-        @JsonProperty("wait_minutes") int waitMinutes
+        @JsonProperty("wait_minutes") int waitMinutes,
+        // DEC-500: marcar agora conta um atraso? e tiraria da fila (o 3o)? Sem o numero, que soma outras lojas
+        @JsonProperty("next_counts") boolean nextCounts,
+        @JsonProperty("next_removes_from_queue") boolean nextRemovesFromQueue
 ) {
 }

@@ -365,6 +365,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         assertServiceItemsBelongToProfessional(serviceItems, professional);
         ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
+        professionalRepository.lockById(professionalId); // DEC-515: ocupar o horario e pedir o mesmo horario viram um de cada vez
         // Ponto UNICO de entrada: create e edit passam pelo mesmo algoritmo antes de persistir.
         requireReleasedAgenda(professional, desiredTime);
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
@@ -389,6 +390,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         Attendance saved = attendanceRepository.save(attendance);
         couponService.apply(saved, couponCampaignId); // cupom ativado (422 COUPON_NOT_ACTIVE se nao valer); desfaz o save na transacao
         initializeLazyAssociations(saved);
+        announceSlotTaken(saved);
         log.info("[Intention] createIntention — created id={} desiredTime={} estimatedStart={} status=INTENTION",
                 saved.getId(), saved.getDesiredTime(), estimatedStart);
         return IntentionResponse.fromEntity(saved, estimatedStart);
@@ -414,6 +416,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         Establishment establishment = attendance.getEstablishment();
         List<ServiceItem> serviceItems = attendance.getServiceItems();
 
+        professionalRepository.lockById(professional.getId()); // DEC-515, como no create
         // Ponto UNICO de entrada: o edit re-executa o algoritmo (excluindo a propria intencao do
         // encaixe) — a cabeca/estimativa se corrigem na hora, inclusive "mudou pra mais cedo".
         requireReleasedAgenda(professional, desiredTime);
@@ -425,6 +428,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setBookedByProfessional(false); // o cliente mudou o horario: deixa de ser o garantido pelo profissional
         Attendance saved = attendanceRepository.save(attendance);
         initializeLazyAssociations(saved);
+        announceSlotTaken(saved);
         log.info("[Intention] updateIntention — updated id={} desiredTime={} estimatedStart={}",
                 saved.getId(), saved.getDesiredTime(), estimatedStart);
         return IntentionResponse.fromEntity(saved, estimatedStart);
@@ -473,6 +477,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         java.math.BigDecimal amount = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.amount(attendance, now);
         if (amount.signum() == 0) {
             return;
+        }
+        if (penaltyEventRepository.alreadyFined(attendance.getId())) {
+            return; // uma multa por atendimento (DEC-498)
         }
         int remaining = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.remainingMinutes(attendance, now);
         if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
@@ -741,6 +748,29 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ProfessionalAgendaFullException(desiredTime);
         }
         return estimatedStart;
+    }
+
+    /** DEC-515: o horario deste agendamento passou a ter dono; quem ainda esperava resposta para ele e avisado. */
+    private void announceSlotTaken(Attendance attendance) {
+        eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AgendaSlotTakenEvent(
+                attendance.getProfessional().getId(),
+                attendance.getClient() != null ? attendance.getClient().getId() : null,
+                attendance.getScheduledTime(), attendance.getEstimatedTotalMinutes()));
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<QueueUtils.AgendaSlot> agendaSlots(UUID professionalId) {
+        return attendanceRepository.findIntentionsByProfessional(professionalId).stream()
+                .map(a -> new QueueUtils.AgendaSlot(
+                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(), a.getEstimatedTotalMinutes()))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public boolean fitsStoreHours(Establishment establishment, OffsetDateTime start, int minutes) {
+        return establishment.isWithinBusinessHours(start)
+                && fitsBeforeClosing(establishment.getBusinessHours(), start, minutes, establishment.zone());
     }
 
     /**
@@ -1166,6 +1196,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (amount.signum() == 0) {
             return;
         }
+        if (penaltyEventRepository.alreadyFined(attendance.getId())) {
+            return; // uma multa por atendimento (DEC-498)
+        }
         // Ciencia obrigatoria (Andre, 25/09): sem o "Sim" a saida nao acontece — a excecao desfaz a
         // transacao antes de o status mudar. Confirmar um valor MAIOR cobre (o tempo andou e a multa caiu);
         // menor nao: o cliente nao soube do valor que seria cobrado.
@@ -1461,6 +1494,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
         initializeLazyAssociations(saved);
+        announceSlotTaken(saved);
         log.info("[Attendance] createIntentionFromCutRequest — created id={} estimatedStart={}",
                 saved.getId(), estimatedStart);
         return saved;

@@ -88,6 +88,13 @@ public class CutRequest implements Serializable {
     private OffsetDateTime desiredTime;
 
     /**
+     * O horario que o cliente pediu, antes de qualquer ajuste (DEC-515): os ajustes de {@code desiredTime}, somados, nao passam de
+     * 10 min dele. Nulo sem horario pedido e nos pedidos de antes da coluna.
+     */
+    @Column(name = "requested_time")
+    private OffsetDateTime requestedTime;
+
+    /**
      * solicitar-agendamento (24/10): o dia pedido nao estava liberado na agenda do profissional quando o cliente pediu.
      * Aceitar abre aquele dia; o pedido vence se o profissional abrir o dia sem aceitar; o Partner mostra o dot.
      */

@@ -191,6 +191,23 @@ class AdminSessionIntegrationTest {
     }
 
     @Test
+    @DisplayName("sair do painel encerra tambem o login com que entrou, mesmo depois de renovar; outro aparelho da mesma conta continua")
+    void logoutEndsTheLoginToo() throws Exception {
+        Panel panel = enter(false);
+        String other = "Bearer " + mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + panel.user().email() + "\",\"password\":\"" + panel.user().password() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("tokens").get("access_token").asText();
+        String renewed = refresh(panel.refresh()).get("refresh_token").asText();
+        mvc.perform(get("/admin/auth/status").header("Authorization", panel.user().token())).andExpect(status().isOk());
+
+        mvc.perform(post("/admin/auth/logout").contentType(MediaType.APPLICATION_JSON).content(refreshBody(renewed)))
+                .andExpect(status().isNoContent());
+        refreshRefused(renewed, "ADMIN_SESSION_EXPIRED");
+        mvc.perform(get("/admin/auth/status").header("Authorization", panel.user().token())).andExpect(status().isUnauthorized());
+        mvc.perform(get("/admin/auth/status").header("Authorization", other)).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("sair encerra a sessao; refresh desconhecido e 401; sair sem token nao e erro")
     void logout() throws Exception {
         Panel panel = enter(false);

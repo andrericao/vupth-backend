@@ -644,4 +644,30 @@ class QueueUtilsTest {
         assertThat(QueueUtils.pushPastBreaks(at("2026-06-17", "00:14"), 30, List.of(pause)))
                 .isEqualTo(at("2026-06-17", "00:44"));
     }
+
+    @Test
+    @DisplayName("overlaps: cruzar conta, encostar nao; sem duracao, o mesmo inicio cruza (DEC-515)")
+    void overlaps() {
+        var ten = at("2026-06-16", "10:00");
+        assertThat(QueueUtils.overlaps(ten, 30, at("2026-06-16", "10:15"), 30)).isTrue();
+        assertThat(QueueUtils.overlaps(at("2026-06-16", "10:15"), 30, ten, 30)).isTrue();
+        assertThat(QueueUtils.overlaps(ten, 30, at("2026-06-16", "10:30"), 30)).isFalse();
+        assertThat(QueueUtils.overlaps(at("2026-06-16", "10:30"), 30, ten, 30)).isFalse();
+        assertThat(QueueUtils.overlaps(ten, 0, ten, 0)).isTrue();
+    }
+
+    @Test
+    @DisplayName("firstFree: so anda para depois e ate o limite; nunca adianta; loja fechada ou lugar ocupado, nao ha (DEC-515)")
+    void firstFree() {
+        var ten = at("2026-06-16", "10:00");
+        var limit = ten.plusMinutes(10);
+        var before = new QueueUtils.AgendaSlot(at("2026-06-16", "09:40"), 30); // termina 10:10
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(), t -> false)).contains(ten);
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(before), t -> true)).contains(limit);
+        assertThat(QueueUtils.firstFree(ten, limit.minusMinutes(1), 30, List.of(before), t -> true)).isEmpty();
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(before), t -> false)).as("loja fechada").isEmpty();
+        var after = new QueueUtils.AgendaSlot(at("2026-06-16", "10:25"), 30);
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(after), t -> true)).as("so caberia antes").isEmpty();
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(before, after), t -> true)).as("sem lugar").isEmpty();
+    }
 }
