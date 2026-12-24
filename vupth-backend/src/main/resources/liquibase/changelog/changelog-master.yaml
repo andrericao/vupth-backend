@@ -716,3 +716,12 @@ databaseChangeLog:
   - include:
       file: changesets/20-auth/096-refresh-token-session.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/60-professional/097-professional-accepting-appointments.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/20-auth/098-admin-session-login.yaml
+      relativeToChangeLogFile: true
+  - include:
+      file: changesets/50-establishment/100-service-item-removed-at.yaml
+      relativeToChangeLogFile: true
