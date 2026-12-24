@@ -241,6 +241,10 @@ class ReferralCreditIntegrationTest {
         mvc.perform(post("/admin/referrals/release").header("Authorization", admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"campaign_id\":\"" + campaignId + "\"}"))
                 .andExpect(status().isOk());
+        // a resposta se perdeu e o Painel tocou de novo (DEC-488): recusado, e o a receber nao dobra
+        mvc.perform(post("/admin/referrals/release").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"campaign_id\":\"" + campaignId + "\"}"))
+                .andExpect(status().isNotFound());
         mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.pending_release").value(0))
                 .andExpect(jsonPath("$.to_receive").value(5.0));

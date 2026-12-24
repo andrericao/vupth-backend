@@ -152,6 +152,10 @@ class DebtIntegrationTest {
                     .andExpect(jsonPath("$.settled_amount").value(realDebt.doubleValue()));
             mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
                     .andExpect(jsonPath("$.open_amount").value(0.0));
+            // a resposta se perdeu e o Painel tocou de novo (DEC-488): nada a quitar, nada muda
+            mvc.perform(post("/admin/debts/{id}/settle", professionalId).header("Authorization", admin.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.settled_amount").value(0));
         } finally {
             org.mockito.Mockito.reset(features);
             flag(admin.token(), false);
@@ -159,6 +163,45 @@ class DebtIntegrationTest {
     }
 
     @Autowired com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService debtService;
+    @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.infrastructure.asaas.AsaasClient asaas;
+
+    @Test
+    @DisplayName("DEC-488: dois estornos ao mesmo tempo devolvem o dinheiro uma vez so; o segundo recebe ALREADY_REFUNDED")
+    void simultaneousRefundsMoveTheMoneyOnce() throws Exception {
+        shop();
+        Attendance paid = finishedAndReceived(PaymentMethod.PIX);
+        String charge = "pay_" + UUID.randomUUID();
+        paid.setAsaasPaymentId(charge);
+        paid.setAsaasStatus("RECEIVED");
+        attendanceRepository.save(paid);
+        // o Asaas demora: da tempo de o segundo pedido chegar com o primeiro ainda aberto
+        org.mockito.Mockito.doAnswer(call -> {
+            Thread.sleep(700);
+            return "REFUNDED";
+        }).when(asaas).refund(charge);
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<String> refund = () -> {
+                start.await();
+                try {
+                    paymentService.refund(paid.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED);
+                    return "OK";
+                } catch (com.ospaulos.vupth.infrastructure.asaas.AsaasException e) {
+                    return e.getCode();
+                }
+            };
+            var one = pool.submit(refund);
+            var two = pool.submit(refund);
+            start.countDown();
+            assertThat(java.util.List.of(one.get(), two.get())).containsExactlyInAnyOrder("OK", "ALREADY_REFUNDED");
+        } finally {
+            pool.shutdownNow();
+        }
+        org.mockito.Mockito.verify(asaas, org.mockito.Mockito.times(1)).refund(charge);
+        assertThat(attendanceRepository.findById(paid.getId()).orElseThrow().getRefundedAt()).isNotNull();
+    }
 
     @Test
     @DisplayName("abatimento-da-divida (DEC-343): reservado nao conta no saldo; pago pelo Asaas abate ate R$ 5; estornado, a divida volta")

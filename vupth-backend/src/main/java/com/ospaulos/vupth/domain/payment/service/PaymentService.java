@@ -349,7 +349,7 @@ public class PaymentService {
      * o "Recebi" faria (forma PIX). So vale se a cobranca e a que este atendimento guardou; aviso repetido nao muda nada.
      */
     public boolean onGatewayEvent(UUID attendanceId, String asaasPaymentId, String status, boolean paid) {
-        Attendance attendance = attendanceRepository.findById(attendanceId).orElse(null);
+        Attendance attendance = attendanceRepository.lockById(attendanceId).orElse(null);
         if (attendance == null || asaasPaymentId == null || !asaasPaymentId.equals(attendance.getAsaasPaymentId())) {
             return false;
         }
@@ -397,7 +397,7 @@ public class PaymentService {
      * volta a pendente (o cliente segue devendo). Cobranca aberta se cancela, nao se estorna.
      */
     public RefundResult refund(UUID attendanceId, com.ospaulos.vupth.domain.payment.RefundReason reason) {
-        Attendance attendance = attendanceRepository.findById(attendanceId)
+        Attendance attendance = attendanceRepository.lockById(attendanceId)
                 .orElseThrow(() -> new com.ospaulos.vupth.domain.attendance.exception.AttendanceNotFoundException(attendanceId));
         return refund(attendance, reason);
     }
