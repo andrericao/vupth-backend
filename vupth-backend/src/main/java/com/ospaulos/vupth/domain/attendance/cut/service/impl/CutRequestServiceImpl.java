@@ -114,6 +114,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (serviceItems.isEmpty()) {
             throw new ServiceItemNotFoundException();
         }
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
         // Invariante servico<->profissional (mesma do createAttendance — BUG8): todo item e do prof.
         for (ServiceItem item : serviceItems) {
             if (item.getProfessional() == null || !professional.getId().equals(item.getProfessional().getId())) {
@@ -179,7 +180,9 @@ public class CutRequestServiceImpl implements CutRequestService {
     @Transactional(noRollbackFor = CutRequestExpiredException.class)
     public CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId, boolean expireOpenedDays) {
         log.info("[CutRequest] accept — id={} professional={}", cutRequestId, professionalId);
+        professionalRepository.lockById(professionalId); // mesma ordem de quem agenda: profissional, depois o pedido
         CutRequest cut = loadOwnedPending(cutRequestId, professionalId);
+        requireStillPending(cutRequestId);
 
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (isExpired(cut, now)) {
@@ -242,6 +245,7 @@ public class CutRequestServiceImpl implements CutRequestService {
     public CutRequestResponse refuseCutRequest(UUID cutRequestId, UUID professionalId) {
         log.info("[CutRequest] refuse — id={} professional={}", cutRequestId, professionalId);
         CutRequest cut = loadOwnedPending(cutRequestId, professionalId);
+        requireStillPending(cutRequestId);
 
         cut.setStatus(CutRequestStatus.REFUSED);
         cut.setRespondedAt(OffsetDateTime.now(clock));
@@ -261,20 +265,48 @@ public class CutRequestServiceImpl implements CutRequestService {
     }
 
     @Override
+    public int refuseForRemovedService(UUID serviceItemId) {
+        int refused = 0;
+        for (CutRequest cut : cutRequestRepository.findPendingWithService(serviceItemId)) {
+            if (!stillPending(cut.getId())) {
+                continue;
+            }
+            cut.setStatus(CutRequestStatus.REFUSED);
+            cut.setRespondedAt(OffsetDateTime.now(clock));
+            cutRequestRepository.save(cut);
+            String message = "O serviço que você pediu não está mais disponível. Escolha outro.";
+            queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
+                    "CUT_REFUSED", null, cut.getEstablishment().getId(), message).withCutRequestId(cut.getId()));
+            pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento recusado", message,
+                    Map.of("type", "CUT_REFUSED",
+                            "cutRequestId", String.valueOf(cut.getId()),
+                            "establishmentId", String.valueOf(cut.getEstablishment().getId())));
+            refused++;
+        }
+        log.info("[CutRequest] refuse — servico={} apagado, {} pendentes recusados", serviceItemId, refused);
+        return refused;
+    }
+
+    @Override
     public int expireDueCutRequests() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         List<CutRequest> due = cutRequestRepository.findByStatusAndExpiresAtBefore(CutRequestStatus.PENDING, now);
         if (due.isEmpty()) {
             return 0;
         }
+        int expired = 0;
         for (CutRequest cut : due) {
+            if (!stillPending(cut.getId())) {
+                continue; // aceito, recusado ou cancelado neste instante
+            }
+            expired++;
             cut.setStatus(CutRequestStatus.EXPIRED);
             cut.setRespondedAt(now);
             cutRequestRepository.save(cut);
             notifyExpired(cut);
             log.info("[CutRequest] expire — id={} PENDING -> EXPIRED (expiresAt={})", cut.getId(), cut.getExpiresAt());
         }
-        return due.size();
+        return expired;
     }
 
     /**
@@ -338,6 +370,18 @@ public class CutRequestServiceImpl implements CutRequestService {
     /** O pedido e para um dia depois de hoje (no fuso da loja)? Sem dia = hoje. */
     static boolean isForAnotherDay(OffsetDateTime desiredTime, OffsetDateTime now) {
         return desiredTime != null && BusinessClock.dateAt(desiredTime).isAfter(BusinessClock.dateAt(now));
+    }
+
+    /** Trava o pedido e confere o estado gravado: dois toques em aceitar ao mesmo tempo criavam dois atendimentos. */
+    private void requireStillPending(UUID cutRequestId) {
+        cutRequestRepository.lockStatus(cutRequestId).filter(status -> !CutRequestStatus.PENDING.name().equals(status))
+                .ifPresent(status -> {
+                    throw new CutRequestNotPendingException(cutRequestId, status);
+                });
+    }
+
+    private boolean stillPending(UUID cutRequestId) {
+        return cutRequestRepository.lockStatus(cutRequestId).map(CutRequestStatus.PENDING.name()::equals).orElse(true);
     }
 
     /** Carrega o pedido (eager nos serviceItems), valida dono e estado PENDING. */
@@ -509,6 +553,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (cut.getStatus() != CutRequestStatus.PENDING) {
             throw new CutRequestNotPendingException(cutRequestId, String.valueOf(cut.getStatus()));
         }
+        requireStillPending(cutRequestId);
         cut.setStatus(CutRequestStatus.CANCELLED);
         cut.setRespondedAt(OffsetDateTime.now(clock));
         CutRequest saved = cutRequestRepository.save(cut);
@@ -537,7 +582,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         OffsetDateTime now = OffsetDateTime.now(clock);
         int expired = 0;
         for (CutRequest cut : pending) {
-            if (cut.getDesiredTime() == null || isAgendaClosedOn(professional, cut.getDesiredTime())) {
+            if (cut.getDesiredTime() == null || isAgendaClosedOn(professional, cut.getDesiredTime())
+                    || !stillPending(cut.getId())) {
                 continue;
             }
             cut.setStatus(CutRequestStatus.EXPIRED);

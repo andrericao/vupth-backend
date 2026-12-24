@@ -453,7 +453,7 @@ public class AttendanceController {
      * PATCH /attendances/{attendanceId}/late
      *
      * Marca um cliente que nao chegou como LATE (item #19): ele cai uma posicao na fila
-     * (atras do proximo) mas NAO sai. Pode ser chamado de novo para cair mais.
+     * (atras do proximo). Pode ser chamado de novo para cair mais; no 3o atraso contado, multa e SAI da fila (DEC-499).
      * O profissional logado deve ser o dono do attendance. Requer PROFESSIONAL role.
      */
     @PatchMapping("/{attendanceId}/late")
@@ -464,6 +464,12 @@ public class AttendanceController {
         log.info("ATTENDANCE CONTROLLER LATE {} by user={}", attendanceId, principal.getUserId());
 
         QueueResponse response = professionalService.markAttendanceLate(principal.getUserId(), attendanceId);
+
+        // DEC-499: no 3o atraso ele saiu da fila; os pedidos de troca dele morrem, como no /no-show
+        if (response.attendancesInQueue().stream().noneMatch(a -> attendanceId.equals(a.id()))) {
+            queueSwapService.expirePendingForAttendance(attendanceId);
+            swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        }
 
         // WS: a fila mudou (cliente caiu de posicao) → atualiza a fila ao vivo da loja
         queuePublisher.broadcastQueue(response.establishmentId());

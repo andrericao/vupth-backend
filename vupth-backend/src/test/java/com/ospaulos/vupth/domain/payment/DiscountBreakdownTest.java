@@ -30,6 +30,8 @@ class DiscountBreakdownTest {
         assertThat(b.clientPays()).isEqualByComparingTo("27.90");
         assertThat(b.appPays()).isEqualByComparingTo("7.10");
         assertThat(b.penalties()).isEqualByComparingTo("5.00");
+        assertThat(b.fullAmount()).as("cheio: corte + multa").isEqualByComparingTo(b.listPrice().add(b.penalties()));
+        assertThat(b.fullAmount()).isEqualByComparingTo("37.90");
     }
 
     @Test

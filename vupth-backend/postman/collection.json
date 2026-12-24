@@ -9734,7 +9734,7 @@
   },
   {
    "name": "08g - \"nao compareceu\" saiu (26/09) — regra dos 3 atrasos",
-   "description": "O \"nao compareceu\" saiu em 26/09 (Andre): a regra dos 3 atrasos cobre o sumico — no 3o atraso o cliente leva multa de R$ 5 e vai para o fim da fila. Em 17/10 (falta-do-cliente, DEC-83) o PATCH /attendances/{id}/no-show voltou: o primeiro da fila, 10 min depois da hora comunicada, vale como um atraso (troca de lugar e soma no contador; no 3o, multa de R$ 5 e fim da fila; DEC-86, 18/10). 409 NO_SHOW_TOO_EARLY / NO_SHOW_NOT_FIRST antes disso.",
+   "description": "O \"nao compareceu\" saiu em 26/09 (Andre): a regra dos 3 atrasos cobre o sumico — no 3o atraso o cliente leva multa de R$ 5 e sai da fila (DEC-499). Em 17/10 (falta-do-cliente, DEC-83) o PATCH /attendances/{id}/no-show voltou: o primeiro da fila, 10 min depois da hora comunicada, vale como um atraso (troca de lugar e soma no contador; no 3o, multa de R$ 5 e fim da fila; DEC-86, 18/10). 409 NO_SHOW_TOO_EARLY / NO_SHOW_NOT_FIRST antes disso.",
    "item": [
     {
      "name": "create walk-in para no-show -> 201",
@@ -30481,7 +30481,8 @@
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
          "pm.test(\"lista\", () => pm.expect(b).to.be.an('array'));",
-         "pm.test(\"cada premio traz o atendimento, o status e o valor\", () => b.forEach(i => { pm.expect(i.attendance_id).to.be.a('string'); pm.expect(['LOCKED','TO_PAY','PAID']).to.include(i.status); pm.expect(i.amount).to.be.a('number'); pm.expect(['REFERRER','OWNER','PROFESSIONAL']).to.include(i.share); }));"
+         "pm.test(\"cada premio traz o atendimento, o status e o valor\", () => b.forEach(i => { pm.expect(i.attendance_id).to.be.a('string'); pm.expect(['LOCKED','TO_PAY','PAID']).to.include(i.status); pm.expect(i.amount).to.be.a('number'); pm.expect(['REFERRER','OWNER','PROFESSIONAL']).to.include(i.share); }));",
+         "pm.test(\"campos-da-bonificacao: data prevista so no premio a pagar; periodo da campanha\", () => b.forEach(i => { pm.expect(!!i.expected_on).to.eql(i.status === 'TO_PAY'); pm.expect(i.campaign_starts_at).to.be.a('string'); pm.expect(i.campaign_ends_at).to.be.a('string'); }));"
         ]
        }
       }
@@ -30500,6 +30501,47 @@
        }
       ],
       "url": "{{base_url}}/referrals/me/credits",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "GET /referrals/me/bonus (profissional) → 200 totais prontos da Bonificacao (DEC-479)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('200', () => pm.response.to.have.status(200));",
+         "pm.test('as campanhas somam os totais', () => {",
+         "  const b = pm.response.json();",
+         "  const c = (v) => Math.round(Number(v) * 100);",
+         "  const soma = (f) => b.campaigns.reduce((s, x) => s + c(x[f]), 0);",
+         "  pm.expect(soma('open')).to.eql(c(b.open));",
+         "  pm.expect(soma('received_in_period')).to.eql(c(b.received_in_period));",
+         "  pm.expect(c(b.open) + c(b.received_in_period)).to.eql(c(b.total));",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/referrals/me/bonus",
       "auth": {
        "type": "noauth"
       }
@@ -30601,6 +30643,34 @@
        }
       ],
       "url": "{{base_url}}/referrals/me/credits",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /referrals/me/bonus sem login → 401",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/referrals/me/bonus",
       "auth": {
        "type": "noauth"
       }
@@ -31008,6 +31078,15 @@
        "script": {
         "type": "text/javascript",
         "exec": [
+         "// DEC-479: os totais prontos fecham com as partes.",
+         "pm.test('totais prontos do saldo', () => {",
+         "  const b = pm.response.json();",
+         "  const c = (v) => Math.round(Number(v) * 100);",
+         "  pm.expect(c(b.services_to_receive) + c(b.bonus_to_receive)).to.eql(c(b.to_receive));",
+         "  pm.expect(c(b.services) + c(b.services_to_receive)).to.eql(c(b.services_total));",
+         "  pm.expect(c(b.bonus) + c(b.bonus_to_receive)).to.eql(c(b.bonus_total));",
+         "  pm.expect(c(b.to_receive) - c(b.to_pay)).to.eql(c(b.net));",
+         "});",
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
          "pm.test(\"periodo pedido\", () => { pm.expect(b.date_from).to.eql(\"2026-12-01\"); pm.expect(b.date_to).to.eql(\"2026-12-07\"); });",

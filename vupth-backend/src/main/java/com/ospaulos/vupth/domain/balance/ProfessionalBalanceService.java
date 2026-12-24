@@ -113,6 +113,23 @@ public class ProfessionalBalanceService {
             @JsonProperty("parts") List<Part> parts,
             @JsonProperty("reason") String reason) {
 
+        /** DEC-479: a parte do profissional no que o cliente pagou, ja somada; so o corte tem partes. */
+        @JsonProperty("professional_amount")
+        public BigDecimal professionalAmount() {
+            return partsOf(Owner.PROFESSIONAL);
+        }
+
+        /** DEC-479: a parte do app, ja somada; com a do profissional, da o {@code paid_amount}. */
+        @JsonProperty("app_amount")
+        public BigDecimal appAmount() {
+            return partsOf(Owner.APP);
+        }
+
+        private BigDecimal partsOf(Owner owner) {
+            return parts == null ? null : parts.stream().filter(p -> p.owner() == owner).map(Part::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
         Line(OffsetDateTime date, Origin origin, Type type, Direction direction, BigDecimal amount, String campaignName) {
             this(date, origin, type, direction, amount, null, null, campaignName, null, null, null, null, null, null);
         }
@@ -145,7 +162,14 @@ public class ProfessionalBalanceService {
             @JsonProperty("to_receive") BigDecimal toReceive,
             @JsonProperty("to_pay") BigDecimal toPay,
             @JsonProperty("pending_count") int pendingCount,
-            @JsonProperty("pending") List<Pending> pending) {
+            @JsonProperty("pending") List<Pending> pending,
+            // totais-de-dinheiro-prontos (DEC-479): o a receber por origem, o total de cada uma (recebido no periodo + a receber de
+            // hoje) e o liquido do Balanco (a receber - a pagar)
+            @JsonProperty("services_to_receive") BigDecimal servicesToReceive,
+            @JsonProperty("bonus_to_receive") BigDecimal bonusToReceive,
+            @JsonProperty("services_total") BigDecimal servicesTotal,
+            @JsonProperty("bonus_total") BigDecimal bonusTotal,
+            @JsonProperty("net") BigDecimal net) {
     }
 
     public record Statement(
@@ -194,11 +218,18 @@ public class ProfessionalBalanceService {
         BigDecimal bonus = sum(lines, Origin.BONUS);
         BigDecimal balance = origin == null ? services.add(bonus) : (origin == Origin.SERVICE ? services : bonus);
         List<Pending> pending = pending(professionalId);
-        BigDecimal toReceive = pending.stream().filter(p -> p.direction() == Direction.IN).map(Pending::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal servicesToReceive = toReceive(pending, Origin.SERVICE);
+        BigDecimal bonusToReceive = toReceive(pending, Origin.BONUS);
+        BigDecimal toReceive = servicesToReceive.add(bonusToReceive);
         BigDecimal toPay = pending.stream().filter(p -> p.direction() == Direction.OUT).map(Pending::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Balance(period.from(), period.to(), origin, balance, services, bonus, toReceive, toPay, pending.size(), pending);
+        return new Balance(period.from(), period.to(), origin, balance, services, bonus, toReceive, toPay, pending.size(), pending,
+                servicesToReceive, bonusToReceive, services.add(servicesToReceive), bonus.add(bonusToReceive), toReceive.subtract(toPay));
+    }
+
+    private static BigDecimal toReceive(List<Pending> pending, Origin origin) {
+        return pending.stream().filter(p -> p.direction() == Direction.IN && p.origin() == origin).map(Pending::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     @Transactional(readOnly = true)

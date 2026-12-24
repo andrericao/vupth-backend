@@ -48,8 +48,9 @@ public class AppFeatureService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway;
 
-    private boolean asaasOn() {
-        return gateway != null && gateway.connected();
+    /** DEC-413: o botao ligado e a conta de recebimento desta pessoa ativa. */
+    private boolean asaasOn(UUID userId) {
+        return gateway != null && gateway.activeFor(userId);
     }
 
     /** encaixe-diluido (DEC-190): desligada, nenhum endpoint do encaixe funciona. */
@@ -87,7 +88,7 @@ public class AppFeatureService {
         Map<String, AppFeature> all = features.findAll().stream().collect(Collectors.toMap(AppFeature::getKey, Function.identity()));
         java.util.stream.Stream<String> ruled = all.values().stream()
                 .filter(f -> !FOLLOW_ASAAS.contains(f.getKey()) && appliesTo(f, all, user)).map(AppFeature::getKey);
-        java.util.stream.Stream<String> asaas = asaasOn() ? FOLLOW_ASAAS.stream() : java.util.stream.Stream.empty();
+        java.util.stream.Stream<String> asaas = asaasOn(userId) ? FOLLOW_ASAAS.stream() : java.util.stream.Stream.empty();
         java.util.stream.Stream<String> startCode = startCodeRequired ? java.util.stream.Stream.of(START_CODE) : java.util.stream.Stream.empty();
         return java.util.stream.Stream.of(ruled, asaas, startCode).flatMap(Function.identity()).sorted().toList();
     }
@@ -138,7 +139,7 @@ public class AppFeatureService {
     @Transactional(readOnly = true)
     public List<AppFeatureArticleResponse> articles() {
         Map<String, AppFeature> all = features.findAll().stream().collect(Collectors.toMap(AppFeature::getKey, Function.identity()));
-        boolean asaas = asaasOn();
+        boolean asaas = gateway != null && gateway.connected();
         return all.values().stream()
                 .filter(f -> f.getArticlePath() != null
                         && (FOLLOW_ASAAS.contains(f.getKey()) ? asaas : reachesSomeone(f, all)))

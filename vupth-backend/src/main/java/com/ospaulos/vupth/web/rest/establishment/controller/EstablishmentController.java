@@ -81,6 +81,7 @@ public class EstablishmentController {
     private final AddProfessionalToEstablishmentUseCase addProfessionalUseCase;
     private final UpdateEstablishmentGeneralInfosUseCase updateGeneralInfosUseCase;
     private final ManageBusinessHoursUseCase businessHoursUseCase;
+    private final com.ospaulos.vupth.domain.establishment.service.EstablishmentAutoCloseScheduler autoCloseScheduler;
     private final com.ospaulos.vupth.api.establishment.usecase.DeleteEstablishmentUseCase deleteEstablishmentUseCase;
     private final RemoveProfessionalFromEstablishmentUseCase removeProfessionalUseCase;
     private final ReportService                          reportService;
@@ -253,7 +254,9 @@ public class EstablishmentController {
             @PathVariable UUID id,
             @RequestBody WeeklyHoursRequest request,
             @AuthenticationPrincipal UserDetailsImpl user) {
-        return ResponseEntity.ok(businessHoursUseCase.replaceWeek(user.getUserId(), id, request));
+        BusinessHoursResponse response = businessHoursUseCase.replaceWeek(user.getUserId(), id, request);
+        autoCloseScheduler.reschedule(); // a hora de fechar mudou: o despertador vai junto (loja-nao-dorme-aberta)
+        return ResponseEntity.ok(response);
     }
 
     @PutMapping("/{id}/hours/dates/{date}")
@@ -262,7 +265,9 @@ public class EstablishmentController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestBody DateHoursRequest request,
             @AuthenticationPrincipal UserDetailsImpl user) {
-        return ResponseEntity.ok(businessHoursUseCase.putDate(user.getUserId(), id, date, request));
+        BusinessHoursResponse response = businessHoursUseCase.putDate(user.getUserId(), id, date, request);
+        autoCloseScheduler.reschedule();
+        return ResponseEntity.ok(response);
     }
 
     @DeleteMapping("/{id}/hours/dates/{date}")
@@ -271,6 +276,7 @@ public class EstablishmentController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @AuthenticationPrincipal UserDetailsImpl user) {
         businessHoursUseCase.deleteDate(user.getUserId(), id, date);
+        autoCloseScheduler.reschedule();
         return ResponseEntity.noContent().build();
     }
 
@@ -284,6 +290,7 @@ public class EstablishmentController {
 
         EstablishmentGeneralInfosResponse response =
                 updateGeneralInfosUseCase.execute(user.getUserId(), id, request);
+        autoCloseScheduler.reschedule(); // o horario tambem muda por aqui
         return ResponseEntity.ok(response);
     }
 

@@ -18,7 +18,7 @@ import java.util.UUID;
  *       clientes na fila ({@code QUEUE_CLOSING}).</li>
  *   <li><b>Carencia vencida</b> ({@link #applyDueGraces()}): sem sinalizacao em 15min → sem nada
  *       ativo vira {@code OFF} (sendo o ultimo, a loja fecha via derivacao); com atendimento/fila
- *       a carencia e limpa e o auto-OFF fica com o fim da drenagem (fatia 3). Se o expediente foi
+ *       a carencia se renova sem novo aviso, ate a fila esvaziar (DEC-474). Se o expediente foi
  *       ESTENDIDO (closing_time mudou e "agora" voltou a cair dentro), a carencia e limpa sem
  *       fechar nada (auto-correcao — e o caminho oficial de "continuar aberto").</li>
  * </ol>

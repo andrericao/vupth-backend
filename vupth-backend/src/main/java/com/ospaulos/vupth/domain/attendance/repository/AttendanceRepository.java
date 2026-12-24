@@ -805,4 +805,12 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     """)
     List<Attendance> findPaidByAsaas(@Param("mode") String mode, @Param("from") java.time.OffsetDateTime from,
                                      @Param("to") java.time.OffsetDateTime to);
+
+    /**
+     * Trava a linha do atendimento ate o fim da transacao (DEC-488): dois estornos ao mesmo tempo, ou o aviso do Asaas durante o
+     * estorno, passam um de cada vez. Sem a trava os dois liam "ainda nao estornado", e o ultimo a gravar apagava o outro.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Attendance a WHERE a.id = :id")
+    Optional<Attendance> lockById(@Param("id") UUID id);
 }
