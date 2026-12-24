@@ -75,6 +75,7 @@ class ReferralBonusServiceTest {
         assertThat(one.name()).isEqualTo("Verao");
         assertThat(one.pendingReleaseCount()).isEqualTo(1);
         assertThat(one.received()).isEqualByComparingTo("34.90");
+        assertThat(one.totalAllTime()).as("de sempre: nao segue o periodo").isEqualByComparingTo("42.01");
         assertThat(one.expectedOn()).isEqualTo(ProfessionalBalanceService.payoutWednesday(now));
         assertThat(one.payments()).extracting(ReferralBonusResponse.DayPayment::day).containsExactly(today.minusDays(1), today.minusDays(40));
         assertThat(one.payments().get(0).amount()).isEqualByComparingTo("24.90");
@@ -84,6 +85,7 @@ class ReferralBonusServiceTest {
         assertThat(two.expectedOn()).isNull();
         // DEC-479: a soma das linhas e o total mostrado
         for (var r : b.campaigns()) {
+            assertThat(r.open().add(r.received())).isEqualByComparingTo(r.totalAllTime());
             assertThat(r.payments().stream().map(ReferralBonusResponse.DayPayment::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
                     .isEqualByComparingTo(r.received());
         }

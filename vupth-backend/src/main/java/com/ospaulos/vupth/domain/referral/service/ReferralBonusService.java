@@ -67,7 +67,7 @@ public class ReferralBonusService {
                 .map(Map.Entry::getValue).reduce(ZERO, BigDecimal::add);
         return new CampaignBonus(id, campaign == null ? null : campaign.getName(), campaign == null ? null : campaign.getStartsAt(),
                 campaign == null ? null : campaign.getEndsAt(), amount(locked).add(amount(released)), amount(locked), locked.size(),
-                amount(released), expected, inPeriod, amount(paid),
+                amount(released), expected, inPeriod, amount(paid), amount(credits),
                 byDay.entrySet().stream().map(e -> new DayPayment(e.getKey(), e.getValue())).toList());
     }
 

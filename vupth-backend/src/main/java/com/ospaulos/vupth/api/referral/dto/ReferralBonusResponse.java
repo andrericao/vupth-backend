@@ -38,6 +38,8 @@ public record ReferralBonusResponse(
             @JsonProperty("expected_on") LocalDate expectedOn,
             @JsonProperty("received_in_period") BigDecimal receivedInPeriod,
             @JsonProperty("received") BigDecimal received,
+            // de sempre, sem periodo: open + received
+            @JsonProperty("total_all_time") BigDecimal totalAllTime,
             @JsonProperty("payments") List<DayPayment> payments) {
     }
 
