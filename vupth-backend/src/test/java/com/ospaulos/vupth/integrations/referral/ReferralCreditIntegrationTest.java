@@ -27,6 +27,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -65,6 +66,31 @@ class ReferralCreditIntegrationTest {
                         + "\"referral_professional_percent\":60,\"referral_owner_percent\":40,"
                         + "\"referral_scope\":\"REFERRER_ESTABLISHMENT\",\"payout_period\":\"MONTHLY\",\"payout_day\":5}",
                 OffsetDateTime.now().minusHours(1), OffsetDateTime.now().plusDays(28));
+    }
+
+    /** Dois administradores marcam o mesmo premio como pago juntos: um paga, o outro recebe 404, e o historico ganha uma linha so. */
+    private void twoAdminsPayOnce(String proId, String campaignId, String admin) throws Exception {
+        String other = adminToken();
+        jdbc.update("UPDATE referral_credit SET paid_at = NULL WHERE campaign_id = ?", UUID.fromString(campaignId));
+        String count = "SELECT count(*) FROM professional_payment WHERE campaign_id = ?";
+        Integer before = jdbc.queryForObject(count, Integer.class, UUID.fromString(campaignId));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var taps = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (String token : List.of(admin, other)) {
+                taps.add(pool.submit(() -> {
+                    start.await();
+                    return mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", campaignId, proId).header("Authorization", token))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            assertThat(List.of(taps.get(0).get(), taps.get(1).get())).containsExactlyInAnyOrder(200, 404);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject(count, Integer.class, UUID.fromString(campaignId))).isEqualTo(before + 1);
     }
 
     private void cut(String profId, String establishmentId, String clientId, String clientToken, String profToken,
@@ -386,6 +412,7 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments/summary").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(jsonPath(person + ".to_pay").value(hasItem(0)))
                 .andExpect(jsonPath(person + ".paid").value(hasItem(5.0)));
+        twoAdminsPayOnce(pro.id(), campaignId, admin);
     }
 
     @Test

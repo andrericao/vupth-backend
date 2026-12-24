@@ -179,4 +179,51 @@ class SuddenDropOnExitIntegrationTest {
     void removeByProfessional() throws Exception {
         assertSecondGetsSuddenDrop(a -> delete("/professional-queue/{id}/remove", a.id()).header("Authorization", ownerProfToken));
     }
+
+    private int answer(Q who, String attendanceId, String action) throws Exception {
+        return mvc.perform(post("/attendances/{id}/sudden-drop/" + action, attendanceId).header("Authorization", who.token()))
+                .andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    @DisplayName("queda brusca pela rota: so o dono do lugar responde; 'preciso de tempo' da as 3 opcoes; o 'ok' fecha a janela")
+    void answersThroughTheRoute() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        Q c = enqueue();
+        for (String action : List.of("ack", "need-time", "pass-turn")) {
+            assertThat(answer(b, b.id(), action)).as(action + " sem queda aberta").isEqualTo(400);
+        }
+        assertThat(mvc.perform(patch("/attendances/{id}/move-to-end", a.id()).header("Authorization", a.token()))
+                .andReturn().getResponse().getStatus()).isBetween(200, 299);
+
+        for (String action : List.of("ack", "need-time", "pass-turn")) {
+            assertThat(answer(c, b.id(), action)).as(action + " no lugar de outra pessoa").isEqualTo(403);
+            assertThat(mvc.perform(post("/attendances/{id}/sudden-drop/" + action, b.id())).andReturn().getResponse().getStatus())
+                    .as(action + " sem token").isEqualTo(401);
+        }
+        MvcResult options = mvc.perform(post("/attendances/{id}/sudden-drop/need-time", b.id()).header("Authorization", b.token()))
+                .andReturn();
+        assertThat(options.getResponse().getStatus()).isEqualTo(200);
+        var list = new JSONObject(options.getResponse().getContentAsString()).getJSONArray("options");
+        assertThat(List.of(list.getJSONObject(0).getString("action"), list.getJSONObject(1).getString("action"),
+                list.getJSONObject(2).getString("action"))).containsExactly("SWAP", "LEAVE_QUEUE", "MOVE_TO_END");
+
+        assertThat(answer(b, b.id(), "ack")).isEqualTo(200);
+        assertThat(attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().getSuddenDropAt()).isNull();
+        assertThat(answer(b, b.id(), "ack")).as("a janela ja fechou").isEqualTo(400);
+        assertThat(answer(b, b.id(), "need-time")).as("a janela ja fechou").isEqualTo(400);
+    }
+
+    @Test
+    @DisplayName("queda brusca, 'passar a vez' pela rota: cria um pedido de troca aberto")
+    void passTurnThroughTheRoute() throws Exception {
+        Q a = enqueue();
+        Q b = enqueue();
+        enqueue();
+        assertThat(mvc.perform(patch("/attendances/{id}/move-to-end", a.id()).header("Authorization", a.token()))
+                .andReturn().getResponse().getStatus()).isBetween(200, 299);
+        assertThat(answer(b, b.id(), "pass-turn")).isEqualTo(201);
+        assertThat(swapOfferRepository.count()).isEqualTo(1);
+    }
 }
