@@ -45,7 +45,9 @@ public record EstablishmentGeneralInfosResponse(
         UUID ownerId,
 
         @JsonProperty("modified_fields")
-        List<String> modifiedFields
+        List<String> modifiedFields,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     public static EstablishmentGeneralInfosResponse fromEntity(Establishment e, List<String> modifiedFields) {
         return new EstablishmentGeneralInfosResponse(
@@ -62,7 +64,8 @@ public record EstablishmentGeneralInfosResponse(
                 e.isOpenNow(),
                 e.getStatus() != null ? e.getStatus().name() : null,
                 e.getOwner().getId(),
-                modifiedFields
+                modifiedFields,
+                e.getTimeZone()
         );
     }
 }

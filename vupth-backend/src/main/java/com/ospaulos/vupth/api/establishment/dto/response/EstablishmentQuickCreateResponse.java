@@ -28,7 +28,9 @@ public record EstablishmentQuickCreateResponse(
         @JsonProperty("created_at")
         java.time.OffsetDateTime createdAt,
 
-        String message
+        String message,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     public static EstablishmentQuickCreateResponse fromEntity(Establishment e) {
         return new EstablishmentQuickCreateResponse(
@@ -39,7 +41,8 @@ public record EstablishmentQuickCreateResponse(
                 e.getOpenStatus() != null ? e.getOpenStatus().name() : OpenStatus.CLOSED.name(),
                 e.getOwner() != null ? e.getOwner().getId() : null,
                 com.ospaulos.vupth.domain.shared.Utc.of(e.getCreatedAt()),
-                "Establishment created! Your ID is permanent. Fill in the rest whenever you want."
+                "Establishment created! Your ID is permanent. Fill in the rest whenever you want.",
+                e.getTimeZone()
         );
     }
 }

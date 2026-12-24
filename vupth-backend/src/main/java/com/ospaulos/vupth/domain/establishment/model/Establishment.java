@@ -70,6 +70,13 @@ public class Establishment implements Serializable {
     @Column(name = "instagram", length = 100)
     private String instagram;
 
+    /**
+     * O fuso da loja, pelo nome (fuso-da-loja, DEC-519; ex.: {@code America/Manaus}). O horario de
+     * funcionamento e hora de parede neste fuso; as marcacoes seguem gravadas como instante (UTC).
+     */
+    @Column(name = "time_zone", nullable = false, length = 40)
+    private String timeZone = BusinessClock.DEFAULT_ZONE.getId();
+
     // Horario de funcionamento (opcional, editavel). Nullable: estabelecimentos
     // antigos / recem-criados podem nao ter ainda. Usado no gate de abertura e na
     // validacao de que as refeicoes cabem na janela de funcionamento (#11g2).
