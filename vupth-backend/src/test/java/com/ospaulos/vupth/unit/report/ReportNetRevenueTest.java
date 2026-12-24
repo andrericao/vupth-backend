@@ -142,6 +142,69 @@ class ReportNetRevenueTest {
         assertThat(legacyCut.pendingDebt()).isEqualByComparingTo("0");
     }
 
+    /** client_total = receives + gateway + app + arredondamento + sem divisao + multa + encaixe - desconto. */
+    private static void closes(com.ospaulos.vupth.api.report.dto.response.ReportParcels p) {
+        assertThat(p.receives().add(p.gatewayFee()).add(p.appFee()).add(p.roundingFee()).add(p.withoutSplitValue()).add(p.penalty())
+                .add(p.fitInExtra()).subtract(p.discount())).isEqualByComparingTo(p.clientTotal());
+    }
+
+    @Test
+    @DisplayName("DEC-479: as parcelas fecham por corte e no periodo; servico antigo vai a parte, sem estimar; os pagos em separado")
+    void professionalReport_parcels() {
+        Attendance paid = finished("53.90", "50.00", "50.00");
+        paid.setPaymentStatus(com.ospaulos.vupth.domain.payment.PaymentStatus.PAID);
+        paid.setDiscount(new BigDecimal("5.00"));
+        Attendance pending = finished("32.90", "30.00", "30.00");
+        pending.setPaymentStatus(com.ospaulos.vupth.domain.payment.PaymentStatus.PENDING);
+        Attendance legacy = finished("35.00", null, null);
+        legacy.setPaymentStatus(com.ospaulos.vupth.domain.payment.PaymentStatus.PAID);
+        for (Attendance x : List.of(paid, pending, legacy)) {
+            org.springframework.test.util.ReflectionTestUtils.setField(x, "id", UUID.randomUUID());
+        }
+        when(professionalRepository.findByIdWithBaseUser(professional.getId())).thenReturn(Optional.of(professional));
+        when(attendanceRepository.findFinishedByProfessionalBetween(eq(professional.getId()), any(), any()))
+                .thenReturn(List.of(paid, pending, legacy));
+        var outside = new com.ospaulos.vupth.domain.debt.model.ProfessionalDebt(professional.getId(), pending.getId(), new BigDecimal("7.90"),
+                com.ospaulos.vupth.domain.debt.model.DebtOrigin.PAID_OUTSIDE, false, java.time.OffsetDateTime.now());
+        var abated = new com.ospaulos.vupth.domain.debt.model.ProfessionalDebt(professional.getId(), paid.getId(), new BigDecimal("-5.00"),
+                com.ospaulos.vupth.domain.debt.model.DebtOrigin.ABATEMENT, false, java.time.OffsetDateTime.now());
+        when(debtRepository.findByAttendanceIdIn(any())).thenReturn(List.of(outside, abated));
+
+        ProfessionalReportResponse report = reportService.getProfessionalReport(professional.getId(), null, null);
+
+        report.cuts().forEach(c -> closes(c.parcels()));
+        closes(report.parcelsTotal());
+        closes(report.parcelsPaidTotal());
+        var first = report.cuts().get(0).parcels();
+        assertThat(first.clientTotal()).isEqualByComparingTo("48.90");
+        assertThat(first.receives()).isEqualByComparingTo("50.00");
+        assertThat(first.appFee()).isEqualByComparingTo("1.08");
+        var old = report.cuts().get(2).parcels();
+        assertThat(old.receives()).isEqualByComparingTo("0");
+        assertThat(old.withoutSplitValue()).isEqualByComparingTo("35.00");
+        assertThat(report.parcelsTotal().receives()).isEqualByComparingTo("80.00");
+        assertThat(report.parcelsTotal().withoutSplitCount()).isEqualTo(1);
+        assertThat(report.parcelsPaidTotal().receives()).isEqualByComparingTo("50.00");
+        assertThat(report.cuts()).extracting(ProfessionalReportResponse.Cut::paid).containsExactly(true, false, true);
+        assertThat(report.pendingDebtTotal()).isEqualByComparingTo("2.90");
+        assertThat(report.debtTotal()).isEqualByComparingTo("7.90");
+        assertThat(report.abatedTotal()).isEqualByComparingTo("5.00");
+    }
+
+    @Test
+    @DisplayName("DEC-479: com a chave de taxa desligada ele recebe o preco inteiro e as taxas vem zero; multa e encaixe em linha propria")
+    void parcels_feesOff() {
+        Attendance a = finished("53.90", "50.00", "50.00");
+        a.setFitInExtra(new BigDecimal("4.00"));
+        var parcels = com.ospaulos.vupth.api.report.dto.response.ReportParcels.of(a, new BigDecimal("5.00"), false);
+        closes(parcels);
+        assertThat(parcels.receives()).isEqualByComparingTo("53.90");
+        assertThat(parcels.gatewayFee().add(parcels.appFee()).add(parcels.roundingFee())).isEqualByComparingTo("0");
+        assertThat(parcels.penalty()).isEqualByComparingTo("5.00");
+        assertThat(parcels.clientTotal()).isEqualByComparingTo("62.90");
+        closes(com.ospaulos.vupth.api.report.dto.response.ReportParcels.sum(List.of()));
+    }
+
     @Test
     @DisplayName("profissional sem atendimentos: liquido zero, nenhum sem divisao")
     void professionalReport_empty() {
