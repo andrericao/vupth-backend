@@ -107,7 +107,7 @@ public class FitInRequestService {
             throw FitInException.onlyToday();
         }
         List<ServiceItem> items = cmd.serviceItemIds() == null ? List.of() : serviceItemRepository.findAllById(cmd.serviceItemIds());
-        if (items.isEmpty() || items.stream().anyMatch(i -> i.getProfessional() == null
+        if (items.isEmpty() || items.stream().anyMatch(i -> i.isRemoved() || i.getProfessional() == null
                 || !professional.getId().equals(i.getProfessional().getId()))) {
             throw FitInException.invalid("Escolha serviços deste profissional.");
         }
@@ -190,6 +190,19 @@ public class FitInRequestService {
         finish(req, FitInStatus.DECLINED);
         tell(req.getClientId(), "Encaixe recusado", "O profissional não pode encaixar você agora.", req, "FIT_IN_DECLINED");
         return view(req);
+    }
+
+    /** O servico foi apagado (DEC-507): o pedido aberto com ele e recusado, com aviso. */
+    public void declineForRemovedService(UUID professionalId, UUID serviceItemId) {
+        for (FitInRequest req : repository.findByProfessionalIdOrderByCreatedAtDesc(professionalId)) {
+            if (!req.getStatus().open() || !req.serviceItems().contains(serviceItemId)
+                    || !repository.lockStatus(req.getId()).map(s -> FitInStatus.valueOf(s).open()).orElse(false)) {
+                continue;
+            }
+            finish(req, FitInStatus.DECLINED);
+            tell(req.getClientId(), "Encaixe recusado", "O serviço que você pediu não está mais disponível. Escolha outro.", req,
+                    "FIT_IN_DECLINED");
+        }
     }
 
     /** So o cliente cancela. */
@@ -288,6 +301,7 @@ public class FitInRequestService {
 
     private FitInRequest openFor(UUID id, UUID userId) {
         requireEnabled(userId);
+        repository.lockStatus(id); // antes de ler: o segundo toque ao mesmo tempo ve o que o primeiro gravou
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         if (!req.getStatus().open()) {

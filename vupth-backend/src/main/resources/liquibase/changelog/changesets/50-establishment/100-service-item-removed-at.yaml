@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # apagar-servico-dali-para-frente (DEC-507): quando o servico foi apagado. Preenchido = fora de toda lista de escolha; agendados,
+  # atendidos e historico continuam apontando para ele. So acrescenta: coluna anulavel.
+  - changeSet:
+      id: 100-service-item-removed-at
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: service_item
+                columnName: removed_at
+      changes:
+        - addColumn:
+            tableName: service_item
+            columns:
+              - column: {name: removed_at, type: timestamp with time zone, constraints: {nullable: true}}

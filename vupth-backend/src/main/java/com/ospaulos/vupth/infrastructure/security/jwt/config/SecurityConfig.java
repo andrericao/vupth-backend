@@ -168,6 +168,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/features/articles").permitAll() // artigo-do-recurso-no-suporte
                         .requestMatchers(HttpMethod.GET, "/referrals/me").authenticated() // todo papel tem link (DEC-113)
                         .requestMatchers(HttpMethod.GET, "/referrals/me/credits").authenticated() // premio-em-pendentes
+                        .requestMatchers(HttpMethod.GET, "/referrals/me/bonus").authenticated() // totais-de-dinheiro-prontos (DEC-479)
                         .requestMatchers(HttpMethod.GET, "/referrals/me/payments").authenticated() // pagamento-ao-profissional
                         .requestMatchers(HttpMethod.POST, "/referrals/claim").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.GET, "/establishment/mine").hasRole("OWNER")

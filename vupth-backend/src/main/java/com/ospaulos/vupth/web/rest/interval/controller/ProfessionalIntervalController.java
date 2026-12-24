@@ -27,7 +27,8 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/professionals/{professionalId}/intervals")
-@PreAuthorize("hasRole('PROFESSIONAL') or hasRole('ADMIN')")
+// So o proprio profissional (ou o ADMIN), em todas as rotas de pausa.
+@PreAuthorize("hasRole('ADMIN') or (hasRole('PROFESSIONAL') and #professionalId == principal.userId)")
 @Validated
 //@AllArgsConstructor
 //@RequiredArgsConstructor

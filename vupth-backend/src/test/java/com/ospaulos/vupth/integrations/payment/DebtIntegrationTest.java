@@ -163,6 +163,10 @@ class DebtIntegrationTest {
                     .andExpect(jsonPath("$.settled_amount").value(realDebt.doubleValue()));
             mvc.perform(get("/professional/me/debt").header("Authorization", ownerToken))
                     .andExpect(jsonPath("$.open_amount").value(0.0));
+            // a resposta se perdeu e o Painel tocou de novo (DEC-488): nada a quitar, nada muda
+            mvc.perform(post("/admin/debts/{id}/settle", professionalId).header("Authorization", admin.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.settled_amount").value(0));
         } finally {
             org.mockito.Mockito.reset(features);
             flag(admin.token(), false);
@@ -170,6 +174,118 @@ class DebtIntegrationTest {
     }
 
     @Autowired com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService debtService;
+    @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.infrastructure.asaas.AsaasClient asaas;
+
+    @Test
+    @DisplayName("DEC-488: dois estornos ao mesmo tempo devolvem o dinheiro uma vez so; o segundo recebe ALREADY_REFUNDED")
+    void simultaneousRefundsMoveTheMoneyOnce() throws Exception {
+        shop();
+        Attendance paid = finishedAndReceived(PaymentMethod.PIX);
+        String charge = "pay_" + UUID.randomUUID();
+        paid.setAsaasPaymentId(charge);
+        paid.setAsaasStatus("RECEIVED");
+        attendanceRepository.save(paid);
+        // o Asaas demora: da tempo de o segundo pedido chegar com o primeiro ainda aberto
+        org.mockito.Mockito.doAnswer(call -> {
+            Thread.sleep(700);
+            return "REFUNDED";
+        }).when(asaas).refund(charge);
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<String> refund = () -> {
+                start.await();
+                try {
+                    paymentService.refund(paid.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED);
+                    return "OK";
+                } catch (com.ospaulos.vupth.infrastructure.asaas.AsaasException e) {
+                    return e.getCode();
+                }
+            };
+            var one = pool.submit(refund);
+            var two = pool.submit(refund);
+            start.countDown();
+            assertThat(java.util.List.of(one.get(), two.get())).containsExactlyInAnyOrder("OK", "ALREADY_REFUNDED");
+        } finally {
+            pool.shutdownNow();
+        }
+        org.mockito.Mockito.verify(asaas, org.mockito.Mockito.times(1)).refund(charge);
+        assertThat(attendanceRepository.findById(paid.getId()).orElseThrow().getRefundedAt()).isNotNull();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions refund(UUID attendanceId, String token, String body) throws Exception {
+        return mvc.perform(post("/admin/attendances/{id}/refund", attendanceId).contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", token).content(body));
+    }
+
+    @Test
+    @DisplayName("devolver o pagamento pela rota do Painel: so o ADMIN, com motivo, so o que foi pago pelo Asaas, e uma vez")
+    void refundThroughTheRoute() throws Exception {
+        shop();
+        var admin = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        BaseUser base = userRepository.findById(UUID.fromString(admin.id())).orElseThrow();
+        base.addRole(RoleType.ADMIN);
+        userRepository.save(base);
+        String reason = "{\"reason\":\"NOT_FINISHED\"}";
+        Attendance paid = finishedAndReceived(PaymentMethod.PIX);
+
+        refund(paid.getId(), admin.token(), reason).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFUND_NOT_VIA_GATEWAY"));
+        String charge = "pay_" + UUID.randomUUID();
+        paid.setAsaasPaymentId(charge);
+        paid.setAsaasStatus("PENDING");
+        paid = attendanceRepository.save(paid);
+        refund(paid.getId(), admin.token(), reason).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHARGE_NOT_PAID"));
+        paid.setAsaasStatus("RECEIVED");
+        paid = attendanceRepository.save(paid);
+
+        refund(paid.getId(), ownerToken, reason).andExpect(status().isForbidden());
+        refund(paid.getId(), admin.token(), "{}").andExpect(status().isUnprocessableEntity());
+        refund(UUID.randomUUID(), admin.token(), reason).andExpect(status().isNotFound());
+        org.mockito.Mockito.verify(asaas, org.mockito.Mockito.never()).refund(charge);
+
+        org.mockito.Mockito.doReturn("REFUNDED").when(asaas).refund(charge);
+        refund(paid.getId(), admin.token(), reason).andExpect(status().isOk())
+                .andExpect(jsonPath("$.attendance_id").value(paid.getId().toString()))
+                .andExpect(jsonPath("$.reason").value("NOT_FINISHED"))
+                .andExpect(jsonPath("$.asaas_status").value("REFUNDED"))
+                .andExpect(jsonPath("$.refunded_at").exists());
+        refund(paid.getId(), admin.token(), reason).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_REFUNDED"));
+        org.mockito.Mockito.verify(asaas, org.mockito.Mockito.times(1)).refund(charge);
+    }
+
+    @Test
+    @DisplayName("estorno-pelo-aviso-do-asaas: o aviso que chega antes da resposta espera o estorno terminar e nao apaga o motivo")
+    void noticeBeforeTheAnswer() throws Exception {
+        shop();
+        Attendance paid = finishedAndReceived(PaymentMethod.PIX);
+        String charge = "pay_" + UUID.randomUUID();
+        paid.setAsaasPaymentId(charge);
+        paid.setAsaasStatus("RECEIVED");
+        attendanceRepository.save(paid);
+        var asked = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            asked.countDown();
+            Thread.sleep(700); // a resposta demora; o aviso chega neste meio-tempo
+            return "REFUNDED";
+        }).when(asaas).refund(charge);
+
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var refund = pool.submit(() -> paymentService.refund(paid.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED));
+            assertThat(asked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            paymentService.onGatewayEvent(paid.getId(), charge, "REFUNDED", false);
+            refund.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        Attendance after = attendanceRepository.findById(paid.getId()).orElseThrow();
+        assertThat(after.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED);
+        assertThat(after.getPaymentStatus()).isEqualTo(com.ospaulos.vupth.domain.payment.PaymentStatus.REFUNDED);
+    }
 
     @Test
     @DisplayName("abatimento-da-divida (DEC-343): reservado nao conta no saldo; pago pelo Asaas abate ate R$ 5; estornado, a divida volta")
