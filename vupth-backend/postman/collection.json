@@ -20509,6 +20509,82 @@
      "response": []
     },
     {
+     "name": "nao ver mais o lembrete da semana seguinte -> 200 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('escondido', () => { const r = pm.response.json(); pm.expect(r.next_week_reminder_hidden).to.eql(true); pm.expect(r.next_week_reminder).to.eql(false); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder/next-week",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"hidden\":true}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "voltar a ver o lembrete da semana seguinte -> 200 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('visivel de novo', () => { const r = pm.response.json(); pm.expect(r.next_week_reminder_hidden).to.eql(false); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder/next-week",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"hidden\":false}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] cliente le o aviso diario da agenda -> 403 (DEC-302)",
      "event": [
       {
@@ -20531,6 +20607,43 @@
        }
       ],
       "url": "{{base_url}}/professional/me/agenda-reminder",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente mexe no lembrete da semana seguinte -> 403 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder/next-week",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"hidden\":true}"
+      },
       "auth": {
        "type": "noauth"
       }
@@ -29073,6 +29186,292 @@
       "body": {
        "mode": "raw",
        "raw": "{\"professionalId\":\"{{ah_prof_id}}\",\"establishmentId\":\"{{ah_estab_id}}\",\"serviceItemIds\":[\"{{ah_service_item_id}}\"],\"desiredTime\":\"{{ah_released_day}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "abre um dia solto (sabado, fechado na semana) -> 200 (DEC-130)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const d = new Date(Date.now() - 3 * 3600 * 1000);",
+         "d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || 7));",
+         "pm.collectionVariables.set('ah_open_day', d.toISOString().slice(0, 10));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('o dia ficou aberto das 10 as 14', () => { const e = pm.response.json().exceptions.find(x => x.date === pm.collectionVariables.get('ah_open_day')); pm.expect(e, 'o dia aberto').to.exist; pm.expect(e.closed).to.eql(false); pm.expect(e.opens).to.match(/^10:00/); pm.expect(e.closes).to.match(/^14:00/); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[{\"date\":\"{{ah_open_day}}\",\"opens\":\"10:00\",\"closes\":\"14:00\"}]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir sem nenhum dia -> 422 BUSINESS_HOURS_INVALID",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('BUSINESS_HOURS_INVALID'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir um dia que ja passou -> 422 BUSINESS_HOURS_INVALID",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('BUSINESS_HOURS_INVALID'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[{\"date\":\"2020-01-04\",\"opens\":\"10:00\",\"closes\":\"14:00\"}]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir a agenda sem token -> 401",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "aviso de preco sem nada a mudar -> 200, sem bloqueio (DEC-414)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('nada a mudar, nada bloqueado', () => { const r = pm.response.json(); pm.expect(r.blocked).to.eql(false); pm.expect(r.acknowledged).to.eql(true); pm.expect(r.changes).to.eql([]); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/price-policy",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] confirmar a leitura sem aviso de preco aberto -> 409 PRICE_POLICY_NOTHING_TO_ACK",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('PRICE_POLICY_NOTHING_TO_ACK'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/price-policy/ack",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"version\":0}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] confirmar uma politica que nao existe -> 404 PRICE_POLICY_NOT_FOUND",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('PRICE_POLICY_NOT_FOUND'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/price-policy/ack",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"version\":999999}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] aviso de preco sem token -> 401",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/professional/me/price-policy",
+      "auth": {
+       "type": "noauth"
       }
      },
      "response": []
