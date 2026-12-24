@@ -156,6 +156,7 @@ class ReportNetRevenueTest {
         paid.setDiscount(new BigDecimal("5.00"));
         Attendance pending = finished("32.90", "30.00", "30.00");
         pending.setPaymentStatus(com.ospaulos.vupth.domain.payment.PaymentStatus.PENDING);
+        pending.setPaymentNotReceivedAt(java.time.OffsetDateTime.now()); // DEC-531: sem o "nao recebi" contaria como recebido
         Attendance legacy = finished("35.00", null, null);
         legacy.setPaymentStatus(com.ospaulos.vupth.domain.payment.PaymentStatus.PAID);
         for (Attendance x : List.of(paid, pending, legacy)) {

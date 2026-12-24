@@ -161,10 +161,10 @@ public class ReportServiceImpl implements ReportService {
                         professional.getId(), from(dateFrom), to(dateTo))),
                 attendanceRepository.findFinishedLateByProfessionalBetween(
                         professional.getId(), from(dateFrom), to(dateTo)).size(),
-                receipts.receives(), receipts.fees(), receipts.debt(), receipts.simulatedDebt(), receipts.cuts(),
+                receivedTotal(receipts.cuts()), receipts.fees(), receipts.debt(), receipts.simulatedDebt(), receipts.cuts(),
                 receipts.toReceive(), receipts.toPay(), receipts.toReceive().subtract(receipts.toPay()),
                 ReportParcels.sum(receipts.cuts().stream().map(ProfessionalReportResponse.Cut::parcels).toList()),
-                ReportParcels.sum(receipts.cuts().stream().filter(ProfessionalReportResponse.Cut::paid)
+                ReportParcels.sum(receipts.cuts().stream().filter(ProfessionalReportResponse.Cut::received)
                         .map(ProfessionalReportResponse.Cut::parcels).toList()),
                 debtSide(receipts.cuts(), 1), debtSide(receipts.cuts(), -1));
     }
@@ -173,6 +173,12 @@ public class ReportServiceImpl implements ReportService {
     private static BigDecimal debtSide(List<ProfessionalReportResponse.Cut> cuts, int side) {
         return cuts.stream().map(ProfessionalReportResponse.Cut::pendingDebt).filter(d -> d.signum() == side).map(BigDecimal::abs)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** DEC-531: a parte do profissional nos cortes que contam como recebidos. */
+    private static BigDecimal receivedTotal(List<ProfessionalReportResponse.Cut> cuts) {
+        return cuts.stream().filter(ProfessionalReportResponse.Cut::received).map(ProfessionalReportResponse.Cut::receives)
+                .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private record Receipts(BigDecimal receives, BigDecimal fees, BigDecimal debt, BigDecimal simulatedDebt,
@@ -215,7 +221,8 @@ public class ReportServiceImpl implements ReportService {
                     com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a),
                     ReportParcels.of(a, penalty, feeService == null || a.getProfessional() == null
                             || feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active)),
-                    a.getEffectivePaymentStatus() == com.ospaulos.vupth.domain.payment.PaymentStatus.PAID);
+                    a.getEffectivePaymentStatus() == com.ospaulos.vupth.domain.payment.PaymentStatus.PAID,
+                    com.ospaulos.vupth.domain.payment.PaymentReceipt.received(a));
         }).toList();
         // DEC-127: "a receber" = o repasse do app ainda nao pago (coupon_credit aberto); "a pagar" = a divida real aberta
         BigDecimal toReceive = finished.isEmpty() ? BigDecimal.ZERO
@@ -330,10 +337,10 @@ public class ReportServiceImpl implements ReportService {
         return day;
     }
 
-    /** pagamento-pix: os finalizados ainda nao pagos (os antigos, sem flag, ficam de fora). */
+    /** Os finalizados que o cliente ainda deve (DEC-531): o "nao recebi" e o Pix do app nao pago. */
     private List<Attendance> paymentPending(List<Attendance> attendances) {
         return attendances.stream()
-                .filter(a -> a.getEffectivePaymentStatus() != null && a.getEffectivePaymentStatus().isOpen())
+                .filter(com.ospaulos.vupth.domain.payment.PaymentReceipt::owedByClient)
                 .toList();
     }
 
