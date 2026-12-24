@@ -449,6 +449,10 @@ public class Attendance implements Serializable {
     @Column(name = "payment_not_received_at")
     private OffsetDateTime paymentNotReceivedAt;
 
+    /** Gravado na conclusao: o pagamento era para ser pelo Pix do app (DEC-531). Nulo ou falso = direto ao profissional. */
+    @Column(name = "payment_via_app")
+    private Boolean paymentViaApp;
+
     /**
      * pagamento-declarado-contestavel (BAK-16, F4): quem marcou o "Recebi" e de qual aparelho (nulo = quitado pelo gateway),
      * quando o cliente confirmou e a contestacao dele. Declarado = PAID marcado por uma pessoa e sem a confirmacao do cliente.

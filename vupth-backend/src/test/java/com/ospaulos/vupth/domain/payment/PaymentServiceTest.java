@@ -837,6 +837,10 @@ class PaymentServiceTest {
         a.setAsaasStatus("DELETED");
         assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(a)).isTrue();
 
+        Attendance notCharged = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        notCharged.setPaymentViaApp(true);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(notCharged)).as("o cliente ainda nao abriu o Pix do app").isTrue();
+
         Attendance refunded = attendance(AttendanceStatus.FINISHED, PaymentStatus.REFUNDED);
         assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(refunded)).isFalse();
         assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(refunded)).isFalse();

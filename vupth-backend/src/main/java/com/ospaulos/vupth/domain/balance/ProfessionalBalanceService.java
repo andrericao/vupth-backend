@@ -526,7 +526,8 @@ public class ProfessionalBalanceService {
         Map<UUID, BigDecimal> fines = finesOf(owed);
         return owed.stream().map(a -> {
             boolean viaApp = ProfessionalDebtService.paidViaGateway(a) && a.getAsaasSplitAmount() != null;
-            BigDecimal amount = viaApp ? a.getAsaasSplitAmount()
+            boolean notChargedYet = Boolean.TRUE.equals(a.getPaymentViaApp()) && a.getProReceives() != null;
+            BigDecimal amount = viaApp ? a.getAsaasSplitAmount() : notChargedYet ? a.getProReceives()
                     : a.getAmountDue().add(paymentMode.splitPix() ? BigDecimal.ZERO : fines.getOrDefault(a.getId(), BigDecimal.ZERO));
             return new Pending(PendingType.ATTENDANCE, Origin.SERVICE, Direction.IN, amount, "CLIENT_OWES", null, a.getId(), endOf(a), null,
                     a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName());

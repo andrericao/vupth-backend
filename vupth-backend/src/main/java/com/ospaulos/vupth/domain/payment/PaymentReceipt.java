@@ -26,8 +26,8 @@ public final class PaymentReceipt {
         return status != null && status.isOpen() && !received(a);
     }
 
-    /** Ha cobranca viva do Asaas: em aberto, o dinheiro ainda nao caiu. */
+    /** O pagamento e pelo app: em aberto, o dinheiro ainda nao caiu. A cobranca so nasce quando o cliente abre o pagamento. */
     private static boolean gatewayCharge(Attendance a) {
-        return a.getAsaasPaymentId() != null && !"DELETED".equals(a.getAsaasStatus());
+        return Boolean.TRUE.equals(a.getPaymentViaApp()) || a.getAsaasPaymentId() != null && !"DELETED".equals(a.getAsaasStatus());
     }
 }
