@@ -626,6 +626,26 @@ public class QueueUtils {
         return blocks;
     }
 
+    /**
+     * O horario livre mais perto do pedido, sem andar mais que a tolerancia (DEC-302 e DEC-515): o proprio, se ninguem o ocupa; senao,
+     * encostado antes ou depois de um ocupado. Empate: o mais cedo. Vazio = nao ha.
+     */
+    public static java.util.Optional<OffsetDateTime> nearestFree(OffsetDateTime wanted, int minutes, List<AgendaSlot> busy,
+                                                                 int toleranceMinutes,
+                                                                 java.util.function.Predicate<OffsetDateTime> allowed) {
+        if (busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), wanted, minutes))) {
+            return java.util.Optional.of(wanted);
+        }
+        return busy.stream()
+                .flatMap(b -> java.util.stream.Stream.of(b.start().minusMinutes(Math.max(1, minutes)),
+                        b.start().plusMinutes(Math.max(1, b.durationMinutes()))))
+                .filter(t -> java.time.Duration.between(wanted, t).abs().compareTo(java.time.Duration.ofMinutes(toleranceMinutes)) <= 0)
+                .filter(t -> busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), t, minutes)))
+                .filter(allowed)
+                .min(java.util.Comparator.<OffsetDateTime, java.time.Duration>comparing(
+                        t -> java.time.Duration.between(wanted, t).abs()).thenComparing(t -> t));
+    }
+
     /** Os dois horarios se cruzam? Encostar (um termina quando o outro comeca) nao cruza; sem duracao conhecida, conta 1 minuto. */
     public static boolean overlaps(OffsetDateTime aStart, int aMinutes, OffsetDateTime bStart, int bMinutes) {
         return aStart.isBefore(bStart.plusMinutes(Math.max(1, bMinutes)))

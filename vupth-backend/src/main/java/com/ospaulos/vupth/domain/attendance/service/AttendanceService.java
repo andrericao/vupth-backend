@@ -274,6 +274,9 @@ public interface AttendanceService {
             LocalDate dateTo,
             com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage page);
 
-    /** Ha um agendamento deste profissional que cruza com o horario (DEC-515)? */
-    boolean isAgendaSlotTaken(UUID professionalId, java.time.OffsetDateTime start, int minutes);
+    /** Os horarios ja ocupados na agenda deste profissional (DEC-515). */
+    List<com.ospaulos.vupth.domain.queue.service.QueueUtils.AgendaSlot> agendaSlots(UUID professionalId);
+
+    /** O horario comeca com a loja aberta e termina antes de ela fechar? */
+    boolean fitsStoreHours(Establishment establishment, java.time.OffsetDateTime start, int minutes);
 }

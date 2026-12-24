@@ -755,11 +755,17 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
-    public boolean isAgendaSlotTaken(UUID professionalId, OffsetDateTime start, int minutes) {
+    public List<QueueUtils.AgendaSlot> agendaSlots(UUID professionalId) {
         return attendanceRepository.findIntentionsByProfessional(professionalId).stream()
-                .anyMatch(a -> QueueUtils.overlaps(
-                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(),
-                        a.getEstimatedTotalMinutes(), start, minutes));
+                .map(a -> new QueueUtils.AgendaSlot(
+                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(), a.getEstimatedTotalMinutes()))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public boolean fitsStoreHours(Establishment establishment, OffsetDateTime start, int minutes) {
+        return establishment.isWithinBusinessHours(start)
+                && fitsBeforeClosing(establishment.getBusinessHours(), start, minutes);
     }
 
     /**

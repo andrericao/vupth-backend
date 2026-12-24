@@ -29,8 +29,9 @@ public interface CutRequestService {
     CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId);
 
     /**
-     * O horario foi ocupado por outra pessoa (DEC-515): encerra os pedidos pendentes que cruzam com ele e avisa cada cliente. Os do
-     * proprio {@code clientId} ficam. Devolve quantos.
+     * O horario foi ocupado por outra pessoa (DEC-515). Pedido pendente que cruza ate 10 min com ele anda para o lado, sem aviso, como
+     * entre dois pedidos (DEC-302); acima disso se encerra e o cliente e avisado. Os do proprio {@code clientId} ficam. Devolve
+     * quantos se encerraram.
      */
     int closeForTakenSlot(UUID professionalId, UUID clientId, java.time.OffsetDateTime start, int minutes);
 

@@ -171,7 +171,48 @@ class RequestSlotTakenIntegrationTest {
         assertThat(cutRequestRepository.count()).isZero();
         verify(push, never()).notifyUser(eq(UUID.fromString(proId)), anyString(), anyString(), anyMap());
 
-        ask(ana, at(10, 30)).andExpect(status().isCreated());
+        ask(ana, at(10, 20)).andExpect(status().isCreated()) // cruza 10 min: anda para o fim do marcado (DEC-302)
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        assertThat(cutRequestRepository.findAll().get(0).getDesiredTime().toInstant()).isEqualTo(at(10, 30).toInstant());
+    }
+
+    @Test
+    @DisplayName("cruzou ate 10 min: o pedido anda para o lado, vence no horario novo, sem encerrar nem avisar")
+    void smallCrossingMovesTheRequest() throws Exception {
+        UUID earlier = request(ana, at(10, 0));
+        UUID later = request(bia, at(14, 0));
+
+        professionalBooks(at(10, 20)).andExpect(status().isCreated()); // cruza 10 min no fim: anda para 9:50
+        professionalBooks(at(13, 35)).andExpect(status().isCreated()); // cruza 5 min no comeco: anda para 14:05
+
+        assertMoved(earlier, at(9, 50));
+        assertMoved(later, at(14, 5));
+        verify(push, never()).notifyUser(eq(UUID.fromString(ana.id())), anyString(), anyString(), anyMap());
+        verify(push, never()).notifyUser(eq(UUID.fromString(bia.id())), anyString(), anyString(), anyMap());
+
+        mvc.perform(patch("/attendances/cut-requests/{id}/accept", earlier).header("Authorization", proToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        assertThat(attendanceRepository.findAll()).anyMatch(a -> a.getScheduledTime().isEqual(at(9, 50)));
+    }
+
+    @Test
+    @DisplayName("cruzou 11 min, ou o lado ja esta ocupado: o pedido se encerra")
+    void biggerCrossingOrNoRoomCloses() throws Exception {
+        UUID eleven = request(ana, at(10, 0));
+        professionalBooks(at(10, 19)).andExpect(status().isCreated());
+        assertThat(statusOf(eleven)).isEqualTo(CutRequestStatus.EXPIRED);
+
+        UUID squeezed = request(bia, at(14, 0));
+        professionalBooks(at(13, 30)).andExpect(status().isCreated()); // encosta
+        professionalBooks(at(14, 25)).andExpect(status().isCreated()); // cruza 5 min, e antes ja ha outro
+        assertThat(statusOf(squeezed)).isEqualTo(CutRequestStatus.EXPIRED);
+    }
+
+    private void assertMoved(UUID id, OffsetDateTime to) {
+        var cut = cutRequestRepository.findById(id).orElseThrow();
+        assertThat(cut.getStatus()).isEqualTo(CutRequestStatus.PENDING);
+        assertThat(cut.getDesiredTime().toInstant()).isEqualTo(to.toInstant());
+        assertThat(cut.getExpiresAt().toInstant()).isEqualTo(to.toInstant());
     }
 
     @Test

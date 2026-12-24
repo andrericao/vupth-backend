@@ -147,7 +147,7 @@ public class ProfessionalBookingService {
         attendance.setPrepayRequired(client != null && !attendance.isTest()
                 && clientAbsenceService.prepayRequired(client.getId()));
         Attendance saved = attendanceRepository.save(attendance);
-        // DEC-515: as solicitacoes de outras pessoas para este horario se encerram, com aviso a cada uma
+        // DEC-515: as solicitacoes de outras pessoas para este horario se ajustam (ate 10 min) ou se encerram com aviso
         eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AgendaSlotTakenEvent(
                 professionalId, client != null ? client.getId() : null, desired, duration));
         log.info("[Booking] profissional={} agendou id={} para {}", professionalId, saved.getId(), desired);

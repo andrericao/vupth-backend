@@ -655,4 +655,17 @@ class QueueUtilsTest {
         assertThat(QueueUtils.overlaps(at("2026-06-16", "10:30"), 30, ten, 30)).isFalse();
         assertThat(QueueUtils.overlaps(ten, 0, ten, 0)).isTrue();
     }
+
+    @Test
+    @DisplayName("nearestFree: anda ate 10 min para o lado livre mais perto; 11 min, ou lado nao permitido, nao ha (DEC-515)")
+    void nearestFree() {
+        var ten = at("2026-06-16", "10:00");
+        var after = List.of(new QueueUtils.AgendaSlot(at("2026-06-16", "10:20"), 30));
+        assertThat(QueueUtils.nearestFree(ten, 30, List.of(), 10, t -> false)).contains(ten);
+        assertThat(QueueUtils.nearestFree(ten, 30, after, 10, t -> true)).contains(at("2026-06-16", "09:50"));
+        assertThat(QueueUtils.nearestFree(ten, 30, after, 9, t -> true)).isEmpty();
+        assertThat(QueueUtils.nearestFree(ten, 30, after, 10, t -> !t.isBefore(ten))).as("loja fechada antes").isEmpty();
+        var both = List.of(new QueueUtils.AgendaSlot(at("2026-06-16", "09:30"), 30), after.get(0));
+        assertThat(QueueUtils.nearestFree(ten, 30, both, 10, t -> true)).as("os dois lados ocupados").isEmpty();
+    }
 }
