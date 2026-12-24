@@ -269,29 +269,18 @@ class AttendanceServiceImplCoverageTest {
         }
 
         @Test
-        @DisplayName("convidado: cancela sem consultar multa")
-        void guest_noPenalty() {
-            attendance.setClient(null);
-            attendance.setGuestName("Convidado");
+        @DisplayName("de outra pessoa ou de cliente sem app: recusado, sem mudar nada")
+        void notMine() {
+            attendance.setStatus(AttendanceStatus.SCHEDULED);
             when(attendanceRepository.findByIdEager(attendanceId)).thenReturn(Optional.of(attendance));
-            when(attendanceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-            attendanceService.cancelAttendance(attendanceId, clientId, null);
-
-            assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.CANCELLED);
-            verifyNoInteractions(clientWaitCalculator, penaltyEventRepository);
-        }
-
-        @Test
-        @DisplayName("convidado anonimo: cancela tambem")
-        void anonymousGuest() {
+            assertThatThrownBy(() -> attendanceService.cancelAttendance(attendanceId, UUID.randomUUID(), null))
+                    .isInstanceOf(com.ospaulos.vupth.domain.establishment.exception.EstablishmentAccessDeniedException.class);
             attendance.setClient(null);
-            when(attendanceRepository.findByIdEager(attendanceId)).thenReturn(Optional.of(attendance));
-            when(attendanceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-            attendanceService.cancelAttendance(attendanceId, clientId, null);
-
-            assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.CANCELLED);
+            assertThatThrownBy(() -> attendanceService.cancelAttendance(attendanceId, clientId, null))
+                    .isInstanceOf(com.ospaulos.vupth.domain.establishment.exception.EstablishmentAccessDeniedException.class);
+            assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.SCHEDULED);
+            verify(attendanceRepository, never()).save(any());
         }
     }
 
