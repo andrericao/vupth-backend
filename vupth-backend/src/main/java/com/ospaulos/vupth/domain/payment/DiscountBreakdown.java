@@ -28,6 +28,12 @@ public record DiscountBreakdown(
 
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
 
+    /** DEC-479: o valor cheio (o corte sem desconto mais a multa), para o "Recebi" de quem recebeu sem o desconto. */
+    @JsonProperty("full_amount")
+    public BigDecimal fullAmount() {
+        return scaled(listPrice).add(scaled(penalties));
+    }
+
     /**
      * @param proReceives o que o profissional estipulou; nulo = servico legado, sem divisao (nao ha o que o app repassar)
      * @param penalties   a multa que o atendimento carrega (vai ao app, nao entra no repasse)
