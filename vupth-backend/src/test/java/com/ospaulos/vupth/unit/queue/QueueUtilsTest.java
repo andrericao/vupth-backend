@@ -657,15 +657,17 @@ class QueueUtilsTest {
     }
 
     @Test
-    @DisplayName("nearestFree: anda ate 10 min para o lado livre mais perto; 11 min, ou lado nao permitido, nao ha (DEC-515)")
-    void nearestFree() {
+    @DisplayName("firstFree: so anda para depois e ate o limite; nunca adianta; loja fechada ou lugar ocupado, nao ha (DEC-515)")
+    void firstFree() {
         var ten = at("2026-06-16", "10:00");
-        var after = List.of(new QueueUtils.AgendaSlot(at("2026-06-16", "10:20"), 30));
-        assertThat(QueueUtils.nearestFree(ten, 30, List.of(), 10, t -> false)).contains(ten);
-        assertThat(QueueUtils.nearestFree(ten, 30, after, 10, t -> true)).contains(at("2026-06-16", "09:50"));
-        assertThat(QueueUtils.nearestFree(ten, 30, after, 9, t -> true)).isEmpty();
-        assertThat(QueueUtils.nearestFree(ten, 30, after, 10, t -> !t.isBefore(ten))).as("loja fechada antes").isEmpty();
-        var both = List.of(new QueueUtils.AgendaSlot(at("2026-06-16", "09:30"), 30), after.get(0));
-        assertThat(QueueUtils.nearestFree(ten, 30, both, 10, t -> true)).as("os dois lados ocupados").isEmpty();
+        var limit = ten.plusMinutes(10);
+        var before = new QueueUtils.AgendaSlot(at("2026-06-16", "09:40"), 30); // termina 10:10
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(), t -> false)).contains(ten);
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(before), t -> true)).contains(limit);
+        assertThat(QueueUtils.firstFree(ten, limit.minusMinutes(1), 30, List.of(before), t -> true)).isEmpty();
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(before), t -> false)).as("loja fechada").isEmpty();
+        var after = new QueueUtils.AgendaSlot(at("2026-06-16", "10:25"), 30);
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(after), t -> true)).as("so caberia antes").isEmpty();
+        assertThat(QueueUtils.firstFree(ten, limit, 30, List.of(before, after), t -> true)).as("sem lugar").isEmpty();
     }
 }

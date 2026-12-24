@@ -19,7 +19,7 @@ public class AgendaSlotTakenListener {
         cutRequestService.closeForTakenSlot(event.professionalId(), event.clientId(), event.start(), event.minutes());
     }
 
-    /** Pedido que andou para mais cedo vence mais cedo: o despertador volta a olhar a cabeca. */
+    /** O pedido que andou vence no horario novo, e o que se encerrou nao vence mais: o despertador volta a olhar a cabeca. */
     @TransactionalEventListener
     public void afterTaken(AgendaSlotTakenEvent event) {
         expiryScheduler.reschedule();

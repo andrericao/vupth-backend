@@ -177,35 +177,50 @@ class RequestSlotTakenIntegrationTest {
     }
 
     @Test
-    @DisplayName("cruzou ate 10 min: o pedido anda para o lado, vence no horario novo, sem encerrar nem avisar")
+    @DisplayName("cruzou ate 10 min: o pedido anda para depois, vence no horario novo, sem encerrar nem avisar, e e aceito nele")
     void smallCrossingMovesTheRequest() throws Exception {
-        UUID earlier = request(ana, at(10, 0));
-        UUID later = request(bia, at(14, 0));
-
-        professionalBooks(at(10, 20)).andExpect(status().isCreated()); // cruza 10 min no fim: anda para 9:50
-        professionalBooks(at(13, 35)).andExpect(status().isCreated()); // cruza 5 min no comeco: anda para 14:05
-
-        assertMoved(earlier, at(9, 50));
-        assertMoved(later, at(14, 5));
+        UUID id = request(ana, at(14, 0));
+        professionalBooks(at(13, 40)).andExpect(status().isCreated()); // termina 14:10
+        assertMoved(id, at(14, 10));
         verify(push, never()).notifyUser(eq(UUID.fromString(ana.id())), anyString(), anyString(), anyMap());
-        verify(push, never()).notifyUser(eq(UUID.fromString(bia.id())), anyString(), anyString(), anyMap());
 
-        mvc.perform(patch("/attendances/cut-requests/{id}/accept", earlier).header("Authorization", proToken))
+        mvc.perform(patch("/attendances/cut-requests/{id}/accept", id).header("Authorization", proToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
-        assertThat(attendanceRepository.findAll()).anyMatch(a -> a.getScheduledTime().isEqual(at(9, 50)));
+        assertThat(attendanceRepository.findAll()).anyMatch(a -> a.getScheduledTime().isEqual(at(14, 10)));
     }
 
     @Test
-    @DisplayName("cruzou 11 min, ou o lado ja esta ocupado: o pedido se encerra")
-    void biggerCrossingOrNoRoomCloses() throws Exception {
-        UUID eleven = request(ana, at(10, 0));
-        professionalBooks(at(10, 19)).andExpect(status().isCreated());
-        assertThat(statusOf(eleven)).isEqualTo(CutRequestStatus.EXPIRED);
+    @DisplayName("nunca adianta: so caberia antes, o pedido se encerra com aviso; cruzou 11 min, tambem")
+    void neverMovesEarlier() throws Exception {
+        UUID onlyBefore = request(ana, at(10, 0));
+        professionalBooks(at(10, 25)).andExpect(status().isCreated());
+        assertThat(statusOf(onlyBefore)).isEqualTo(CutRequestStatus.EXPIRED);
+        verify(push).notifyUser(eq(UUID.fromString(ana.id())), eq("Horário ocupado"), anyString(), anyMap());
 
-        UUID squeezed = request(bia, at(14, 0));
-        professionalBooks(at(13, 30)).andExpect(status().isCreated()); // encosta
-        professionalBooks(at(14, 25)).andExpect(status().isCreated()); // cruza 5 min, e antes ja ha outro
-        assertThat(statusOf(squeezed)).isEqualTo(CutRequestStatus.EXPIRED);
+        UUID eleven = request(bia, at(14, 0));
+        professionalBooks(at(13, 41)).andExpect(status().isCreated());
+        assertThat(statusOf(eleven)).isEqualTo(CutRequestStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("os 10 min valem no total: o segundo ajuste que passa deles encerra, contando o que o pedido ja andou ao nascer")
+    void toleranceIsTheTotal() throws Exception {
+        professionalBooks(at(13, 36)).andExpect(status().isCreated()); // termina 14:06
+        UUID id = request(ana, at(14, 0)); // nasce 14:06
+        assertMoved(id, at(14, 6));
+
+        // o servico do novo marcado termina 14:11: mais 5 min, 11 no total
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(14, 6), 5)).isEqualTo(1);
+        assertThat(statusOf(id)).isEqualTo(CutRequestStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("dentro dos 10 min somados, dois ajustes seguidos valem")
+    void twoMovesWithinTheTotal() throws Exception {
+        professionalBooks(at(13, 36)).andExpect(status().isCreated());
+        UUID id = request(ana, at(14, 0));
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(14, 6), 4)).isZero();
+        assertMoved(id, at(14, 10));
     }
 
     private void assertMoved(UUID id, OffsetDateTime to) {
