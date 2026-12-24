@@ -20,6 +20,7 @@ import java.util.UUID;
 public class AdminReferralController {
 
     private final AdminReferralService adminReferralService;
+    private final com.ospaulos.vupth.domain.referral.service.AutoPayoutService autoPayoutService;
     private final com.ospaulos.vupth.domain.referral.service.ProfessionalPaymentService paymentService;
     private final com.ospaulos.vupth.domain.referral.service.AdminReferralCreditListService creditListService;
 
@@ -129,7 +130,7 @@ public class AdminReferralController {
     @PostMapping("/payouts/{campaignId}/{userId}/pay-auto")
     public ResponseEntity<AutoPaidResponse> payAuto(@PathVariable UUID campaignId, @PathVariable UUID userId,
                                                     @AuthenticationPrincipal UserDetailsImpl principal) {
-        var r = adminReferralService.payAuto(principal.getUserId(), campaignId, userId);
+        var r = autoPayoutService.pay(principal.getUserId(), campaignId, userId);
         return ResponseEntity.ok(new AutoPaidResponse(r.paid().paidCredits(), r.paid().paidAt(), r.amount(), r.transferId()));
     }
 }
