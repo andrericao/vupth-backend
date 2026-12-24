@@ -231,7 +231,7 @@ class DebtIntegrationTest {
         paid = attendanceRepository.save(paid);
 
         refund(paid.getId(), ownerToken, reason).andExpect(status().isForbidden());
-        refund(paid.getId(), admin.token(), "{}").andExpect(status().isBadRequest());
+        refund(paid.getId(), admin.token(), "{}").andExpect(status().isUnprocessableEntity());
         refund(UUID.randomUUID(), admin.token(), reason).andExpect(status().isNotFound());
         org.mockito.Mockito.verify(asaas, org.mockito.Mockito.never()).refund(charge);
 
