@@ -199,6 +199,7 @@ class ProfessionalBalanceServiceTest {
         assertThat(st.items().get(5).amount()).as("por fora: o valor cheio").isEqualByComparingTo("40.00");
         assertThat(st.items().get(1).amount()).as("acerto: 6 menos 5 abatidos").isEqualByComparingTo("1.00");
         assertThat(st.items().get(1).direction()).isEqualTo(Direction.OUT);
+        assertThat(st.items().get(1).professionalAmount()).as("so o corte tem partes").isNull();
         assertThat(st.items().get(0).origin()).as("DEC-400: cupom e servico").isEqualTo(Origin.SERVICE);
         assertThat(st.items().get(3).campaignName()).isEqualTo("Verao 2026");
         assertThat(st.total()).isEqualTo(6);
@@ -212,6 +213,13 @@ class ProfessionalBalanceServiceTest {
         assertThat(all.services()).isEqualByComparingTo("83.90");
         assertThat(all.bonus()).isEqualByComparingTo("30.00");
         assertThat(all.balance()).isEqualByComparingTo("113.90");
+        // DEC-479: os totais prontos; o a receber de servicos e o reembolso do cupom, e o de bonificacao, o premio travado
+        assertThat(all.servicesToReceive()).isEqualByComparingTo("4.00");
+        assertThat(all.bonusToReceive()).isEqualByComparingTo("40.00");
+        assertThat(all.servicesTotal()).isEqualByComparingTo("87.90");
+        assertThat(all.bonusTotal()).isEqualByComparingTo("70.00");
+        assertThat(all.net()).as("44,00 a receber - 3,00 a pagar").isEqualByComparingTo("41.00");
+        assertThat(all.servicesToReceive().add(all.bonusToReceive())).isEqualByComparingTo(all.toReceive());
         assertThat(service.balance(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), Origin.BONUS).balance())
                 .isEqualByComparingTo("30.00");
         assertThat(service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), Origin.BONUS, 0, 20).items())
@@ -264,6 +272,8 @@ class ProfessionalBalanceServiceTest {
         assertThat(l.paidOutside()).isTrue();
         assertThat(l.amount()).isEqualByComparingTo("37.90");
         assertThat(parts(l)).containsExactly("SERVICE PROFESSIONAL 30.00", "APP_FEE APP 2.90", "PENALTY APP 5.00");
+        assertThat(l.professionalAmount()).isEqualByComparingTo("30.00");
+        assertThat(l.appAmount()).isEqualByComparingTo("7.90");
         assertThat(l.discount()).isNull();
     }
 

@@ -478,6 +478,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (amount.signum() == 0) {
             return;
         }
+        if (penaltyEventRepository.alreadyFined(attendance.getId())) {
+            return; // uma multa por atendimento (DEC-498)
+        }
         int remaining = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.remainingMinutes(attendance, now);
         if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
             throw new com.ospaulos.vupth.domain.attendance.exception.ExitPenaltyNotAcknowledgedException(
@@ -1189,6 +1192,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         java.math.BigDecimal amount = ExitPenaltyRule.exitPenalty(now, attendance.getToleranceUntil(), wait.getAsInt());
         if (amount.signum() == 0) {
             return;
+        }
+        if (penaltyEventRepository.alreadyFined(attendance.getId())) {
+            return; // uma multa por atendimento (DEC-498)
         }
         // Ciencia obrigatoria (Andre, 25/09): sem o "Sim" a saida nao acontece — a excecao desfaz a
         // transacao antes de o status mudar. Confirmar um valor MAIOR cobre (o tempo andou e a multa caiu);

@@ -268,6 +268,32 @@ class NoShowEscalationIntegrationTest {
     }
 
     @Test
+    @Order(14)
+    @DisplayName("nao-chegou-tira-da-fila: /no-show, /no-show e desfazer: o atraso e a falta do atendimento somem; marcar de novo volta a contar 1")
+    void undoRemovesTheOccurrence() throws Exception {
+        Q only = createWalkin();
+        UUID id = UUID.fromString(only.id());
+        jdbc.update("UPDATE attendance SET promised_time = now() - interval '2 hours', "
+                + "scheduled_time = now() - interval '2 hours' WHERE id = ?", id);
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(patch("/attendances/{id}/no-show", only.id()).header("Authorization", ownerProfToken)).andExpect(status().isOk());
+        }
+        assertThat(occurrences(id)).isEqualTo(1);
+        mvc.perform(patch("/attendances/{id}/undo-late", only.id()).header("Authorization", ownerProfToken)).andExpect(status().isOk());
+        assertThat(occurrences(id)).isZero();
+        assertThat(statusOf(only.id())).isEqualTo(AttendanceStatus.SCHEDULED);
+        mvc.perform(patch("/attendances/{id}/no-show", only.id()).header("Authorization", ownerProfToken)).andExpect(status().isOk());
+        assertThat(occurrences(id)).isEqualTo(1);
+        assertThat(penaltyEventRepository.countByClientId(UUID.fromString(only.clientId()))).isZero();
+        assertThat(inWaiting(only.id())).isTrue();
+        cancel(only);
+    }
+
+    private int occurrences(UUID attendanceId) {
+        return jdbc.queryForObject("SELECT count(*) FROM client_absence WHERE attendance_id = ? AND type = 'NO_SHOW'", Integer.class, attendanceId);
+    }
+
+    @Test
     @Order(13)
     @DisplayName("no-show — 403 token CLIENT nao tem role PROFESSIONAL")
     void noShow_clientToken_403() throws Exception {

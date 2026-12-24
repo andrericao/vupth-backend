@@ -60,10 +60,14 @@ class PaymentGatewayServiceTest {
         user.setFirstName("Ana");
         user.setLastName("Cliente");
         a.setClient(new Client(user));
+        BaseUser proUser = new BaseUser();
+        proUser.setId(UUID.randomUUID());
+        a.setProfessional(new com.ospaulos.vupth.domain.professional.model.Professional(proUser));
         return a;
     }
 
     private void asaasAnswers() {
+        when(paymentAccounts.walletFor(any(), eq("SANDBOX"))).thenReturn(Optional.of("wallet-pro"));
         when(client.ensureCustomer(any(AsaasClient.Party.class), isNull())).thenReturn(new AsaasClient.Customer("cus_1", true));
         when(client.createCharge(eq("cus_1"), any(), eq("PIX"), anyString(), anyString(), any()))
                 .thenReturn(new AsaasClient.Charge("pay_1", "PENDING", new BigDecimal("30.90"), "PIX", "https://asaas/i/1", "ref"));
@@ -143,6 +147,7 @@ class PaymentGatewayServiceTest {
     @Test
     @DisplayName("o Asaas recusa: nao quebra, nao grava nada, fica o fluxo de sempre")
     void asaasFailure() {
+        when(paymentAccounts.walletFor(any(), eq("SANDBOX"))).thenReturn(Optional.of("wallet-pro"));
         when(client.ensureCustomer(any(AsaasClient.Party.class), isNull())).thenThrow(new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_REJECTED", "recusou"));
         Attendance a = attendance();
 
@@ -160,6 +165,7 @@ class PaymentGatewayServiceTest {
         a.setPaymentStatus(PaymentStatus.PENDING);
         a.setAsaasPaymentId("pay_1");
         when(repo.findById(a.getId())).thenReturn(Optional.of(a));
+        when(repo.lockById(a.getId())).thenReturn(Optional.of(a));
 
         assertThat(payments.onGatewayEvent(a.getId(), "pay_other", "RECEIVED", true)).as("outra cobranca").isFalse();
         assertThat(a.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
@@ -185,6 +191,7 @@ class PaymentGatewayServiceTest {
         PaymentService payments = new PaymentService(repo, mock(ClientPenaltyEventRepository.class), mock(UserRepository.class));
         Attendance a = attendance();
         when(repo.findById(a.getId())).thenReturn(Optional.of(a));
+        when(repo.lockById(a.getId())).thenReturn(Optional.of(a));
 
         payments.assertNoGatewayCharge(a.getId()); // ainda sem cobranca
         payments.assertNoGatewayCharge(UUID.randomUUID()); // atendimento que nao existe: so a referencia, sem erro
@@ -208,10 +215,27 @@ class PaymentGatewayServiceTest {
         Attendance a = attendance();
         org.springframework.test.util.ReflectionTestUtils.setField(a, "proReceives", proReceives == null ? null : new BigDecimal(proReceives));
         org.springframework.test.util.ReflectionTestUtils.setField(a, "discount", new BigDecimal(discount));
-        BaseUser proUser = new BaseUser();
-        proUser.setId(UUID.randomUUID());
-        a.setProfessional(new com.ospaulos.vupth.domain.professional.model.Professional(proUser));
         return a;
+    }
+
+    @Test
+    @DisplayName("DEC-413: sem conta de recebimento ativa nao nasce cobranca (o dinheiro iria inteiro para o app); a conta sozinha, sem o botao, tambem nao vale")
+    void withoutActiveAccountNoCharge() {
+        PaymentGatewayService on = gateway("k", SANDBOX, true);
+        Attendance a = attendanceOf("30.00", "0.00");
+        UUID pro = a.getProfessional().getId();
+
+        on.ensureCharge(a, new BigDecimal("32.90"));
+
+        assertThat(on.activeFor(pro)).isFalse();
+        assertThat(on.activeFor(null)).isFalse();
+        verifyNoInteractions(client);
+        assertThat(a.getAsaasPaymentId()).isNull();
+        assertThat(a.getAsaasSplitAmount()).isNull();
+
+        when(paymentAccounts.walletFor(pro, "SANDBOX")).thenReturn(Optional.of("wallet-pro"));
+        assertThat(on.activeFor(pro)).isTrue();
+        assertThat(gateway("k", SANDBOX, false).activeFor(pro)).as("botao desligado").isFalse();
     }
 
     @Test
