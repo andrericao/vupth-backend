@@ -73,6 +73,18 @@ public class ProfessionalPaymentService {
                 .toList());
     }
 
+    /** A soma das linhas de {@link #summary}, com os mesmos filtros (DEC-479). */
+    public record Totals(@com.fasterxml.jackson.annotation.JsonProperty("to_pay") java.math.BigDecimal toPay,
+                         @com.fasterxml.jackson.annotation.JsonProperty("paid") java.math.BigDecimal paid) {
+    }
+
+    @Transactional(readOnly = true)
+    public Totals totals(UUID campaignId, OffsetDateTime from, OffsetDateTime to) {
+        List<ProfessionalPaymentSummaryRow> rows = summary(campaignId, from, to);
+        return new Totals(rows.stream().map(ProfessionalPaymentSummaryRow::toPay).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add),
+                rows.stream().map(ProfessionalPaymentSummaryRow::paid).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add));
+    }
+
     /** A pagar agora x pago no periodo, por pessoa, de todas as campanhas ou de uma; quem tem mais a receber vem primeiro. */
     @Transactional(readOnly = true)
     public List<ProfessionalPaymentSummaryRow> summary(UUID campaignId, OffsetDateTime from, OffsetDateTime to) {

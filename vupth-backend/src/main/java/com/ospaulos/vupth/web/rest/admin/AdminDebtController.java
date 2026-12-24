@@ -49,6 +49,19 @@ public class AdminDebtController {
         return ResponseEntity.ok(debts.openRows());
     }
 
+    /** DEC-479: a soma das linhas de {@code /debts}, a divida real e a simulada em separado. */
+    public record Totals(@JsonProperty("real") BigDecimal real, @JsonProperty("simulated") BigDecimal simulated) {}
+
+    @GetMapping("/debts/totals")
+    public ResponseEntity<Totals> totals() {
+        List<Row> rows = debts.openRows();
+        return ResponseEntity.ok(new Totals(sum(rows, false), sum(rows, true)));
+    }
+
+    private static BigDecimal sum(List<Row> rows, boolean simulated) {
+        return rows.stream().filter(r -> r.simulated() == simulated).map(Row::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
     /** divida-detalhada-para-o-painel (DEC-420/427): o total do profissional separado, um item por atendimento, sem o cliente. */
     @GetMapping("/debts/{professionalId}")
     public ResponseEntity<DebtDetailService.Detail> detail(@PathVariable UUID professionalId) {

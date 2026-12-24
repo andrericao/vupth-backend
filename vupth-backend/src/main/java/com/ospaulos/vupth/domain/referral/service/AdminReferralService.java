@@ -103,6 +103,18 @@ public class AdminReferralService {
         return creditRepository.findPendingRelease().stream().map(row -> toResponse(row, today)).toList();
     }
 
+    /** O total a liberar e quantos premios (DEC-479). */
+    public record PendingTotals(@com.fasterxml.jackson.annotation.JsonProperty("total") java.math.BigDecimal total,
+                                @com.fasterxml.jackson.annotation.JsonProperty("credits") long credits) {
+    }
+
+    @Transactional(readOnly = true)
+    public PendingTotals pendingReleaseTotals() {
+        List<ReferralPayoutRow> rows = creditRepository.findPendingRelease();
+        return new PendingTotals(rows.stream().map(ReferralPayoutRow::amount).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add),
+                rows.stream().mapToLong(ReferralPayoutRow::credits).sum());
+    }
+
     /** O Andre manda: os premios travados da campanha (de uma pessoa, ou de todas) passam a valer no "a pagar". */
     public com.ospaulos.vupth.api.referral.dto.AdminReferralReleasedResponse release(UUID adminId, UUID campaignId, UUID userId) {
         OffsetDateTime now = OffsetDateTime.now();

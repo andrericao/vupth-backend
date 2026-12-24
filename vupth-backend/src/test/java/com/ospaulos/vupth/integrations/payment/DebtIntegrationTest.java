@@ -147,6 +147,17 @@ class DebtIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[?(@.professional_id=='" + professionalId + "' && @.simulated==false)]").isNotEmpty());
 
+            // DEC-479: os totais somam as linhas da lista
+            String debtRows = mvc.perform(get("/admin/debts").header("Authorization", admin.token())).andReturn().getResponse().getContentAsString();
+            String debtTotals = mvc.perform(get("/admin/debts/totals").header("Authorization", admin.token()))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            for (boolean simulated : new boolean[]{false, true}) {
+                java.util.List<Number> amounts = com.jayway.jsonpath.JsonPath.read(debtRows, "$[?(@.simulated==" + simulated + ")].amount");
+                Number total = com.jayway.jsonpath.JsonPath.read(debtTotals, simulated ? "$.simulated" : "$.real");
+                assertThat(total.doubleValue()).as("simulada: " + simulated)
+                        .isCloseTo(amounts.stream().mapToDouble(Number::doubleValue).sum(), org.assertj.core.data.Offset.offset(0.001));
+            }
+
             mvc.perform(post("/admin/debts/{id}/settle", professionalId).header("Authorization", admin.token()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.settled_amount").value(realDebt.doubleValue()));

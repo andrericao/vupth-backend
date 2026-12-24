@@ -29,10 +29,22 @@ public class AdminReferralCreditListService {
 
     public enum Status { LOCKED, TO_PAY, PAID }
 
-    public List<AdminReferralCreditRow> list(UUID campaignId, UUID personId, OffsetDateTime from, OffsetDateTime to, Status status,
-                                             boolean includeTest) {
-        StringBuilder where = new StringBuilder(" WHERE TRUE");
+    /** Os totais dos mesmos filtros, sem o teto de linhas da lista; premio de teste nunca conta (DEC-479). */
+    public record Totals(@com.fasterxml.jackson.annotation.JsonProperty("total") java.math.BigDecimal total,
+                         @com.fasterxml.jackson.annotation.JsonProperty("credits") long credits) {
+    }
+
+    public Totals totals(UUID campaignId, UUID personId, OffsetDateTime from, OffsetDateTime to, Status status) {
         List<Object> args = new ArrayList<>();
+        String where = where(campaignId, personId, from, to, status, false, args);
+        return jdbc.queryForObject("SELECT coalesce(sum(c.amount),0) AS total, count(*) AS credits FROM referral_credit c"
+                + " LEFT JOIN attendance a ON a.id = c.attendance_id" + where,
+                (rs, i) -> new Totals(rs.getBigDecimal("total"), rs.getLong("credits")), args.toArray());
+    }
+
+    private static String where(UUID campaignId, UUID personId, OffsetDateTime from, OffsetDateTime to, Status status, boolean includeTest,
+                                List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE TRUE");
         if (!includeTest) {
             where.append(" AND NOT c.test");
         }
@@ -60,6 +72,13 @@ public class AdminReferralCreditListService {
                 case LOCKED -> " AND c.paid_at IS NULL AND c.released_at IS NULL";
             });
         }
+        return where.toString();
+    }
+
+    public List<AdminReferralCreditRow> list(UUID campaignId, UUID personId, OffsetDateTime from, OffsetDateTime to, Status status,
+                                             boolean includeTest) {
+        List<Object> args = new ArrayList<>();
+        String where = where(campaignId, personId, from, to, status, includeTest, args);
         args.add(MAX_ROWS);
         return jdbc.query("""
                 SELECT c.id, c.campaign_id, cp.name AS campaign_name, a.professional_id,

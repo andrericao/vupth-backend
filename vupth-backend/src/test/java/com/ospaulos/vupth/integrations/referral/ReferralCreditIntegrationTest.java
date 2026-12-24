@@ -181,6 +181,22 @@ class ReferralCreditIntegrationTest {
                         .param("to", OffsetDateTime.now().minusDays(1).toString()).header("Authorization", admin))
                 .andExpect(jsonPath("$[0].generated").value(0));
 
+        // DEC-479: os totais das telas do painel, com os mesmos filtros das listas
+        totals(admin, "/admin/campaigns/balance/totals", campaignId).andExpect(jsonPath("$.credits").value(1))
+                .andExpect(jsonPath("$.generated").value(5.0)).andExpect(jsonPath("$.locked").value(5.0))
+                .andExpect(jsonPath("$.to_pay").value(0)).andExpect(jsonPath("$.paid").value(0));
+        totals(admin, "/admin/referrals/credits/totals", campaignId).andExpect(jsonPath("$.total").value(5.0))
+                .andExpect(jsonPath("$.credits").value(1));
+        mvc.perform(get("/admin/referrals/credits/totals").param("person_id", pro.id()).param("status", "PAID").header("Authorization", admin))
+                .andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.credits").value(0));
+        totals(admin, "/admin/referrals/pending-release/totals", campaignId)
+                .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(5.0)))
+                .andExpect(jsonPath("$.credits").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        for (String url : List.of("/admin/campaigns/balance/totals", "/admin/referrals/credits/totals", "/admin/referrals/pending-release/totals",
+                "/admin/referrals/payments/totals", "/admin/debts/totals")) {
+            mvc.perform(get(url).header("Authorization", pro.token())).andExpect(status().isForbidden());
+        }
+
         // lista-de-premios-no-painel: premio a premio, com quem cortou, o indicado e o estado
         mvc.perform(get("/admin/referrals/credits").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(status().isOk())
@@ -217,6 +233,7 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/credits").param("campaign_id", campaignId).param("include_test", "true")
                         .header("Authorization", admin))
                 .andExpect(jsonPath("$[0].test").value(true));
+        totals(admin, "/admin/referrals/credits/totals", campaignId).andExpect(jsonPath("$.total").value(0)); // o de teste nunca soma
         mvc.perform(get("/admin/campaigns/balance").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(jsonPath("$[0].credits").value(0))
                 .andExpect(jsonPath("$[0].generated").value(0));
@@ -371,7 +388,13 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments/summary").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(jsonPath(person + ".to_pay").value(hasItem(0)))
                 .andExpect(jsonPath(person + ".paid").value(hasItem(5.0)));
+        totals(admin, "/admin/referrals/payments/totals", campaignId).andExpect(jsonPath("$.to_pay").value(0))
+                .andExpect(jsonPath("$.paid").value(5.0));
         autoPayoutOnce(pro.id(), campaignId, admin);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions totals(String admin, String url, String campaignId) throws Exception {
+        return mvc.perform(get(url).param("campaign_id", campaignId).header("Authorization", admin)).andExpect(status().isOk());
     }
 
     @Autowired com.ospaulos.vupth.domain.referral.service.AutoPayoutService autoPayout;
