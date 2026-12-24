@@ -8,6 +8,7 @@ import com.ospaulos.vupth.domain.attendance.cut.CutRequestStatus;
 import com.ospaulos.vupth.domain.attendance.cut.repository.CutRequestRepository;
 import com.ospaulos.vupth.domain.attendance.cut.service.CutRequestService;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalIntervalRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType;
 import com.ospaulos.vupth.domain.shared.BusinessClock;
@@ -60,6 +61,7 @@ class RequestSlotTakenIntegrationTest {
     @Autowired CutRequestService cutRequestService;
     @Autowired AttendanceRepository attendanceRepository;
     @Autowired ProfessionalRepository professionalRepository;
+    @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
     @MockBean PushNotificationPublisher push;
     @MockBean QueueWebSocketPublisher ws;
 
@@ -74,6 +76,8 @@ class RequestSlotTakenIntegrationTest {
         proId = owner.id();
         storeId = TestUserUtils.becomeOwner(mvc, mapper, faker, proToken).id();
         TestUserUtils.becomeProfessional(mvc, mapper, faker, proToken, storeId, "Prof");
+        professionalIntervalRepository.deleteAll( // sem o almoco padrao, que daria 409 as 12:00
+                professionalIntervalRepository.findByProfessional_Id(UUID.fromString(proId)));
         serviceId = TestUserUtils.createServiceItem(mvc, mapper, storeId, proToken,
                 ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
         ana = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
