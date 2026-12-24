@@ -19143,6 +19143,44 @@
      ]
     },
     {
+     "name": "[ERRO] funcionario vinculado a loja de outro cria a sua -> 409 LEAVE_ESTABLISHMENT_FIRST (DEC-513)",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{s1_emp_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/quick-create",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\":\"Loja do funcionario\",\"serviceType\":\"BARBER\"}"
+      }
+     },
+     "response": [],
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('409', () => pm.response.to.have.status(409));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('LEAVE_ESTABLISHMENT_FIRST'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: register estranho (S1)",
      "request": {
       "method": "POST",
