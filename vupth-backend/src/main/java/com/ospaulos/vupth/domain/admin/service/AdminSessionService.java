@@ -3,6 +3,7 @@ package com.ospaulos.vupth.domain.admin.service;
 import com.ospaulos.vupth.domain.admin.exception.AdminTotpException;
 import com.ospaulos.vupth.domain.admin.model.AdminSession;
 import com.ospaulos.vupth.domain.admin.repository.AdminSessionRepository;
+import com.ospaulos.vupth.domain.refreshToken.repository.RefreshTokenRepository;
 import com.ospaulos.vupth.domain.setting.AppSettingService;
 import com.ospaulos.vupth.domain.user.model.BaseUser;
 import com.ospaulos.vupth.domain.user.repository.UserRepository;
@@ -50,7 +51,8 @@ public class AdminSessionService {
     private final AppSettingService settings;
     private final UserRepository users;
     private final JwtTokenProvider tokens;
-    private final com.ospaulos.vupth.infrastructure.security.jwt.token.RefreshTokenProvider loginSessions;
+    /** O repositorio, e nao o RefreshTokenProvider: ele ja depende desta classe, e o ciclo impede o servidor de subir. */
+    private final RefreshTokenRepository loginSessions;
     private final SecureRandom random = new SecureRandom();
 
     public record Opened(String refreshToken, long expiresIn) {}
@@ -138,7 +140,7 @@ public class AdminSessionService {
                 .ifPresent(s -> {
                     revoke(s, OffsetDateTime.now());
                     if (s.getLoginSessionId() != null) {
-                        loginSessions.endSession(s.getLoginSessionId());
+                        loginSessions.revokeBySessionId(s.getLoginSessionId());
                     }
                 });
     }
