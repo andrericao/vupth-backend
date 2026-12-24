@@ -28,6 +28,13 @@ public interface CutRequestService {
      */
     CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId);
 
+    /**
+     * O horario foi ocupado por outra pessoa (DEC-515). Pedido pendente que cruza com ele anda para depois, sem aviso, ate 10 min no
+     * total do que o cliente pediu; se nao couber, ou so couber antes, se encerra e o cliente e avisado. Os do proprio {@code clientId} ficam. Devolve
+     * quantos se encerraram.
+     */
+    int closeForTakenSlot(UUID professionalId, UUID clientId, java.time.OffsetDateTime start, int minutes);
+
     /** O servico foi apagado (DEC-507): recusa, com aviso, os pedidos pendentes com ele. Devolve quantos. */
     int refuseForRemovedService(UUID serviceItemId);
 
