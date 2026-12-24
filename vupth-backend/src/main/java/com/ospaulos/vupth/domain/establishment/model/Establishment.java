@@ -163,6 +163,11 @@ public class Establishment implements Serializable {
         foreignKey = @ForeignKey(name = "fk_establishment_owner"))
     private Owner owner;
 
+    /** O fuso da loja (DEC-519), para toda conta de dia e hora dela. */
+    public java.time.ZoneId zone() {
+        return BusinessClock.zoneOf(timeZone);
+    }
+
     public boolean addProfessional(Professional professional) {
             return professionals.add(professional);
     }
@@ -271,7 +276,7 @@ public class Establishment implements Serializable {
 
     /** Horario de hoje (dia da loja), ou {@code null} se nao configurada. */
     public DayHours todayHours() {
-        return getBusinessHours().on(BusinessClock.today());
+        return getBusinessHours().on(BusinessClock.today(zone()));
     }
 
     /** A proxima abertura do horario publicado (horario-na-listagem). So informacao. */
@@ -286,8 +291,8 @@ public class Establishment implements Serializable {
         if (!hours.isConfigured()) {
             return null;
         }
-        java.time.LocalDate today = BusinessClock.today();
-        LocalTime now = BusinessClock.nowTime();
+        java.time.LocalDate today = BusinessClock.today(zone());
+        LocalTime now = BusinessClock.nowTime(zone());
         for (int i = 0; i < 14; i++) {
             java.time.LocalDate date = today.plusDays(i);
             DayHours day = hours.on(date);
@@ -328,7 +333,7 @@ public class Establishment implements Serializable {
      * Nao configurada = qualquer hora vale.
      */
     public boolean isWithinBusinessHours(LocalTime t) {
-        return getBusinessHours().isWithin(BusinessClock.today(), t);
+        return getBusinessHours().isWithin(BusinessClock.today(zone()), t);
     }
 
     /**
@@ -336,7 +341,7 @@ public class Establishment implements Serializable {
      * madrugada de uma virada aberta na vespera)? Nao configurada = sempre dentro.
      */
     public boolean isWithinBusinessHours(OffsetDateTime at) {
-        return getBusinessHours().isWithin(BusinessClock.dateAt(at), BusinessClock.timeAt(at));
+        return getBusinessHours().isWithin(BusinessClock.dateAt(at, zone()), BusinessClock.timeAt(at, zone()));
     }
 
     /** Recebe cliente (fila, pedido de corte, agendamento)? Desativada, removida ou inativa, nao. */

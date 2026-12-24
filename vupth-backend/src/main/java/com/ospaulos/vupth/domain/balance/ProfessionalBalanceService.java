@@ -189,20 +189,25 @@ public class ProfessionalBalanceService {
     }
 
     /** O periodo pedido: dias inclusos, no fuso da loja; sem datas, o mes corrente. */
-    public record Period(LocalDate from, LocalDate to) {
+    public record Period(LocalDate from, LocalDate to, java.time.ZoneId zone) {
+        /** No fuso da operacao (bonificacao: campanha e pagamento do app). */
         public static Period of(LocalDate from, LocalDate to) {
-            LocalDate today = BusinessClock.today();
+            return of(from, to, null);
+        }
+
+        public static Period of(LocalDate from, LocalDate to, java.time.ZoneId zone) {
+            LocalDate today = BusinessClock.today(zone);
             LocalDate start = from != null ? from : (to != null ? to.withDayOfMonth(1) : today.withDayOfMonth(1));
             LocalDate end = to != null ? to : (from != null ? from.with(TemporalAdjusters.lastDayOfMonth()) : today.with(TemporalAdjusters.lastDayOfMonth()));
-            return start.isAfter(end) ? new Period(end, start) : new Period(start, end);
+            return start.isAfter(end) ? new Period(end, start, zone) : new Period(start, end, zone);
         }
 
         OffsetDateTime fromAt() {
-            return BusinessClock.at(from, LocalTime.MIDNIGHT);
+            return BusinessClock.at(from, LocalTime.MIDNIGHT, zone);
         }
 
         OffsetDateTime toAt() {
-            return BusinessClock.at(to.plusDays(1), LocalTime.MIDNIGHT);
+            return BusinessClock.at(to.plusDays(1), LocalTime.MIDNIGHT, zone);
         }
 
         boolean contains(OffsetDateTime at) {
@@ -216,9 +221,18 @@ public class ProfessionalBalanceService {
         return monday.plusDays(9);
     }
 
+    /** O fuso da loja (DEC-519): o extrato e o relatorio contam o mesmo dia. Opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository professionalRepository;
+
+    private java.time.ZoneId zoneOf(UUID professionalId) {
+        return professionalRepository == null ? null : professionalRepository.findById(professionalId)
+                .map(com.ospaulos.vupth.domain.professional.model.Professional::zone).orElse(null);
+    }
+
     @Transactional(readOnly = true)
     public Balance balance(UUID professionalId, LocalDate from, LocalDate to, Origin origin) {
-        Period period = Period.of(from, to);
+        Period period = Period.of(from, to, zoneOf(professionalId));
         List<Line> lines = lines(professionalId, period);
         BigDecimal services = sum(lines, Origin.SERVICE);
         BigDecimal bonus = sum(lines, Origin.BONUS);
@@ -240,7 +254,7 @@ public class ProfessionalBalanceService {
 
     @Transactional(readOnly = true)
     public Statement statement(UUID professionalId, LocalDate from, LocalDate to, Origin origin, Integer page, Integer size) {
-        Period period = Period.of(from, to);
+        Period period = Period.of(from, to, zoneOf(professionalId));
         // page/size fora da faixa: 422, como na vitrine
         com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage pg =
                 com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.from(page == null ? 0 : page, size);
