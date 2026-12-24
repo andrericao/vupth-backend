@@ -146,6 +146,20 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$[0].client_name").value(clientFirst))
                 .andExpect(jsonPath("$[0].finished_at").isNotEmpty())
                 .andExpect(jsonPath("$[0].test").value(false));
+        // DEC-479: a mesma Bonificacao, ja somada
+        mvc.perform(get("/referrals/me/bonus").header("Authorization", pro.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(5.0))
+                .andExpect(jsonPath("$.open").value(5.0))
+                .andExpect(jsonPath("$.pending_release").value(5.0))
+                .andExpect(jsonPath("$.to_receive").value(0))
+                .andExpect(jsonPath("$.received_in_period").value(0))
+                .andExpect(jsonPath("$.campaigns[0].campaign_id").value(campaignId))
+                .andExpect(jsonPath("$.campaigns[0].pending_release_count").value(1))
+                .andExpect(jsonPath("$.campaigns[0].payments.length()").value(0));
+        mvc.perform(get("/referrals/me/bonus").header("Authorization", client.token()))
+                .andExpect(jsonPath("$.campaigns.length()").value(0));
+        mvc.perform(get("/referrals/me/bonus")).andExpect(status().isUnauthorized());
         // o cliente nao recebeu premio: a lista dele e vazia
         mvc.perform(get("/referrals/me/credits").header("Authorization", client.token()))
                 .andExpect(status().isOk())
@@ -279,6 +293,17 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$[0].expected_on").doesNotExist())
                 .andExpect(jsonPath("$[0].paid_at").isNotEmpty());
         mvc.perform(get("/referrals/me/credits")).andExpect(status().isUnauthorized());
+        // DEC-479: pago, sai do aberto e entra no recebido do periodo e no dia do pagamento
+        mvc.perform(get("/referrals/me/bonus").header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.open").value(0))
+                .andExpect(jsonPath("$.received_in_period").value(5.0))
+                .andExpect(jsonPath("$.total").value(5.0))
+                .andExpect(jsonPath("$.campaigns[0].received").value(5.0))
+                .andExpect(jsonPath("$.campaigns[0].payments[0].amount").value(5.0));
+        mvc.perform(get("/referrals/me/bonus").param("dateFrom", "2020-01-01").param("dateTo", "2020-01-31")
+                        .header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.received_in_period").value(0))
+                .andExpect(jsonPath("$.campaigns[0].received").value(5.0));
         mvc.perform(get("/admin/referrals/payouts").header("Authorization", pro.token()))
                 .andExpect(status().isForbidden());
 
