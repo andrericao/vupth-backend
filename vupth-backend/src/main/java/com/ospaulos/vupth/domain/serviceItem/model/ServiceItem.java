@@ -87,6 +87,14 @@ public class ServiceItem {
     @Column(name = "rating_count", nullable = false)
     private long ratingCount = 0L;
 
+    /** Apagado dali para a frente (DEC-507): fora de toda lista de escolha; agendados, atendidos e historico continuam. */
+    @Column(name = "removed_at")
+    private java.time.OffsetDateTime removedAt;
+
+    public boolean isRemoved() {
+        return removedAt != null;
+    }
+
     @PrePersist
     public void prePersist() {
         if (estimatedMinutes == null) {
