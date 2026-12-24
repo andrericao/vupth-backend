@@ -354,6 +354,16 @@ public class PaymentService {
             return false;
         }
         String before = attendance.getAsaasStatus();
+        // estorno-pelo-aviso-do-asaas (DEC-488): o Asaas ja estornou e o app nao sabia (a resposta se perdeu, ou o estorno foi feito la).
+        // Grava como o estorno normal, sem chamar o Asaas. Aviso repetido, ou que chega depois da resposta, ja acha o estorno gravado.
+        // So o estorno total concluido: em andamento ou parcial, segue so o status.
+        if ("REFUNDED".equals(status) && attendance.getRefundedAt() == null && gateway != null) {
+            gateway.recordRefund(attendance, status);
+            // quitado a mao ("Recebi"): o que voltou foi o segundo pagamento, o do Asaas. Senao o motivo nao e conhecido: fica nulo
+            recordRefund(attendance, attendance.getPaymentStatus() == PaymentStatus.PAID && attendance.getPaymentMarkedBy() != null
+                    ? com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT : null);
+            return false;
+        }
         if (status != null) {
             attendance.setAsaasStatus(status);
         }
@@ -420,6 +430,11 @@ public class PaymentService {
                     "CHARGE_NOT_PAID", "A cobrança ainda não foi paga: ela se cancela, não se estorna.");
         }
         gateway.refundCharge(attendance);
+        return recordRefund(attendance, reason);
+    }
+
+    /** Os efeitos do estorno ja feito no Asaas, os mesmos pelo pedido do ADMIN e pelo aviso. {@code reason} nulo: motivo desconhecido. */
+    private RefundResult recordRefund(Attendance attendance, com.ospaulos.vupth.domain.payment.RefundReason reason) {
         attendance.setRefundedAt(java.time.OffsetDateTime.now(clock));
         attendance.setRefundReason(reason);
         if (reason != com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT) {

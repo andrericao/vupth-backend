@@ -204,6 +204,36 @@ class DebtIntegrationTest {
     }
 
     @Test
+    @DisplayName("estorno-pelo-aviso-do-asaas: o aviso que chega antes da resposta espera o estorno terminar e nao apaga o motivo")
+    void noticeBeforeTheAnswer() throws Exception {
+        shop();
+        Attendance paid = finishedAndReceived(PaymentMethod.PIX);
+        String charge = "pay_" + UUID.randomUUID();
+        paid.setAsaasPaymentId(charge);
+        paid.setAsaasStatus("RECEIVED");
+        attendanceRepository.save(paid);
+        var asked = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            asked.countDown();
+            Thread.sleep(700); // a resposta demora; o aviso chega neste meio-tempo
+            return "REFUNDED";
+        }).when(asaas).refund(charge);
+
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var refund = pool.submit(() -> paymentService.refund(paid.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED));
+            assertThat(asked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            paymentService.onGatewayEvent(paid.getId(), charge, "REFUNDED", false);
+            refund.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        Attendance after = attendanceRepository.findById(paid.getId()).orElseThrow();
+        assertThat(after.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED);
+        assertThat(after.getPaymentStatus()).isEqualTo(com.ospaulos.vupth.domain.payment.PaymentStatus.REFUNDED);
+    }
+
+    @Test
     @DisplayName("abatimento-da-divida (DEC-343): reservado nao conta no saldo; pago pelo Asaas abate ate R$ 5; estornado, a divida volta")
     void abatementLifecycle() throws Exception {
         shop();
