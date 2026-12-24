@@ -2,6 +2,7 @@ package com.ospaulos.vupth.domain.report.service.impl;
 
 import com.ospaulos.vupth.api.report.dto.response.EstablishmentReportResponse;
 import com.ospaulos.vupth.api.report.dto.response.ProfessionalReportResponse;
+import com.ospaulos.vupth.api.report.dto.response.ReportParcels;
 import com.ospaulos.vupth.api.report.dto.response.WorkdayResponse;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
@@ -161,7 +162,17 @@ public class ReportServiceImpl implements ReportService {
                 attendanceRepository.findFinishedLateByProfessionalBetween(
                         professional.getId(), from(dateFrom), to(dateTo)).size(),
                 receipts.receives(), receipts.fees(), receipts.debt(), receipts.simulatedDebt(), receipts.cuts(),
-                receipts.toReceive(), receipts.toPay(), receipts.toReceive().subtract(receipts.toPay()));
+                receipts.toReceive(), receipts.toPay(), receipts.toReceive().subtract(receipts.toPay()),
+                ReportParcels.sum(receipts.cuts().stream().map(ProfessionalReportResponse.Cut::parcels).toList()),
+                ReportParcels.sum(receipts.cuts().stream().filter(ProfessionalReportResponse.Cut::paid)
+                        .map(ProfessionalReportResponse.Cut::parcels).toList()),
+                debtSide(receipts.cuts(), 1), debtSide(receipts.cuts(), -1));
+    }
+
+    /** {@code side} 1: a divida dos cortes por fora; -1: o abatido (negativo em pending_debt), devolvido positivo. */
+    private static BigDecimal debtSide(List<ProfessionalReportResponse.Cut> cuts, int side) {
+        return cuts.stream().map(ProfessionalReportResponse.Cut::pendingDebt).filter(d -> d.signum() == side).map(BigDecimal::abs)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private record Receipts(BigDecimal receives, BigDecimal fees, BigDecimal debt, BigDecimal simulatedDebt,
@@ -201,7 +212,10 @@ public class ReportServiceImpl implements ReportService {
                                     feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active))),
                     a.isPaymentDeclared(), a.getPaymentContestedAt() != null,
                     com.ospaulos.vupth.domain.campaign.service.CampaignCut.nameOf(campaignNames, a),
-                    com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a));
+                    com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a),
+                    ReportParcels.of(a, penalty, feeService == null || a.getProfessional() == null
+                            || feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active)),
+                    a.getEffectivePaymentStatus() == com.ospaulos.vupth.domain.payment.PaymentStatus.PAID);
         }).toList();
         // DEC-127: "a receber" = o repasse do app ainda nao pago (coupon_credit aberto); "a pagar" = a divida real aberta
         BigDecimal toReceive = finished.isEmpty() ? BigDecimal.ZERO
