@@ -334,7 +334,7 @@ public class ProfessionalIntervalService {
     }
 
     /** Hoje na loja do profissional (DEC-519). */
-    @Transactional(readOnly = true)
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public LocalDate today(UUID professionalId) {
         return BusinessClock.today(zoneOf(professionalId));
     }
