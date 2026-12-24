@@ -203,6 +203,7 @@ class AppFeatureIntegrationTest {
                 .andExpect(jsonPath("$.fees_active").value(false));
 
         // DEC-331: o botao do Asaas ligado (a cobranca de verdade nao sai no teste)
+        activeAccount(pro.id());
         org.mockito.Mockito.doNothing().when(gateway).ensureCharge(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.doReturn(true).when(gateway).connected();
         org.mockito.Mockito.doReturn(OffsetDateTime.now()).when(gateway).stateChangedAt();
@@ -322,11 +323,28 @@ class AppFeatureIntegrationTest {
         mvc.perform(get("/features/articles")).andExpect(jsonPath("$", empty()));
     }
 
+    @Autowired com.ospaulos.vupth.domain.payment.repository.PaymentAccountRepository paymentAccounts;
+
+    /** DEC-413: a chave de taxa so vale para quem tem a conta de recebimento ativa. */
+    private void activeAccount(String userId) {
+        paymentAccounts.save(new com.ospaulos.vupth.domain.payment.model.PaymentAccount(UUID.fromString(userId), "acc_" + userId,
+                "wallet_" + userId, gateway.mode(), "v1", OffsetDateTime.now(), "ip", true));
+        accountsOpened.add(UUID.fromString(userId));
+    }
+
+    private final java.util.List<UUID> accountsOpened = new java.util.ArrayList<>();
+
+    @org.junit.jupiter.api.AfterEach
+    void closeAccounts() {
+        accountsOpened.forEach(paymentAccounts::deleteById);
+    }
+
     @Test
     @DisplayName("DEC-331: asaas_split e profissional_paga_taxa seguem o botao do Asaas; fora de Recursos; mudar da 404")
     void followAsaasButton() throws Exception {
         String admin = adminWithTotp().token();
-        String other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        var otherUser = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String other = otherUser.token();
         jdbc.update("UPDATE app_feature SET enabled = TRUE, percent = 100 WHERE feature_key IN ('asaas_split', 'profissional_paga_taxa')");
 
         // a regra gravada nao vale mais: desligado o Asaas, nada
@@ -339,8 +357,10 @@ class AppFeatureIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("APP_FEATURE_NOT_FOUND"));
 
-        // ligado: as duas valem para todos, e o artigo da taxa aparece para o profissional
+        // ligado: as duas valem para quem tem a conta ativa (DEC-413), e o artigo da taxa aparece para o profissional
         org.mockito.Mockito.doReturn(true).when(gateway).connected();
+        mine(other).andExpect(jsonPath("$.enabled", empty()));
+        activeAccount(otherUser.id());
         mine(other).andExpect(jsonPath("$.enabled", containsInAnyOrder("asaas_split", "profissional_paga_taxa")));
         mvc.perform(get("/features/articles"))
                 .andExpect(jsonPath("$[?(@.key=='profissional_paga_taxa')].release").value(contains("ALL")))

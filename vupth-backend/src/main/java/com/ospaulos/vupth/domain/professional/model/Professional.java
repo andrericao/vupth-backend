@@ -125,6 +125,7 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     private List<ProfessionalInterval> intervals = new ArrayList<>();
 
     @OneToMany(mappedBy = "professional", cascade = CascadeType.ALL)
+    @org.hibernate.annotations.SQLRestriction("removed_at IS NULL") // DEC-507: o apagado so aparece no historico
     private List<ServiceItem> services = new ArrayList<>();
 
     /**

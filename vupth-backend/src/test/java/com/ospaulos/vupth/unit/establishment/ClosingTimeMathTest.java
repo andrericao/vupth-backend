@@ -200,6 +200,15 @@ class ClosingTimeMathTest {
         }
 
         @Test
+        @DisplayName("domingo fechado que abriu so hoje, 18:00 as 02:00 (DEC-473): fecha sozinha na segunda as 02:00")
+        void closedDayOpenedPastMidnight() {
+            Establishment e = weekly(Map.of(LocalDate.of(2026, 7, 26), DayHours.open(wall(18, 0), wall(2, 0))));
+            assertThat(ClosingTimeMath.nextClosingInstant(e, at(26, 19, 0))).isEqualTo(at(27, 2, 0));
+            assertThat(ClosingTimeMath.isJustAfterClosing(e, at(27, 1, 0), HORIZON)).isFalse();
+            assertThat(ClosingTimeMath.isJustAfterClosing(e, at(27, 2, 10), HORIZON)).isTrue();
+        }
+
+        @Test
         @DisplayName("excecao fechada na sexta: o proximo fechamento depois de quinta e o de sabado")
         void closedException() {
             Establishment e = weekly(Map.of(LocalDate.of(2026, 7, 24), DayHours.closedDay()));

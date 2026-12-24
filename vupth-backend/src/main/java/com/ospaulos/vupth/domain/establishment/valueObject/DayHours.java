@@ -94,7 +94,7 @@ public record DayHours(boolean closed, LocalTime opens, LocalTime closes) {
     }
 
     /** A hora {@code t} deste mesmo dia esta dentro? (a madrugada de uma virada e do dia seguinte) */
-    boolean coversSameDay(LocalTime t) {
+    public boolean coversSameDay(LocalTime t) {
         if (closed) return false;
         if (isAllDay()) return true;
         if (crossesMidnight()) return !t.isBefore(opens);
@@ -102,7 +102,7 @@ public record DayHours(boolean closed, LocalTime opens, LocalTime closes) {
     }
 
     /** A hora {@code t} do dia SEGUINTE ainda esta dentro (madrugada de uma virada)? */
-    boolean spillsInto(LocalTime t) {
+    public boolean spillsInto(LocalTime t) {
         return crossesMidnight() && t.isBefore(closes);
     }
 }

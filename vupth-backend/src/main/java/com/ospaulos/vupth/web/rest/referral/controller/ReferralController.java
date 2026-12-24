@@ -23,6 +23,7 @@ public class ReferralController {
     private final ReferralService referralService;
     private final com.ospaulos.vupth.domain.referral.service.ProfessionalPaymentService paymentService;
     private final com.ospaulos.vupth.domain.referral.service.ReferralCreditListService referralCreditListService;
+    private final com.ospaulos.vupth.domain.referral.service.ReferralBonusService bonusService;
 
     @GetMapping("/me")
     public ResponseEntity<ReferralMeResponse> me(@RequestParam(required = false) Integer page,
@@ -45,6 +46,17 @@ public class ReferralController {
     public ResponseEntity<java.util.List<com.ospaulos.vupth.api.referral.dto.ReferralCreditItemResponse>> credits(
             @AuthenticationPrincipal UserDetailsImpl principal) {
         return ResponseEntity.ok(referralCreditListService.credits(principal.getUserId()));
+    }
+
+    /** totais-de-dinheiro-prontos (DEC-479): a Bonificacao ja somada, no total e por campanha; sem datas, o mes corrente. */
+    @GetMapping("/me/bonus")
+    public ResponseEntity<com.ospaulos.vupth.api.referral.dto.ReferralBonusResponse> bonus(
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate dateFrom,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate dateTo,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.ok(bonusService.bonus(principal.getUserId(), dateFrom, dateTo));
     }
 
     @PostMapping("/claim")

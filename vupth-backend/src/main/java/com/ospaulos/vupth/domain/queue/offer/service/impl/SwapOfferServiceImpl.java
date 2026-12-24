@@ -162,6 +162,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         if (serviceItems.size() != request.serviceItemIds().size()) {
             throw new ServiceItemNotFoundException();
         }
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
         // Invariante servico<->profissional (BUG8c, mesma do createAttendance): todo item e do prof.
         for (ServiceItem item : serviceItems) {
             if (item.getProfessional() == null
