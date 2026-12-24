@@ -8865,6 +8865,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (fit_front_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{fit_front_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "create attendance da frente",
      "event": [
       {
@@ -9250,6 +9289,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (intent_err_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{intent_err_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "create intencao viavel (targetTime futuro) -> 201",
@@ -20064,6 +20142,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (cut_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "cliente solicita corte para amanha -> 201 PENDING, vence no horario pedido",
      "event": [
       {
@@ -21014,6 +21131,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (sa_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "agenda publica: prof sem semana -> D+3 nao liberado e sem folga (o Client mostra Solicitar)",
@@ -22858,6 +23014,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (ps_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ps_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "fatia 3: prof WORKING (voltar de Fora NAO reabre a fila — 09/09)",
      "event": [
       {
@@ -23943,6 +24138,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (so_owner_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_owner_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: quick-create loja (C13)",
      "event": [
       {
@@ -24246,6 +24480,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (so_a_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: register cliente B (C13)",
      "event": [
       {
@@ -24320,6 +24593,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (so_b_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "setup: cliente A entra na fila (1o lugar) -> 201",
@@ -25316,6 +25628,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (so_c_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_c_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "[ERRO] C publica de fora com direction LATER -> 422",
@@ -28017,6 +28368,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (da_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{da_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "setup: cliente entra na fila -> 201",
