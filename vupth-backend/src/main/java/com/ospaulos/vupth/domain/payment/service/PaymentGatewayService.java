@@ -104,6 +104,14 @@ public class PaymentGatewayService {
     }
 
     /**
+     * gatilho-conta-ativa (DEC-413): o Asaas vale para este profissional? So ligado e com a conta de recebimento ativa no mesmo modo.
+     * Sem ela, e como sem gateway (DEC-411): sem cobranca, tudo vai direto a ele, sem taxa nem divida.
+     */
+    public boolean activeFor(java.util.UUID professionalId) {
+        return professionalId != null && connected() && paymentAccounts.walletFor(professionalId, mode()).isPresent();
+    }
+
+    /**
      * Sem CPF nao abre nem recebe cliente (DEC-163/164, DEC-273): so com o Asaas REAL ligado, a partir da <b>meia-noite</b> (fuso da
      * loja) do dia em que o aviso de 7 dias acaba — no dia X a loja ou o profissional sem CPF ja nao abre.
      */
@@ -170,6 +178,11 @@ public class PaymentGatewayService {
     public void ensureCharge(Attendance attendance, BigDecimal amount) {
         if (attendance.getAsaasPaymentId() != null || !connected() || attendance.getClient() == null
                 || amount == null || amount.compareTo(MIN_CHARGE) < 0) {
+            return;
+        }
+        if (attendance.getProfessional() == null || !activeFor(attendance.getProfessional().getId())) {
+            // DEC-413: sem conta ativa a cobranca iria inteira para o app; fica o Pix direto ao profissional
+            log.info("[Gateway] profissional sem conta ativa — fica o fluxo de sempre (attendance={})", attendance.getId());
             return;
         }
         // BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro
