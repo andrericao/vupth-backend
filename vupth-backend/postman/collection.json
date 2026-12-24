@@ -31045,6 +31045,15 @@
        "script": {
         "type": "text/javascript",
         "exec": [
+         "// DEC-479: os totais prontos fecham com as partes.",
+         "pm.test('totais prontos do saldo', () => {",
+         "  const b = pm.response.json();",
+         "  const c = (v) => Math.round(Number(v) * 100);",
+         "  pm.expect(c(b.services_to_receive) + c(b.bonus_to_receive)).to.eql(c(b.to_receive));",
+         "  pm.expect(c(b.services) + c(b.services_to_receive)).to.eql(c(b.services_total));",
+         "  pm.expect(c(b.bonus) + c(b.bonus_to_receive)).to.eql(c(b.bonus_total));",
+         "  pm.expect(c(b.to_receive) - c(b.to_pay)).to.eql(c(b.net));",
+         "});",
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const b = pm.response.json();",
          "pm.test(\"periodo pedido\", () => { pm.expect(b.date_from).to.eql(\"2026-12-01\"); pm.expect(b.date_to).to.eql(\"2026-12-07\"); });",
