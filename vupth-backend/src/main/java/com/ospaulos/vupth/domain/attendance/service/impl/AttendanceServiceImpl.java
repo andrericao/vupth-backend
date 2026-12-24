@@ -589,7 +589,8 @@ public class AttendanceServiceImpl implements AttendanceService {
                 establishment != null ? establishment.getId() : null,
                 projectedQueueEnd(professional),
                 establishment != null ? establishment.todayOpens() : null,
-                establishment != null ? establishment.todayCloses() : null);
+                establishment != null ? establishment.todayCloses() : null,
+                establishment != null ? establishment.getTimeZone() : null);
     }
 
     @Override
@@ -1727,7 +1728,8 @@ public class AttendanceServiceImpl implements AttendanceService {
                 elapsedOnlyServiceMinutes,
                 pausedMinutes,
                 totalElapsedMinutes,
-                remainingMinutes);
+                remainingMinutes,
+                attendance.getEstablishment().getTimeZone());
     }
 
     @Override
@@ -1775,7 +1777,8 @@ public class AttendanceServiceImpl implements AttendanceService {
                 elapsedOnlyServiceMinutes,
                 pausedMinutes,
                 totalElapsedMinutes,
-                remainingMinutes);
+                remainingMinutes,
+                attendance.getEstablishment().getTimeZone());
     }
 
     @Override
