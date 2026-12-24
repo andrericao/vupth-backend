@@ -202,61 +202,27 @@ class ProfessionalServiceImplCoverageTest {
     }
 
     @Nested
-    @DisplayName("markAttendanceLate — 3o atraso marcado a mao: vai para o fim da fila")
+    @DisplayName("markAttendanceLate — no 3o atraso sai da fila tambem pelo /late (DEC-499)")
     class ThirdLate {
 
         @Test
-        @DisplayName("vai para depois do ultimo e volta a SCHEDULED")
-        void movesToEnd() {
-            OffsetDateTime now = OffsetDateTime.now();
-            Attendance last = waiting(UUID.randomUUID(), now.plusMinutes(30));
+        @DisplayName("no 3o vira REMOVED (a loja tirando) e a fila e recalculada sem ele")
+        void leavesTheQueue() {
             loadAttendanceAndProfessional();
-            when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professionalId, establishmentId))
-                    .thenReturn(List.of(attendance))
-                    .thenReturn(List.of(attendance, last));
-            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any(), eq(false)))
+            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any()))
                     .thenReturn(LateArrivalService.LATES_PER_PENALTY);
 
             professionalService.markAttendanceLate(professionalId, attendanceId);
 
-            assertThat(attendance.getScheduledTime()).isEqualTo(last.getScheduledTime().plusMinutes(1));
-            assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.SCHEDULED);
-        }
-
-        @Test
-        @DisplayName("ja e o ultimo: fica onde esta")
-        void alreadyLast() {
-            OffsetDateTime original = attendance.getScheduledTime();
-            loadAttendanceAndProfessional();
-            when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professionalId, establishmentId))
-                    .thenReturn(List.of(attendance));
-            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any(), eq(false)))
-                    .thenReturn(LateArrivalService.LATES_PER_PENALTY);
-
-            professionalService.markAttendanceLate(professionalId, attendanceId);
-
-            assertThat(attendance.getScheduledTime()).isEqualTo(original);
-            assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.SCHEDULED);
-        }
-
-        @Test
-        @DisplayName("fila vazia: nada a mover")
-        void emptyQueue() {
-            OffsetDateTime original = attendance.getScheduledTime();
-            loadAttendanceAndProfessional();
-            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any(), eq(false)))
-                    .thenReturn(LateArrivalService.LATES_PER_PENALTY);
-
-            professionalService.markAttendanceLate(professionalId, attendanceId);
-
-            assertThat(attendance.getScheduledTime()).isEqualTo(original);
+            assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.REMOVED);
+            verify(queueService).updateQueueEstimates(professional);
         }
 
         @Test
         @DisplayName("antes do 3o atraso (1o e 2o) continua na fila, como LATE")
         void beforeThirdStaysInTheQueue() {
             loadAttendanceAndProfessional();
-            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any(), eq(false))).thenReturn(2);
+            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any())).thenReturn(2);
 
             professionalService.markAttendanceLate(professionalId, attendanceId);
 
@@ -281,7 +247,7 @@ class ProfessionalServiceImplCoverageTest {
         void thirdNoShowRemoves() {
             firstInQueueAndAvailable();
             attendance.setClient(new com.ospaulos.vupth.domain.client.model.Client());
-            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any(), eq(true)))
+            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any()))
                     .thenReturn(LateArrivalService.LATES_PER_PENALTY);
 
             professionalService.markNoShow(professionalId, attendanceId);
@@ -294,7 +260,7 @@ class ProfessionalServiceImplCoverageTest {
         @DisplayName("no 1o e no 2o 'Nao chegou' ele so cai uma posicao, como atrasado")
         void earlierNoShowsKeepHim() {
             firstInQueueAndAvailable();
-            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any(), eq(true))).thenReturn(1);
+            when(lateArrivalService.registerLate(eq(attendance), eq(professional), any())).thenReturn(1);
 
             professionalService.markNoShow(professionalId, attendanceId);
 
