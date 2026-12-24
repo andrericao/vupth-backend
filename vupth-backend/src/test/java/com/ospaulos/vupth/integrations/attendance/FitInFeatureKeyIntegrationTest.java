@@ -162,4 +162,88 @@ class FitInFeatureKeyIntegrationTest {
         assertThat(a.getAmountDue()).as("o cliente paga o corte mais o adicional").isEqualByComparingTo(
                 a.getTotalValue().subtract(a.getDiscount()).add(new BigDecimal("15.01")));
     }
+
+    private String newClient() throws Exception {
+        return TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+    }
+
+    private String ask(String token) throws Exception {
+        MvcResult create = mvc.perform(post("/attendances/fit-in-requests").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", token).content(body("10.00"))).andReturn();
+        assertThat(create.getResponse().getStatus()).isBetween(200, 201);
+        return new JSONObject(create.getResponse().getContentAsString()).getString("id");
+    }
+
+    private MvcResult act(String id, String verb, String token) throws Exception {
+        var request = put("/attendances/fit-in-requests/{id}/{verb}", id, verb).header("Authorization", token);
+        return mvc.perform("counter".equals(verb)
+                ? request.contentType(MediaType.APPLICATION_JSON).content("{\"extra\":20.00}") : request).andReturn();
+    }
+
+    private void expect(MvcResult result, int status, String key, String value) throws Exception {
+        assertThat(result.getResponse().getStatus()).isEqualTo(status);
+        assertThat(new JSONObject(result.getResponse().getContentAsString()).getString(key)).isEqualTo(value);
+    }
+
+    @Test
+    @Order(3)
+    @DisplayName("contraproposta: passa a vez ao cliente, que aceita o valor novo; quem nao tem a vez, 409; de fora, 404")
+    void counterThenClientAccepts() throws Exception {
+        setKey(true);
+        String client = newClient();
+        String id = ask(client);
+        expect(act(id, "counter", client), 409, "code", "FIT_IN_NOT_YOUR_TURN");
+        expect(act(id, "accept", newClient()), 404, "code", "FIT_IN_NOT_FOUND");
+        expect(act(id, "counter", proToken), 200, "status", "COUNTERED");
+        expect(act(id, "accept", proToken), 409, "code", "FIT_IN_NOT_YOUR_TURN");
+        MvcResult accepted = act(id, "accept", client);
+        expect(accepted, 200, "status", "ACCEPTED");
+        String attendance = new JSONObject(accepted.getResponse().getContentAsString()).getString("attendance_id");
+        assertThat(attendanceRepository.findById(UUID.fromString(attendance)).orElseThrow().getFitInExtra()).isEqualByComparingTo("20.00");
+        expect(act(id, "cancel", client), 409, "code", "FIT_IN_CLOSED");
+    }
+
+    @Test
+    @Order(4)
+    @DisplayName("so o profissional recusa e so o cliente cancela; depois de fechado, 409 e nenhum atendimento")
+    void declineAndCancel() throws Exception {
+        setKey(true);
+        long before = attendanceRepository.count();
+        String client = newClient();
+        String id = ask(client);
+        expect(act(id, "decline", client), 409, "code", "FIT_IN_NOT_YOUR_TURN");
+        expect(act(id, "cancel", proToken), 409, "code", "FIT_IN_NOT_YOUR_TURN");
+        expect(act(id, "decline", proToken), 200, "status", "DECLINED");
+        expect(act(id, "accept", proToken), 409, "code", "FIT_IN_CLOSED");
+        String second = ask(client);
+        expect(act(second, "cancel", client), 200, "status", "CANCELLED");
+        expect(act(second, "accept", proToken), 409, "code", "FIT_IN_CLOSED");
+        assertThat(attendanceRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("aceitar quatro vezes ao mesmo tempo -> um 200, tres 409, um atendimento so")
+    void acceptTogether() throws Exception {
+        setKey(true);
+        long before = attendanceRepository.count();
+        String id = ask(newClient());
+        java.util.concurrent.Callable<Integer> accept = () -> act(id, "accept", proToken).getResponse().getStatus();
+        assertThat(together(List.of(accept, accept, accept, accept))).containsExactly(200, 409, 409, 409);
+        assertThat(attendanceRepository.count()).isEqualTo(before + 1);
+    }
+
+    /** Dispara todos juntos e devolve os status, em ordem crescente. */
+    private static List<Integer> together(List<java.util.concurrent.Callable<Integer>> calls) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(calls.size());
+        try {
+            List<Integer> statuses = new java.util.ArrayList<>();
+            for (var f : pool.invokeAll(calls)) {
+                statuses.add(f.get());
+            }
+            return statuses.stream().sorted().toList();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

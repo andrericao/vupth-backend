@@ -69,6 +69,31 @@ class ReferralCreditIntegrationTest {
                 OffsetDateTime.now().minusHours(1), OffsetDateTime.now().plusDays(28));
     }
 
+    /** Dois administradores marcam o mesmo premio como pago juntos: um paga, o outro recebe 404, e o historico ganha uma linha so. */
+    private void twoAdminsPayOnce(String proId, String campaignId, String admin) throws Exception {
+        String other = adminToken();
+        jdbc.update("UPDATE referral_credit SET paid_at = NULL WHERE campaign_id = ?", UUID.fromString(campaignId));
+        String count = "SELECT count(*) FROM professional_payment WHERE campaign_id = ?";
+        Integer before = jdbc.queryForObject(count, Integer.class, UUID.fromString(campaignId));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var taps = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (String token : List.of(admin, other)) {
+                taps.add(pool.submit(() -> {
+                    start.await();
+                    return mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", campaignId, proId).header("Authorization", token))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            assertThat(List.of(taps.get(0).get(), taps.get(1).get())).containsExactlyInAnyOrder(200, 404);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject(count, Integer.class, UUID.fromString(campaignId))).isEqualTo(before + 1);
+    }
+
     private void cut(String profId, String establishmentId, String clientId, String clientToken, String profToken,
                      List<UUID> items) throws Exception {
         AttendanceRequest request = new AttendanceRequest(UUID.fromString(profId), UUID.fromString(establishmentId),
@@ -142,9 +167,26 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$[0].amount").value(5.0))
                 .andExpect(jsonPath("$[0].share").value("REFERRER"))
                 .andExpect(jsonPath("$[0].status").value("LOCKED"))
+                .andExpect(jsonPath("$[0].expected_on").doesNotExist())
+                .andExpect(jsonPath("$[0].campaign_starts_at").isNotEmpty())
+                .andExpect(jsonPath("$[0].campaign_ends_at").isNotEmpty())
                 .andExpect(jsonPath("$[0].client_name").value(clientFirst))
                 .andExpect(jsonPath("$[0].finished_at").isNotEmpty())
                 .andExpect(jsonPath("$[0].test").value(false));
+        // DEC-479: a mesma Bonificacao, ja somada
+        mvc.perform(get("/referrals/me/bonus").header("Authorization", pro.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(5.0))
+                .andExpect(jsonPath("$.open").value(5.0))
+                .andExpect(jsonPath("$.pending_release").value(5.0))
+                .andExpect(jsonPath("$.to_receive").value(0))
+                .andExpect(jsonPath("$.received_in_period").value(0))
+                .andExpect(jsonPath("$.campaigns[0].campaign_id").value(campaignId))
+                .andExpect(jsonPath("$.campaigns[0].pending_release_count").value(1))
+                .andExpect(jsonPath("$.campaigns[0].payments.length()").value(0));
+        mvc.perform(get("/referrals/me/bonus").header("Authorization", client.token()))
+                .andExpect(jsonPath("$.campaigns.length()").value(0));
+        mvc.perform(get("/referrals/me/bonus")).andExpect(status().isUnauthorized());
         // o cliente nao recebeu premio: a lista dele e vazia
         mvc.perform(get("/referrals/me/credits").header("Authorization", client.token()))
                 .andExpect(status().isOk())
@@ -226,6 +268,10 @@ class ReferralCreditIntegrationTest {
         mvc.perform(post("/admin/referrals/release").header("Authorization", admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"campaign_id\":\"" + campaignId + "\"}"))
                 .andExpect(status().isOk());
+        // a resposta se perdeu e o Painel tocou de novo (DEC-488): recusado, e o a receber nao dobra
+        mvc.perform(post("/admin/referrals/release").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"campaign_id\":\"" + campaignId + "\"}"))
+                .andExpect(status().isNotFound());
         mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.pending_release").value(0))
                 .andExpect(jsonPath("$.to_receive").value(5.0));
@@ -235,7 +281,9 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/referrals/me/credits").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].status").value("TO_PAY"))
-                .andExpect(jsonPath("$[0].released_at").isNotEmpty());
+                .andExpect(jsonPath("$[0].released_at").isNotEmpty())
+                .andExpect(jsonPath("$[0].expected_on").value(com.ospaulos.vupth.domain.balance.ProfessionalBalanceService
+                        .payoutWednesday(java.time.OffsetDateTime.now()).toString()));
 
         // O painel ve o que pagar, paga a mao e marca; o "a receber" zera
         String row = "$[?(@.beneficiary_id == '" + pro.id() + "')]";
@@ -273,8 +321,20 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath("$[0].generated").value(5.0));
         mvc.perform(get("/referrals/me/credits").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$[0].status").value("PAID"))
+                .andExpect(jsonPath("$[0].expected_on").doesNotExist())
                 .andExpect(jsonPath("$[0].paid_at").isNotEmpty());
         mvc.perform(get("/referrals/me/credits")).andExpect(status().isUnauthorized());
+        // DEC-479: pago, sai do aberto e entra no recebido do periodo e no dia do pagamento
+        mvc.perform(get("/referrals/me/bonus").header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.open").value(0))
+                .andExpect(jsonPath("$.received_in_period").value(5.0))
+                .andExpect(jsonPath("$.total").value(5.0))
+                .andExpect(jsonPath("$.campaigns[0].received").value(5.0))
+                .andExpect(jsonPath("$.campaigns[0].payments[0].amount").value(5.0));
+        mvc.perform(get("/referrals/me/bonus").param("dateFrom", "2020-01-01").param("dateTo", "2020-01-31")
+                        .header("Authorization", pro.token()))
+                .andExpect(jsonPath("$.received_in_period").value(0))
+                .andExpect(jsonPath("$.campaigns[0].received").value(5.0));
         mvc.perform(get("/admin/referrals/payouts").header("Authorization", pro.token()))
                 .andExpect(status().isForbidden());
 
@@ -354,6 +414,7 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath(person + ".to_pay").value(hasItem(0)))
                 .andExpect(jsonPath(person + ".paid").value(hasItem(5.0)));
         autoPayoutOnce(pro.id(), campaignId, admin);
+        twoAdminsPayOnce(pro.id(), campaignId, admin);
     }
 
     @Autowired com.ospaulos.vupth.domain.referral.service.AutoPayoutService autoPayout;

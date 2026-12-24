@@ -96,6 +96,7 @@ class PaymentServiceTest {
         a.setPaymentStatus(payment);
         a.setEndTime(OffsetDateTime.now());
         when(attendanceRepository.findById(a.getId())).thenReturn(Optional.of(a));
+        when(attendanceRepository.lockById(a.getId())).thenReturn(Optional.of(a));
         return a;
     }
 
@@ -289,17 +290,70 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("estorno-pelo-aviso-do-asaas: o aviso grava o estorno com o efeito do normal, uma vez so, sem chamar o Asaas")
+    void gatewayNoticeRecordsTheRefund() {
+        var gateway = gatewayMock();
+        Attendance lost = gatewayPaid("RECEIVED"); // o app pediu e a resposta se perdeu, ou o estorno foi feito no proprio Asaas
+        var penalty = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent();
+        penalty.setChargedAttendanceId(lost.getId());
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(penalty));
+
+        assertThat(service.onGatewayEvent(lost.getId(), "pay_1", "REFUND_IN_PROGRESS", false)).isFalse();
+        assertThat(lost.getRefundedAt()).as("em andamento ainda nao e estorno").isNull();
+
+        assertThat(service.onGatewayEvent(lost.getId(), "pay_1", "REFUNDED", false)).isFalse();
+        assertThat(lost.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(lost.getRefundReason()).as("o motivo nao e conhecido").isNull();
+        assertThat(penalty.getChargedAttendanceId()).as("a multa volta a pendente").isNull();
+        OffsetDateTime first = lost.getRefundedAt();
+        assertThat(first).isNotNull();
+
+        // aviso repetido: nada muda, nem a multa que ja foi para outro atendimento
+        UUID next = UUID.randomUUID();
+        penalty.setChargedAttendanceId(next);
+        service.onGatewayEvent(lost.getId(), "pay_1", "REFUNDED", false);
+        assertThat(lost.getRefundedAt()).isEqualTo(first);
+        assertThat(penalty.getChargedAttendanceId()).isEqualTo(next);
+        verify(gateway, times(1)).recordRefund(lost, "REFUNDED");
+        verify(gateway, never()).refundCharge(any());
+        // e o segundo toque do ADMIN recebe "ja foi estornado"
+        assertThatThrownBy(() -> service.refund(lost.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED))
+                .hasMessageContaining("já foi estornado");
+    }
+
+    @Test
+    @DisplayName("estorno-pelo-aviso-do-asaas: depois da resposta o aviso nao mexe no motivo; quitado a mao, so o do Asaas voltou e segue PAID")
+    void gatewayNoticeAfterTheAnswerAndDoublePayment() {
+        var gateway = gatewayMock();
+        Attendance answered = gatewayPaid("RECEIVED");
+        service.refund(answered.getId(), com.ospaulos.vupth.domain.payment.RefundReason.CLIENT_CANCELLED);
+        service.onGatewayEvent(answered.getId(), "pay_1", "REFUNDED", false);
+        assertThat(answered.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.CLIENT_CANCELLED);
+        verify(gateway, never()).recordRefund(any(), any());
+
+        Attendance manual = gatewayPaid("RECEIVED");
+        manual.setPaymentMarkedBy(UUID.randomUUID());
+        service.onGatewayEvent(manual.getId(), "pay_1", "REFUNDED", false);
+        assertThat(manual.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(manual.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT);
+    }
+
+    @Test
     @DisplayName("estorno-asaas-casos (caso 3): Pix do Asaas pago DEPOIS do Recebi manual e estornado; aviso repetido de cobranca ja paga pelo Asaas nao estorna")
     void doublePaymentRefundsOnlyTheSecond() {
         var gateway = gatewayMock();
         Attendance manual = attendance(AttendanceStatus.FINISHED, PaymentStatus.PAID);
         manual.setAsaasPaymentId("pay_2");
         manual.setAsaasStatus("DELETED");
+        var paidFine = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent();
+        paidFine.setChargedAttendanceId(manual.getId());
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(paidFine));
 
         assertThat(service.onGatewayEvent(manual.getId(), "pay_2", "RECEIVED", true)).isFalse();
         verify(gateway).refundCharge(manual);
         assertThat(manual.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT);
         assertThat(manual.getPaymentStatus()).as("pagamento duplo: o Recebi manual vale, segue PAID").isEqualTo(PaymentStatus.PAID);
+        assertThat(paidFine.getChargedAttendanceId()).as("a multa paga na mao continua paga (DEC-498)").isEqualTo(manual.getId());
 
         Attendance viaAsaas = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
         viaAsaas.setAsaasPaymentId("pay_3");

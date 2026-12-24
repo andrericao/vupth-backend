@@ -77,6 +77,8 @@ class ServiceItemServiceImplTest {
 
     @Mock com.ospaulos.vupth.domain.setting.AppSettingService settings;
 
+    @Mock org.springframework.context.ApplicationEventPublisher events;
+
     @InjectMocks ServiceItemServiceImpl serviceItemService;
 
     private Professional professional;

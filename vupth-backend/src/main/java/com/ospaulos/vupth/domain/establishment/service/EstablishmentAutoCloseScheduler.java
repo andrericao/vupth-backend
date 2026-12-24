@@ -126,7 +126,18 @@ public class EstablishmentAutoCloseScheduler {
 
     private void rescheduleLocked() {
         cancelPending();
-        Optional<OffsetDateTime> next = autoCloseService.nextEventAt();
+        if (!autoArm) {
+            return; // teste: nenhum ciclo de wall-clock corre por fora do que o teste chama
+        }
+        Optional<OffsetDateTime> next;
+        try {
+            next = autoCloseService.nextEventAt();
+        } catch (RuntimeException e) {
+            // loja-nao-dorme-aberta: uma falha aqui (banco fora, no boot ou no fim do ciclo) deixava o timer morto
+            log.error("[AutoClose] reschedule — falha ao calcular o proximo evento; nova tentativa em 60s", e);
+            pending = taskScheduler.schedule(this::runCycle, Instant.now().plusSeconds(60));
+            return;
+        }
         if (next.isEmpty()) {
             log.info("[AutoClose] reschedule — nenhum evento armado; timer ocioso");
             return;

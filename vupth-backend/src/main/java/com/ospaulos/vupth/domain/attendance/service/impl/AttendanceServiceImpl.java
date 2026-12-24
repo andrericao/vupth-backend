@@ -163,6 +163,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ServiceItemNotFoundException();
         }
         assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         com.ospaulos.vupth.domain.attendance.model.Attendance attendance =
                 new com.ospaulos.vupth.domain.attendance.model.Attendance();
@@ -362,6 +363,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ServiceItemNotFoundException();
         }
         assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         // Ponto UNICO de entrada: create e edit passam pelo mesmo algoritmo antes de persistir.
         requireReleasedAgenda(professional, desiredTime);
@@ -471,6 +473,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         java.math.BigDecimal amount = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.amount(attendance, now);
         if (amount.signum() == 0) {
             return;
+        }
+        if (penaltyEventRepository.alreadyFined(attendance.getId())) {
+            return; // uma multa por atendimento (DEC-498)
         }
         int remaining = com.ospaulos.vupth.domain.attendance.penalty.IntentionCancelPenalty.remainingMinutes(attendance, now);
         if (acknowledgedPenalty == null || acknowledgedPenalty.compareTo(amount) < 0) {
@@ -854,6 +859,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new ServiceItemNotFoundException();
         }
         assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         // Item #38 — invariante do duplo ingresso. O cliente ja OCUPADO com este profissional nao
         // entra de novo. Reproduzido em device (Client §4.2, 07/08): o Andre estava IN_PROGRESS e
@@ -962,6 +968,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (request.serviceItemIds() != null && !request.serviceItemIds().isEmpty()) {
             List<ServiceItem> serviceItems = serviceItemRepository.findAllById(request.serviceItemIds());
             assertServiceItemsBelongToProfessional(serviceItems, professional);
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
             attendance.setServiceItems(serviceItems);
             log.debug("[Attendance] createGuestAttendance — {} service items linked", serviceItems.size());
         } else {
@@ -1158,6 +1165,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         java.math.BigDecimal amount = ExitPenaltyRule.exitPenalty(now, attendance.getToleranceUntil(), wait.getAsInt());
         if (amount.signum() == 0) {
             return;
+        }
+        if (penaltyEventRepository.alreadyFined(attendance.getId())) {
+            return; // uma multa por atendimento (DEC-498)
         }
         // Ciencia obrigatoria (Andre, 25/09): sem o "Sim" a saida nao acontece — a excecao desfaz a
         // transacao antes de o status mudar. Confirmar um valor MAIOR cobre (o tempo andou e a multa caiu);
@@ -1382,6 +1392,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .map(ServiceItem::getId)
                 .collect(Collectors.toSet());
         List<ServiceItem> added = requested.stream().filter(si -> !current.contains(si.getId())).toList();
+        ServiceItemNotFoundException.rejectRemoved(added);
         if (added.isEmpty()) {
             log.info("[Attendance] addServiceItems — attendance={} ja tinha todos os itens (no-op)", attendanceId);
             return buildAttendanceInQueueResponse(attendance);
