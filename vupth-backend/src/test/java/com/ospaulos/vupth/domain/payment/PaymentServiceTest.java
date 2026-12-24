@@ -345,11 +345,15 @@ class PaymentServiceTest {
         Attendance manual = attendance(AttendanceStatus.FINISHED, PaymentStatus.PAID);
         manual.setAsaasPaymentId("pay_2");
         manual.setAsaasStatus("DELETED");
+        var paidFine = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent();
+        paidFine.setChargedAttendanceId(manual.getId());
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(paidFine));
 
         assertThat(service.onGatewayEvent(manual.getId(), "pay_2", "RECEIVED", true)).isFalse();
         verify(gateway).refundCharge(manual);
         assertThat(manual.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT);
         assertThat(manual.getPaymentStatus()).as("pagamento duplo: o Recebi manual vale, segue PAID").isEqualTo(PaymentStatus.PAID);
+        assertThat(paidFine.getChargedAttendanceId()).as("a multa paga na mao continua paga (DEC-498)").isEqualTo(manual.getId());
 
         Attendance viaAsaas = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
         viaAsaas.setAsaasPaymentId("pay_3");
