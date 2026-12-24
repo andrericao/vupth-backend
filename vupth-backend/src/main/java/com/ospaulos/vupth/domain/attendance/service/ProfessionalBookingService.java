@@ -205,7 +205,7 @@ public class ProfessionalBookingService {
         }
         BusinessHours hours = BusinessHours.effective(establishment.getBusinessHours(), professional.getWorkingHours());
         if (!establishment.isWithinBusinessHours(start)
-                || !hours.isWithin(BusinessClock.dateAt(start), BusinessClock.timeAt(start))) {
+                || !hours.isWithin(BusinessClock.dateAt(start, establishment.zone()), BusinessClock.timeAt(start, establishment.zone()))) {
             found.add(new Conflict(AgendaConflictException.Type.OUTSIDE_HOURS, null, null, null));
         }
         return found;

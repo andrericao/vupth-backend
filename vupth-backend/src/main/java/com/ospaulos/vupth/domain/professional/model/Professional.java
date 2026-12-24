@@ -325,8 +325,13 @@ public class Professional extends AbstractAggregateRoot<Professional> {
 
     /** DEC-456: a data e hoje e a loja esta aberta agora (so hoje: a loja aberta nao libera outro dia). */
     public boolean isStoreOpenOn(java.time.LocalDate date) {
-        return date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today())
+        return date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today(zone()))
                 && establishment != null && establishment.isOpenNow();
+    }
+
+    /** O fuso da loja dele (DEC-519); sem loja, o da operacao. */
+    public java.time.ZoneId zone() {
+        return com.ospaulos.vupth.domain.shared.BusinessClock.orDefault(establishment != null ? establishment.zone() : null);
     }
 
     /** O horario que vale de fato: a intersecao do da loja com o dele (agenda-do-profissional). */

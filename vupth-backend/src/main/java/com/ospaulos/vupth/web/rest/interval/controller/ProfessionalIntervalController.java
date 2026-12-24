@@ -1,6 +1,5 @@
 package com.ospaulos.vupth.web.rest.interval.controller;
 
-import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.domain.events.CreateRecurringIntervalCommand;
 import com.ospaulos.vupth.domain.events.CreateUnexpectedIntervalCommand;
 import com.ospaulos.vupth.api.interval.dto.request.CreateRecurringIntervalRequest;
@@ -106,7 +105,7 @@ public class ProfessionalIntervalController {
 
     /**
      * "Nao almocar" do dia (item #41): pula a refeicao recorrente SO naquele dia, derrubando-a
-     * do ETA de todos os clientes na hora. {@code date} default = hoje (UTC). A recorrencia
+     * do ETA de todos os clientes na hora. {@code date} default = hoje na loja. A recorrencia
      * permanece para os proximos dias. Apos o skip, rebroadcast da fila (best-effort).
      */
     @PatchMapping("/{intervalId}/skip")
@@ -115,7 +114,7 @@ public class ProfessionalIntervalController {
             @PathVariable UUID intervalId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
 
-        LocalDate target = Optional.ofNullable(date).orElse(BusinessClock.today());
+        LocalDate target = date != null ? date : intervalService.today(professionalId);
         IntervalSkipResult result = intervalService.skipMeal(professionalId, intervalId, target);
         queuePublisher.broadcastQueue(result.establishmentId());
         return intervalMapper.toResponse(result.interval());
@@ -128,7 +127,7 @@ public class ProfessionalIntervalController {
             @PathVariable UUID intervalId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
 
-        LocalDate target = Optional.ofNullable(date).orElse(BusinessClock.today());
+        LocalDate target = date != null ? date : intervalService.today(professionalId);
         IntervalSkipResult result = intervalService.unskipMeal(professionalId, intervalId, target);
         queuePublisher.broadcastQueue(result.establishmentId());
         return intervalMapper.toResponse(result.interval());
@@ -149,7 +148,7 @@ public class ProfessionalIntervalController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
 
         //Claude
-        LocalDate targetDate = Optional.ofNullable(date).orElse(BusinessClock.today());
+        LocalDate targetDate = date != null ? date : intervalService.today(professionalId);
         //LocalDate targetDate = Optional.ofNullable(date).orElse(LocalDate.now());
 
         List<ProfessionalInterval> intervals = intervalService

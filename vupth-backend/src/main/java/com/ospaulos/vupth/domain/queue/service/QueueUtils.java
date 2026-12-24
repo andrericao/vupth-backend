@@ -149,7 +149,7 @@ public class QueueUtils {
     ) {
         // sem a lista inteira nem o relogio, a supressao (Modelo B) olha so as travadas, no inicio do dia
         return lockedClientWait(ahead, currentRemainingMinutes, lockedMeals, lockedMeals,
-                BusinessClock.at(today, LocalTime.MIDNIGHT));
+                BusinessClock.at(today, LocalTime.MIDNIGHT, zoneOf(lockedMeals)));
     }
 
     /**
@@ -312,7 +312,7 @@ public class QueueUtils {
         if (start == null || intervals == null || intervals.isEmpty()) {
             return start;
         }
-        List<OffsetDateTime[]> windows = breakWindowsOn(BusinessClock.dateAt(start), intervals);
+        List<OffsetDateTime[]> windows = breakWindowsOn(BusinessClock.dateAt(start, zoneOf(intervals)), intervals);
         OffsetDateTime candidate = start;
         boolean moved = true;
         while (moved) {
@@ -352,7 +352,7 @@ public class QueueUtils {
                     && iv.getDurationMinutes() != null
                     && !iv.isSkippedOn(day) && !iv.isDoneOn(day) && !iv.isStartedOn(day)) {
                 // recorrente prevista: projetada no dia do pedido (fora as puladas #41 e as ja feitas)
-                OffsetDateTime from = BusinessClock.at(day, iv.getFixedStartTime());
+                OffsetDateTime from = BusinessClock.at(day, iv.getFixedStartTime(), iv.zone());
                 windows.add(new OffsetDateTime[]{from, from.plusMinutes(iv.getDurationMinutes())});
             }
         }
@@ -384,8 +384,11 @@ public class QueueUtils {
 
     private static int lockedMealContribution(ProfessionalInterval meal, Collection<ProfessionalInterval> all,
                                               OffsetDateTime now) {
-        LocalDate today = BusinessClock.dateAt(now);
-        if (meal == null || meal.isSkippedOn(today) || meal.isDoneOn(today)) {
+        if (meal == null) {
+            return 0;
+        }
+        LocalDate today = BusinessClock.dateAt(now, meal.zone());
+        if (meal.isSkippedOn(today) || meal.isDoneOn(today)) {
             return 0; // pulada/removida do dia ou ja consumida hoje
         }
         if (isSuppressed(meal, all, now)) {
@@ -411,15 +414,15 @@ public class QueueUtils {
      */
     public static OffsetDateTime latestStart(ProfessionalInterval meal, Collection<ProfessionalInterval> all,
                                              LocalDate day) {
-        OffsetDateTime target = BusinessClock.at(day, meal.getFixedStartTime());
-        OffsetDateTime latest = BusinessClock.at(day.plusDays(1), LocalTime.MIDNIGHT);
+        OffsetDateTime target = BusinessClock.at(day, meal.getFixedStartTime(), meal.zone());
+        OffsetDateTime latest = BusinessClock.at(day.plusDays(1), LocalTime.MIDNIGHT, meal.zone());
         if (all != null) {
             for (ProfessionalInterval other : all) {
                 if (other != null && other != meal && other.getIntervalType() == IntervalType.RECURRENT
                         && other.getFixedStartTime() != null
                         && other.getFixedStartTime().isAfter(meal.getFixedStartTime())
                         && !other.isSkippedOn(day)) {
-                    OffsetDateTime bound = BusinessClock.at(day, other.getFixedStartTime())
+                    OffsetDateTime bound = BusinessClock.at(day, other.getFixedStartTime(), meal.zone())
                             .minusMinutes(MIN_GAP_TO_NEXT_MEAL_MINUTES);
                     if (bound.isBefore(latest)) {
                         latest = bound;
@@ -429,7 +432,7 @@ public class QueueUtils {
         }
         LocalTime closes = closingOf(meal, day);
         if (closes != null && meal.getDurationMinutes() != null) {
-            OffsetDateTime bound = BusinessClock.at(day, closes).minusMinutes(meal.getDurationMinutes());
+            OffsetDateTime bound = BusinessClock.at(day, closes, meal.zone()).minusMinutes(meal.getDurationMinutes());
             if (bound.isBefore(latest)) {
                 latest = bound;
             }
@@ -446,11 +449,17 @@ public class QueueUtils {
         if (meal == null || meal.getIntervalType() != IntervalType.RECURRENT || meal.getFixedStartTime() == null) {
             return false;
         }
-        LocalDate day = BusinessClock.dateAt(now);
+        LocalDate day = BusinessClock.dateAt(now, meal.zone());
         if (meal.isStartedOn(day) || meal.isDoneOn(day) || meal.isSkippedOn(day)) {
             return false;
         }
         return now.isAfter(latestStart(meal, all, day));
+    }
+
+    /** O fuso da loja (DEC-519) pelas refeicoes e pausas do profissional; sem nenhuma, o da operacao (nao ha hora de parede a projetar). */
+    public static java.time.ZoneId zoneOf(Collection<ProfessionalInterval> intervals) {
+        return intervals == null ? BusinessClock.zone() : intervals.stream().filter(java.util.Objects::nonNull).findFirst()
+                .map(ProfessionalInterval::zone).orElseGet(BusinessClock::zone);
     }
 
     /** Fechamento do dia da loja do profissional; nulo se desconhecido (sem loja, dia fechado, fora de sessao). */
@@ -558,8 +567,7 @@ public class QueueUtils {
     private static List<Block> buildBlocks(List<ProfessionalInterval> intervals, OffsetDateTime now) {
         // BUG2b: o dia e o horario das refeicoes sao do fuso da LOJA (fixedStartTime e relogio
         // de parede) — nao do UTC.
-        LocalDate today = BusinessClock.dateAt(now);
-        OffsetDateTime endOfDay = BusinessClock.at(today.plusDays(1), LocalTime.MIDNIGHT);
+        LocalDate today = BusinessClock.dateAt(now, zoneOf(intervals));
 
         // Recorrentes previstos (nao iniciados hoje), ordenados pelo horario projetado —
         // para calcular os deadlines de "some na proxima".
@@ -591,7 +599,7 @@ public class QueueUtils {
                 }
             } else if (iv.getIntervalType() == IntervalType.UNEXPECTED
                     && iv.getStartTime() != null
-                    && BusinessClock.dateAt(iv.getStartTime()).equals(today)) { // day-scoped: so unexpected de hoje
+                    && BusinessClock.dateAt(iv.getStartTime(), iv.zone()).equals(today)) { // day-scoped: so unexpected de hoje
                 OffsetDateTime start = iv.getStartTime();
                 OffsetDateTime end = start.plusMinutes(iv.getDurationMinutes());
                 if (end.isAfter(now)) {
@@ -611,7 +619,7 @@ public class QueueUtils {
         // inicio maximo da janela (Modelo B).
         for (int i = 0; i < previstos.size(); i++) {
             ProfessionalInterval iv = previstos.get(i);
-            OffsetDateTime projected = BusinessClock.at(today, iv.getFixedStartTime());
+            OffsetDateTime projected = BusinessClock.at(today, iv.getFixedStartTime(), iv.zone());
             OffsetDateTime start = projected.isBefore(now) ? now : projected; // nunca no passado
             OffsetDateTime disappearAt = latestStart(iv, intervals, today);
 

@@ -47,10 +47,11 @@ public class UpdateOperationModeUseCase {
                 .orElseThrow(() -> new ProfessionalNotFoundException(professionalId));
 
         if (professional.getOperationMode() != mode) {
-            LocalDate today = BusinessClock.today();
+            LocalDate today = BusinessClock.today(professional.zone());
             boolean queueStartedToday = attendanceRepository.existsByProfessionalIdAndStatusInAndScheduledTimeBetween(
                     professionalId, QUEUE_STARTED,
-                    BusinessClock.startOfDay(today), BusinessClock.endOfDayExclusive(today));
+                    BusinessClock.startOfDay(today, professional.zone()),
+                    BusinessClock.endOfDayExclusive(today, professional.zone()));
             if (queueStartedToday) {
                 throw new OperationModeLockedException();
             }

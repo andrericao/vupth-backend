@@ -8,6 +8,7 @@ import com.ospaulos.vupth.domain.shared.BusinessClock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.function.Function;
 
 /**
@@ -36,9 +37,9 @@ public final class ClosingTimeMath {
         if (!hours.isConfigured()) {
             return false;
         }
-        LocalDate today = BusinessClock.today();
+        LocalDate today = BusinessClock.today(establishment.zone());
         for (int i = 0; i < SEARCH_DAYS; i++) {
-            if (closingOf(hours::on, today.plusDays(i)) != null) {
+            if (closingOf(hours::on, today.plusDays(i), establishment.zone()) != null) {
                 return true;
             }
         }
@@ -62,15 +63,15 @@ public final class ClosingTimeMath {
 
     /** Fechamento mais recente ({@code <= now}), ou {@code null} se nao houver na ultima semana. */
     public static OffsetDateTime mostRecentClosingInstant(Establishment establishment, OffsetDateTime now) {
-        return mostRecentClosingInstant(establishment.getBusinessHours()::on, now);
+        return mostRecentClosingInstant(establishment.getBusinessHours()::on, now, establishment.zone());
     }
 
-    /** O mesmo, com o horario de cada data dado por {@code hours}. */
-    public static OffsetDateTime mostRecentClosingInstant(Function<LocalDate, DayHours> hours, OffsetDateTime now) {
-        LocalDate today = BusinessClock.dateAt(now);
+    /** O mesmo, com o horario de cada data dado por {@code hours}, no fuso {@code zone} da loja. */
+    public static OffsetDateTime mostRecentClosingInstant(Function<LocalDate, DayHours> hours, OffsetDateTime now, ZoneId zone) {
+        LocalDate today = BusinessClock.dateAt(now, zone);
         OffsetDateTime best = null;
         for (int i = -SEARCH_DAYS; i <= 0; i++) {
-            OffsetDateTime closing = closingOf(hours, today.plusDays(i));
+            OffsetDateTime closing = closingOf(hours, today.plusDays(i), zone);
             if (closing != null && !closing.isAfter(now) && (best == null || closing.isAfter(best))) {
                 best = closing;
             }
@@ -80,15 +81,15 @@ public final class ClosingTimeMath {
 
     /** Proximo fechamento ({@code > now}), ou {@code null} se nao houver na proxima semana. */
     public static OffsetDateTime nextClosingInstant(Establishment establishment, OffsetDateTime now) {
-        return nextClosingInstant(establishment.getBusinessHours()::on, now);
+        return nextClosingInstant(establishment.getBusinessHours()::on, now, establishment.zone());
     }
 
-    /** O mesmo, com o horario de cada data dado por {@code hours}. */
-    public static OffsetDateTime nextClosingInstant(Function<LocalDate, DayHours> hours, OffsetDateTime now) {
-        LocalDate today = BusinessClock.dateAt(now);
+    /** O mesmo, com o horario de cada data dado por {@code hours}, no fuso {@code zone} da loja. */
+    public static OffsetDateTime nextClosingInstant(Function<LocalDate, DayHours> hours, OffsetDateTime now, ZoneId zone) {
+        LocalDate today = BusinessClock.dateAt(now, zone);
         OffsetDateTime best = null;
         for (int i = -1; i <= SEARCH_DAYS; i++) {
-            OffsetDateTime closing = closingOf(hours, today.plusDays(i));
+            OffsetDateTime closing = closingOf(hours, today.plusDays(i), zone);
             if (closing != null && closing.isAfter(now) && (best == null || closing.isBefore(best))) {
                 best = closing;
             }
@@ -97,12 +98,12 @@ public final class ClosingTimeMath {
     }
 
     /** O instante {@code at} cai no expediente do dia dele (inclui a madrugada de uma virada)? Data sem horario = dentro. */
-    public static boolean isWithin(Function<LocalDate, DayHours> hours, OffsetDateTime at) {
-        LocalDate date = BusinessClock.dateAt(at);
+    public static boolean isWithin(Function<LocalDate, DayHours> hours, OffsetDateTime at, ZoneId zone) {
+        LocalDate date = BusinessClock.dateAt(at, zone);
         DayHours day = hours.apply(date);
         DayHours eve = hours.apply(date.minusDays(1));
-        return day == null || day.coversSameDay(BusinessClock.timeAt(at))
-                || (eve != null && eve.spillsInto(BusinessClock.timeAt(at)));
+        return day == null || day.coversSameDay(BusinessClock.timeAt(at, zone))
+                || (eve != null && eve.spillsInto(BusinessClock.timeAt(at, zone)));
     }
 
     /** O dia tem hora de fechar? (nem fechado, nem 24h, nem sem horario) */
@@ -111,12 +112,12 @@ public final class ClosingTimeMath {
     }
 
     /** O instante de fechamento do expediente que ABRE em {@code date}, ou {@code null} (fechado / 24h). */
-    private static OffsetDateTime closingOf(Function<LocalDate, DayHours> hours, LocalDate date) {
+    private static OffsetDateTime closingOf(Function<LocalDate, DayHours> hours, LocalDate date, ZoneId zone) {
         DayHours day = hours.apply(date);
         if (!hasClosing(day)) {
             return null;
         }
         LocalDate closingDate = day.crossesMidnight() ? date.plusDays(1) : date;
-        return BusinessClock.at(closingDate, day.closes());
+        return BusinessClock.at(closingDate, day.closes(), zone);
     }
 }
