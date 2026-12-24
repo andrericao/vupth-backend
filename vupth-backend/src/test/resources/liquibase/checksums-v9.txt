@@ -209,5 +209,4 @@ liquibase/changelog/changesets/97-finance/095-investigation-resolution.yaml::095
 liquibase/changelog/changesets/20-auth/096-refresh-token-session.yaml::096-refresh-token-session::andrericao = 9:414ee7d95f603fa66333c5e868361943
 liquibase/changelog/changesets/60-professional/097-professional-accepting-appointments.yaml::097-professional-accepting-appointments::andrericao = 9:d1370aecf2dff6d44cacf955f3a5caef
 liquibase/changelog/changesets/20-auth/098-admin-session-login.yaml::098-admin-session-login::andrericao = 9:28f84fb7d225ba4393e2a5b758d71cd9
-liquibase/changelog/changesets/80-attendance/099-cut-request-proposed-time.yaml::099-cut-request-proposed-time::andrericao = 9:81f402d8b3536246ae7a32d466435ddd
 liquibase/changelog/changesets/50-establishment/100-service-item-removed-at.yaml::100-service-item-removed-at::andrericao = 9:891a7da24ebe73dc7c10591ae0409ff3
