@@ -151,6 +151,13 @@ public interface EstablishmentErrors extends ErrorHandling {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), "AFFILIATION_NOT_FOUND");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.establishment.exception.LeaveEstablishmentFirstException.class)
+    default ResponseEntity<ErrorResponse> handleLeaveEstablishmentFirst(
+            com.ospaulos.vupth.domain.establishment.exception.LeaveEstablishmentFirstException ex, HttpServletRequest req) {
+        log.warn("[409] LeaveEstablishmentFirst | {} {} | loja atual={}", req.getMethod(), req.getRequestURI(), ex.getCurrentEstablishmentId());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "LEAVE_ESTABLISHMENT_FIRST");
+    }
+
     @ExceptionHandler(com.ospaulos.vupth.domain.establishment.exception.OwnerStoreLimitException.class)
     default ResponseEntity<ErrorResponse> handleOwnerStoreLimit(
             com.ospaulos.vupth.domain.establishment.exception.OwnerStoreLimitException ex, HttpServletRequest req) {
