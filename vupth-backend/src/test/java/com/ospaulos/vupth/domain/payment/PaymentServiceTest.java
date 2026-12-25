@@ -467,7 +467,10 @@ class PaymentServiceTest {
     @DisplayName("Pendencia do cliente e o portao: 409 PAYMENT_PENDING com os itens; sem pendencia passa")
     void clientPendingAndGate() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
-        when(attendanceRepository.findOpenPaymentsOfClient(clientId)).thenReturn(List.of(a));
+        a.setPaymentNotReceivedAt(OffsetDateTime.now());
+        // DEC-531: sem resposta do profissional, conta como recebido e nao e pendencia
+        Attendance silent = attendance(AttendanceStatus.FINISHED, PaymentStatus.AWAITING_CONFIRMATION);
+        when(attendanceRepository.findOpenPaymentsOfClient(clientId)).thenReturn(List.of(a, silent));
         when(attendanceRepository.findOpenPaymentsOfClient(strangerId)).thenReturn(List.of());
 
         PendingPaymentsResponse pending = service.pendingOfClient(clientId);
@@ -594,8 +597,10 @@ class PaymentServiceTest {
     @DisplayName("push-pagamento-pendente: os lembretes trazem cliente, atendimento, loja e o valor com a multa")
     void reminders() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setPaymentNotReceivedAt(OffsetDateTime.now());
+        Attendance silent = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING); // DEC-531: conta como recebido
         OffsetDateTime before = OffsetDateTime.now();
-        when(attendanceRepository.findPendingPaymentsFinishedBefore(before)).thenReturn(List.of(a));
+        when(attendanceRepository.findPendingPaymentsFinishedBefore(before)).thenReturn(List.of(a, silent));
 
         var reminders = service.remindersFinishedBefore(before);
 
@@ -789,6 +794,56 @@ class PaymentServiceTest {
         assertThatThrownBy(() -> service.refuse(paid.getId(), professionalId)).isInstanceOf(PaymentInvalidStatusException.class);
         Attendance cancelled = attendance(AttendanceStatus.CANCELLED, PaymentStatus.PENDING);
         assertThatThrownBy(() -> service.refuse(cancelled.getId(), professionalId)).isInstanceOf(PaymentNotAvailableException.class);
+    }
+
+    @Test
+    @DisplayName("DEC-531: o nao recebi vale no concluido sem o Ja paguei; na fila, nao; o Recebi limpa")
+    void notReceivedWithoutClaim() {
+        Attendance finished = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(finished)).isTrue();
+        assertThat(service.refuse(finished.getId(), professionalId).status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(finished.getPaymentNotReceivedAt()).isNotNull();
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(finished)).isTrue();
+        assertThatThrownBy(() -> service.refuse(finished.getId(), professionalId)).isInstanceOf(PaymentInvalidStatusException.class);
+
+        service.confirm(finished.getId(), professionalId);
+        assertThat(finished.getPaymentNotReceivedAt()).isNull();
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(finished)).isTrue();
+
+        Attendance inQueue = attendance(AttendanceStatus.SCHEDULED, PaymentStatus.PENDING);
+        assertThatThrownBy(() -> service.refuse(inQueue.getId(), professionalId)).isInstanceOf(PaymentInvalidStatusException.class);
+    }
+
+    @Test
+    @DisplayName("DEC-531: o Nao do Finalizar guarda a resposta; ja pago nao muda; o cliente nao responde por ele")
+    void notReceivedOnFinish() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThatThrownBy(() -> service.notReceivedOnFinish(a.getId(), clientId)).isInstanceOf(PaymentAccessDeniedException.class);
+        service.notReceivedOnFinish(a.getId(), professionalId);
+        assertThat(a.getPaymentNotReceivedAt()).isNotNull();
+
+        Attendance paid = attendance(AttendanceStatus.FINISHED, PaymentStatus.PAID);
+        service.notReceivedOnFinish(paid.getId(), professionalId);
+        assertThat(paid.getPaymentNotReceivedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("DEC-531: Pix do app em aberto nao e recebido; cobranca apagada conta como por fora; estornado nao e recebido nem devido")
+    void receiptWithGateway() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setAsaasPaymentId("pay_1");
+        a.setAsaasStatus("PENDING");
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(a)).isTrue();
+        a.setAsaasStatus("DELETED");
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(a)).isTrue();
+
+        Attendance notCharged = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        notCharged.setPaymentViaApp(true);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(notCharged)).as("o cliente ainda nao abriu o Pix do app").isTrue();
+
+        Attendance refunded = attendance(AttendanceStatus.FINISHED, PaymentStatus.REFUNDED);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(refunded)).isFalse();
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(refunded)).isFalse();
     }
 
     @Test

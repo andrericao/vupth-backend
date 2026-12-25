@@ -215,8 +215,9 @@ public class PaymentService {
     }
 
     /**
-     * "Nao recebi": o profissional ou o dono recusa o "Ja paguei" do cliente. O pagamento volta a PENDING (o atendimento segue em
-     * aberto, com a cobranca do Asaas viva) e o cliente e avisado pelo controller para conferir.
+     * "Nao recebi": o profissional ou o dono recusa o "Ja paguei" do cliente, ou diz que nao recebeu o atendimento concluido, mesmo sem
+     * o "Ja paguei" (DEC-531). O pagamento fica PENDING (o atendimento segue em aberto, com a cobranca do Asaas viva), a resposta fica
+     * guardada e o cliente e avisado pelo controller para conferir. Repetir no concluido da 409.
      */
     public PaymentResponse refuse(UUID attendanceId, UUID userId) {
         Attendance attendance = attendance(attendanceId);
@@ -224,11 +225,15 @@ public class PaymentService {
             throw new PaymentAccessDeniedException("Só o profissional do atendimento ou o dono da loja recusam o pagamento.");
         }
         assertAvailable(attendance);
-        if (attendance.getPaymentStatus() != PaymentStatus.AWAITING_CONFIRMATION) {
+        boolean finishedUnanswered = attendance.getPaymentStatus() == PaymentStatus.PENDING
+                && attendance.getStatus() == com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED
+                && attendance.getPaymentNotReceivedAt() == null;
+        if (attendance.getPaymentStatus() != PaymentStatus.AWAITING_CONFIRMATION && !finishedUnanswered) {
             throw new PaymentInvalidStatusException(attendance.getPaymentStatus(), "recusar");
         }
         attendance.setPaymentStatus(PaymentStatus.PENDING);
         attendance.setPaymentClaimedAt(null);
+        attendance.setPaymentNotReceivedAt(OffsetDateTime.now(clock));
         attendanceRepository.save(attendance);
         log.info("[Payment] Nao recebi — attendance={} by={}", attendanceId, userId);
         return toPayment(attendance, isClient(attendance, userId));
@@ -342,6 +347,21 @@ public class PaymentService {
         cancelGatewayCharge(attendance);
         log.info("[Payment] Recebi no Finalizar — attendance={} by={} forma={}", attendanceId, userId, method);
         return true;
+    }
+
+    /** DEC-531: o "Nao" do modal no Finalizar ({@code payment_received: false}). Guarda a resposta; pago ou sem pagamento, nada muda. */
+    public void notReceivedOnFinish(UUID attendanceId, UUID userId) {
+        Attendance attendance = attendance(attendanceId);
+        if (!canConfirm(attendance, userId)) {
+            throw new PaymentAccessDeniedException("Só o profissional do atendimento ou o dono da loja recusam o pagamento.");
+        }
+        PaymentStatus current = attendance.getEffectivePaymentStatus();
+        if (current == null || !current.isOpen()) {
+            return;
+        }
+        attendance.setPaymentNotReceivedAt(OffsetDateTime.now(clock));
+        attendanceRepository.save(attendance);
+        log.info("[Payment] Nao recebi no Finalizar — attendance={} by={}", attendanceId, userId);
     }
 
     /**
@@ -505,7 +525,9 @@ public class PaymentService {
     /** Os pagamentos PENDENTES de atendimentos finalizados antes de {@code before}, com o valor de cada um. */
     @Transactional(readOnly = true)
     public List<PaymentReminder> remindersFinishedBefore(OffsetDateTime before) {
-        List<Attendance> open = attendanceRepository.findPendingPaymentsFinishedBefore(before);
+        // DEC-531: o que conta como recebido nao e pendencia do cliente
+        List<Attendance> open = attendanceRepository.findPendingPaymentsFinishedBefore(before).stream()
+                .filter(com.ospaulos.vupth.domain.payment.PaymentReceipt::owedByClient).toList();
         Map<UUID, BigDecimal> penalties = penaltiesOf(open.stream().map(Attendance::getId).toList());
         return open.stream()
                 .map(a -> new PaymentReminder(a.getClient().getId(), a.getId(), a.getEstablishment().getId(),
@@ -517,7 +539,9 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public PendingPaymentsResponse pendingOfClient(UUID clientId) {
-        List<Attendance> open = attendanceRepository.findOpenPaymentsOfClient(clientId);
+        // DEC-531: o que conta como recebido nao e pendencia do cliente
+        List<Attendance> open = attendanceRepository.findOpenPaymentsOfClient(clientId).stream()
+                .filter(com.ospaulos.vupth.domain.payment.PaymentReceipt::owedByClient).toList();
         Map<UUID, BigDecimal> penalties = penaltiesOf(open.stream().map(Attendance::getId).toList());
         List<PendingPaymentsResponse.Item> items = open.stream()
                 .map(a -> new PendingPaymentsResponse.Item(
@@ -579,6 +603,7 @@ public class PaymentService {
     private void markPaid(Attendance attendance, com.ospaulos.vupth.domain.payment.PaymentMethod method, BigDecimal receivedAmount,
                           UUID markedBy) {
         attendance.setPaymentMarkedBy(markedBy);
+        attendance.setPaymentNotReceivedAt(null);
         attendance.setPaymentMarkedDevice(markedBy == null ? null : com.ospaulos.vupth.domain.payment.RequestDevice.current());
         attendance.setPaymentClientAckAt(null);
         attendance.setPaymentContestedAt(null);

@@ -11719,6 +11719,220 @@
      }
     },
     {
+     "name": "create walk-in 3 -> 201 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "if (pm.response.code === 201) pm.collectionVariables.set(\"attendance_id_pix3\", pm.response.json().id);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"scheduledTime\":\"{{$isoTimestamp}}\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "start do walk-in 3 (prof) -> 200 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/start",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "start"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "finish com o Nao do modal (payment_received false) -> 200 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"segue PENDING\", () => pm.expect(pm.response.json().payment_status).to.eql(\"PENDING\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/finish",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "finish"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"payment_received\":false}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "o nao recebi do Finalizar vira pendencia do cliente -> count >= 1 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"count >= 1\", () => pm.expect(pm.response.json().count).to.be.at.least(1));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/clients/me/pending-payments",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "clients",
+        "me",
+        "pending-payments"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "Recebi depois do nao recebi (prof) -> 200 PAID (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"PAID\", () => pm.expect(pm.response.json().status).to.eql(\"PAID\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/payment/confirm",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "payment",
+        "confirm"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
      "name": "GET pagamento 2 -> PAID",
      "event": [
       {

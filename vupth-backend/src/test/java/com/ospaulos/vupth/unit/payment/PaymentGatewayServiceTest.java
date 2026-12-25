@@ -145,6 +145,23 @@ class PaymentGatewayServiceTest {
     }
 
     @Test
+    @DisplayName("DEC-531: e para ser pago pelo app nas mesmas condicoes da cobranca, sem chamar o Asaas")
+    void chargeable() {
+        when(paymentAccounts.walletFor(any(), eq("SANDBOX"))).thenReturn(Optional.of("wallet-pro"));
+        Attendance a = attendance();
+        a.setTotalValue(new BigDecimal("30.90"));
+        assertThat(gateway("k", SANDBOX, true).chargeable(a)).isTrue();
+        assertThat(gateway("k", SANDBOX, false).chargeable(a)).isFalse();
+        assertThat(gateway("k", "https://api.asaas.com/v3", true).chargeable(a)).as("real sem CPF").isFalse();
+        a.setTotalValue(new BigDecimal("4.99"));
+        assertThat(gateway("k", SANDBOX, true).chargeable(a)).isFalse();
+        a.setTotalValue(new BigDecimal("30.90"));
+        a.setClient(null);
+        assertThat(gateway("k", SANDBOX, true).chargeable(a)).as("cliente sem app").isFalse();
+        verifyNoInteractions(client);
+    }
+
+    @Test
     @DisplayName("o Asaas recusa: nao quebra, nao grava nada, fica o fluxo de sempre")
     void asaasFailure() {
         when(paymentAccounts.walletFor(any(), eq("SANDBOX"))).thenReturn(Optional.of("wallet-pro"));

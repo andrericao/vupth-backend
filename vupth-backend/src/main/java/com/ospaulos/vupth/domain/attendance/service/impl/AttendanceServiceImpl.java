@@ -1074,6 +1074,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setEndTime(OffsetDateTime.now());
         attendance.setIsTimerActive(false);
         attendance.setStatus(AttendanceStatus.FINISHED);
+        // DEC-531: fica gravado agora; ligar ou desligar a conta depois nao muda o que ja foi atendido
+        attendance.setPaymentViaApp(paymentGateway != null && paymentGateway.chargeable(attendance));
         attendance.setDurationInMinutes(attendance.getServiceDurationInMinutes());
 
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
