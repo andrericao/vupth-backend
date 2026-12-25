@@ -12,6 +12,8 @@ import com.ospaulos.vupth.domain.feature.AppFeature;
 import com.ospaulos.vupth.domain.feature.AppFeatureRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalIntervalRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
+import com.ospaulos.vupth.domain.user.model.BaseUser;
+import com.ospaulos.vupth.domain.user.repository.UserRepository;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
@@ -56,6 +58,7 @@ class ProcessingCycleIntegrationTest {
     @Autowired ProfessionalRepository professionals;
     @Autowired EstablishmentRepository establishments;
     @Autowired ProfessionalIntervalRepository intervals;
+    @Autowired UserRepository users;
 
     private final Faker faker = new Faker();
     private String pro;
@@ -124,6 +127,9 @@ class ProcessingCycleIntegrationTest {
 
     private Client enqueue(String serviceId, int minutes) throws Exception {
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        BaseUser user = users.findById(UUID.fromString(client.id())).orElseThrow();
+        user.setFirstName("Bia"); // o cadastro nasce sem nome
+        users.save(user);
         AttendanceRequest request = new AttendanceRequest(UUID.fromString(professionalId), UUID.fromString(establishmentId),
                 UUID.fromString(client.id()), List.of(UUID.fromString(serviceId)), AttendanceStatus.SCHEDULED,
                 OffsetDateTime.now(), minutes, OffsetDateTime.now(), null);
@@ -367,7 +373,7 @@ class ProcessingCycleIntegrationTest {
         act(a, "review").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REVIEW_IN_PROGRESS"))
                 .andExpect(jsonPath("$.attendance_id").value(b.attendance().toString()))
-                .andExpect(jsonPath("$.client_name").isNotEmpty());
+                .andExpect(jsonPath("$.client_name").value("Bia"));
         refused(act(b, "pause"), 409, "REVIEW_IN_PROGRESS");
         refused(act(c, "start"), 409, "REVIEW_IN_PROGRESS");
         assertStatus(a, AttendanceStatus.PROCESSING);
@@ -478,7 +484,7 @@ class ProcessingCycleIntegrationTest {
         assertThat(read(a).getReviewCount()).isNull();
         assertThat(read(b).getPausedByReviewOf()).isEqualTo(a.attendance());
         refused(act(b, "resume"), 409, "REVIEW_IN_PROGRESS");
-        act(b, "resume").andExpect(content().string(org.hamcrest.Matchers.containsString("Termine o acabamento de ")));
+        act(b, "resume").andExpect(content().string(org.hamcrest.Matchers.containsString("Termine o acabamento de Bia primeiro.")));
         refused(act(a, "finishing"), 400, "ATTENDANCE_INVALID_STATUS"); // toque repetido
 
         ok(a, "process"); // ainda nao estava pronto
