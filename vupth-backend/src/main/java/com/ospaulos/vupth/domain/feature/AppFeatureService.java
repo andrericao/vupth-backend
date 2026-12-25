@@ -56,6 +56,9 @@ public class AppFeatureService {
     /** encaixe-diluido (DEC-190): desligada, nenhum endpoint do encaixe funciona. */
     public static final String FIT_IN = "encaixe";
 
+    /** deixar-agindo (DEC-539): desligada para o profissional, o servico nao recebe tempo de aplicacao e nada muda. */
+    public static final String PROCESSING = "deixar_agindo";
+
     /**
      * estado-do-codigo-de-inicio (DEC-375): vem em {@code GET /features/me} quando a obrigatoriedade esta ligada; sem ela, o app nao
      * mostra codigo nem modal. Segue a configuracao {@code vupth.start-code.required} (so o Andre liga, DEC-368): nao e uma chave de

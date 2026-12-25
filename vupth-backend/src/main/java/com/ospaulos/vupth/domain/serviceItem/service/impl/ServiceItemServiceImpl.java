@@ -38,6 +38,7 @@ public class ServiceItemServiceImpl implements ServiceItemService {
     private final ServiceItemRepository serviceItemRepository;
     private final AttendanceRepository attendanceRepository;
     private final AppSettingService settings;
+    private final com.ospaulos.vupth.domain.feature.AppFeatureService features;
     private final org.springframework.context.ApplicationEventPublisher events;
 
     @Override
@@ -50,7 +51,8 @@ public class ServiceItemServiceImpl implements ServiceItemService {
         serviceItem.reprice(request.price(), request.proReceives(), request.basePrice());
         serviceItem.setClientPrice(request.clientPrice());
         serviceItem.setUsesPlatformPricing(request.usesPlatformPricing());
-        serviceItem.setEstimatedMinutes(request.estimatedMinutes());
+        requireProcessingEnabled(professional, request.applicationMinutes(), request.finishingMinutes());
+        serviceItem.defineTimes(request.estimatedMinutes(), request.applicationMinutes(), request.finishingMinutes());
         serviceItem.setProfessional(professional);
 
         ServiceItem saved = serviceItemRepository.save(serviceItem);
@@ -131,14 +133,27 @@ public class ServiceItemServiceImpl implements ServiceItemService {
         } else if (request.proReceives() != null || request.basePrice() != null) {
             item.changeSplit(request.proReceives(), request.basePrice());
         }
-        if (request.estimatedMinutes() != null) {
-            item.setEstimatedMinutes(request.estimatedMinutes());
-        }
+        requireProcessingEnabled(item.getProfessional(), request.applicationMinutes(), request.finishingMinutes());
+        Integer total = request.estimatedMinutes() != null ? request.estimatedMinutes() : item.getEstimatedMinutes();
+        boolean clear = request.applicationMinutes() == null && Boolean.TRUE.equals(request.clearApplicationMinutes());
+        Integer application = clear ? null
+                : request.applicationMinutes() != null ? request.applicationMinutes() : item.getApplicationMinutes();
+        Integer finishing = request.finishingMinutes() != null ? request.finishingMinutes()
+                : clear ? null : item.getFinishingMinutes();
+        item.defineTimes(total, application, finishing);
         if (request.clientPrice() != null) {
             item.setClientPrice(request.clientPrice());
         }
         if (request.usesPlatformPricing() != null) {
             item.setUsesPlatformPricing(request.usesPlatformPricing());
+        }
+    }
+
+    /** deixar-agindo (DEC-539): com a chave desligada para o profissional, a aplicacao e a finalizacao nao entram. */
+    private void requireProcessingEnabled(Professional professional, Integer applicationMinutes, Integer finishingMinutes) {
+        if ((applicationMinutes != null || finishingMinutes != null)
+                && !features.isEnabled(com.ospaulos.vupth.domain.feature.AppFeatureService.PROCESSING, professional.getId())) {
+            throw com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.disabled();
         }
     }
 

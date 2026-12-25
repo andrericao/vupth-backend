@@ -19,6 +19,8 @@ import java.util.UUID;
 @NoArgsConstructor
 public class ServiceItem {
 
+    private static final int DEFAULT_MINUTES = 30;
+
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
@@ -61,6 +63,19 @@ public class ServiceItem {
     @Column(nullable = false)
     private Integer estimatedMinutes;
 
+    /**
+     * deixar-agindo (DEC-539/540/555): a aplicacao, que ocupa o profissional no comeco; o resto do total, fora a finalizacao, e o tempo
+     * agindo. Nulo = servico comum, que ocupa o total. So muda por {@link #defineTimes}.
+     */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "application_minutes")
+    private Integer applicationMinutes;
+
+    /** A finalizacao (lavar, secar), que ocupa o profissional no fim (DEC-555). Nulo = sem finalizacao. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "finishing_minutes")
+    private Integer finishingMinutes;
+
     /*
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonBackReference
@@ -98,7 +113,7 @@ public class ServiceItem {
     @PrePersist
     public void prePersist() {
         if (estimatedMinutes == null) {
-            estimatedMinutes = 30;
+            estimatedMinutes = DEFAULT_MINUTES;
         }
     }
 
@@ -121,6 +136,23 @@ public class ServiceItem {
             this.proReceives = null;
             this.basePrice = null;
         }
+    }
+
+    /**
+     * Troca os tempos juntos: a aplicacao, quando existe, e maior que zero; a finalizacao so existe com a aplicacao e nao e negativa
+     * (zero = sem finalizacao); as duas somadas ficam abaixo do total, porque o que sobra e o tempo agindo.
+     */
+    public void defineTimes(Integer totalMinutes, Integer newApplicationMinutes, Integer newFinishingMinutes) {
+        int total = totalMinutes != null ? totalMinutes : DEFAULT_MINUTES;
+        int finishing = newFinishingMinutes != null ? newFinishingMinutes : 0;
+        boolean invalid = newApplicationMinutes == null ? finishing != 0
+                : newApplicationMinutes <= 0 || finishing < 0 || (long) newApplicationMinutes + finishing >= total;
+        if (invalid) {
+            throw com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.invalidTime();
+        }
+        this.estimatedMinutes = totalMinutes;
+        this.applicationMinutes = newApplicationMinutes;
+        this.finishingMinutes = finishing > 0 ? finishing : null;
     }
 
     /** Troca so a divisao (recebe + digitado), conferida contra o preco atual. */
