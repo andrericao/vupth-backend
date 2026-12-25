@@ -1098,7 +1098,7 @@
      ]
     },
     {
-     "name": "servico com dois tempos: 60 no total, 15 de aplicacao -> 201",
+     "name": "servico com tres tempos: 60 no total, 15 de aplicacao, 10 de finalizacao -> 201",
      "request": {
       "method": "POST",
       "header": [
@@ -1117,7 +1117,7 @@
       "url": "{{base_url}}/establishment/{{owner_establishment_id}}/service-items",
       "body": {
        "mode": "raw",
-       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Pintura\",\"price\":30.0,\"estimatedMinutes\":60,\"client_price\":45.0,\"uses_platform_pricing\":true,\"application_minutes\":15}"
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Pintura\",\"price\":30.0,\"estimatedMinutes\":60,\"client_price\":45.0,\"uses_platform_pricing\":true,\"application_minutes\":15,\"finishing_minutes\":10}"
       }
      },
      "event": [
@@ -1128,6 +1128,7 @@
         "exec": [
          "pm.test(\"201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
          "pm.test(\"application_minutes 15\", () => pm.expect(pm.response.json().application_minutes).to.eql(15));",
+         "pm.test(\"finishing_minutes 10\", () => pm.expect(pm.response.json().finishing_minutes).to.eql(10));",
          "pm.collectionVariables.set(\"painting_id\", pm.response.json().id);"
         ]
        }
