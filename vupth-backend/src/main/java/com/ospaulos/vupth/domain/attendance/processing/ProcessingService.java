@@ -70,15 +70,38 @@ public class ProcessingService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.PROCESSING);
         }
         ReviewCycle.assertNoReview(professional);
+        pauseCurrentFor(professional, attendanceId);
+        attendance.startReview(OffsetDateTime.now());
+        attendances.save(attendance);
+        log.info("[Processing] attendance={} em revisao numero {}", attendanceId, attendance.getReviewCount());
+        return overview(professional, attendance);
+    }
+
+    /** Deixando agir ou em revisao → finalizando (DEC-555). O paralelo para e volta sozinho, como na revisao. */
+    @Transactional
+    public QueueResponse startFinishing(UUID professionalId, UUID attendanceId) {
+        Professional professional = lock(professionalId);
+        Attendance attendance = owned(professionalId, attendanceId);
+        boolean acting = attendance.getStatus() == AttendanceStatus.PROCESSING;
+        if (!acting && (!attendance.isInReview() || attendance.getFinishingStartedAt() != null)) {
+            throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.PROCESSING);
+        }
+        if (acting) {
+            ReviewCycle.assertNoReview(professional);
+            pauseCurrentFor(professional, attendanceId);
+        }
+        attendance.startFinishing(OffsetDateTime.now());
+        attendances.save(attendance);
+        log.info("[Processing] attendance={} em finalizacao", attendanceId);
+        return overview(professional, attendance);
+    }
+
+    private void pauseCurrentFor(Professional professional, UUID attendanceId) {
         professional.getCurrentAttendance().filter(a -> a.getStatus() == AttendanceStatus.IN_PROGRESS).ifPresent(other -> {
             other.pauseTimer();
             other.setPausedByReviewOf(attendanceId);
             attendances.save(other);
         });
-        attendance.startReview(OffsetDateTime.now());
-        attendances.save(attendance);
-        log.info("[Processing] attendance={} em revisao numero {}", attendanceId, attendance.getReviewCount());
-        return overview(professional, attendance);
     }
 
     private QueueResponse overview(Professional professional, Attendance attendance) {

@@ -331,4 +331,34 @@ class ProcessingCycleIntegrationTest {
         ok(c, "start");
         refused(act(c, "process"), 422, "SERVICE_WITHOUT_PROCESSING");
     }
+
+    @Test
+    @DisplayName("DEC-555: comeca a finalizacao de quem age ou da revisao; o outro para e volta sozinho; nao conta como revisao")
+    void startsTheFinishing() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(haircut, 30);
+        ok(a, "start");
+        refused(act(a, "finishing"), 400, "ATTENDANCE_INVALID_STATUS"); // ainda aplicando
+        ok(a, "process");
+        ok(b, "start");
+        mvc.perform(patch("/attendances/{id}/finishing", a.attendance()).header("Authorization", a.token()))
+                .andExpect(status().isForbidden());
+
+        ok(a, "finishing");
+        assertStatus(a, AttendanceStatus.IN_PROGRESS);
+        assertThat(read(a).getReviewCount()).isNull();
+        assertThat(read(b).getPausedByReviewOf()).isEqualTo(a.attendance());
+        refused(act(b, "resume"), 409, "REVIEW_IN_PROGRESS");
+        refused(act(a, "finishing"), 400, "ATTENDANCE_INVALID_STATUS"); // toque repetido
+
+        ok(a, "process"); // ainda nao estava pronto
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+        assertThat(read(a).getFinishingStartedAt()).isNull();
+        ok(a, "review", "finishing");
+        assertThat(read(a).getReviewCount()).isEqualTo(1);
+        assertThat(read(b).getStatus()).isEqualTo(AttendanceStatus.PAUSED);
+        ok(a, "finish");
+        assertStatus(a, AttendanceStatus.FINISHED);
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+    }
 }
