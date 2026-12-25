@@ -730,10 +730,17 @@ public class PaymentService {
                 breakdownOf(attendance, realPenalties),
                 attendance.isPaymentDeclared(),
                 attendance.getPaymentContestedAt() != null,
+                refusedAt(attendance),
                 fees == null ? null : fees.appPercentFee(),
                 fees == null ? null : fees.roundingFee(),
                 fees == null ? null : fees.gatewayFeeSimulated(),
                 fees == null ? null : fees.active());
+    }
+
+    /** contestar-some-ao-fechar (DEC-304): a recusa vigente, nas mesmas condicoes em que o cliente pode contesta-la. */
+    private static OffsetDateTime refusedAt(Attendance attendance) {
+        return attendance.getStatus() == com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED
+                && attendance.getEffectivePaymentStatus() == PaymentStatus.PENDING ? attendance.getPaymentNotReceivedAt() : null;
     }
 
     /** As taxas do corte, as mesmas do relatorio; nulo em servico legado, sem divisao congelada. */

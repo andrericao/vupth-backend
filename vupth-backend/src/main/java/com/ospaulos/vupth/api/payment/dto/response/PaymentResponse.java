@@ -44,6 +44,9 @@ public record PaymentResponse(
         // o cliente contestou (pendencia visivel ao ADMIN e ao relatorio). Ambos false no quitado pelo gateway
         @JsonProperty("declared") boolean declared,
         @JsonProperty("contested") boolean contested,
+        // contestar-some-ao-fechar (DEC-304): quando o profissional disse "Nao recebi"; so enquanto da para contestar (concluido e
+        // PENDING): some num novo "Ja paguei" e no "Recebi"
+        @JsonProperty("refused_at") OffsetDateTime refusedAt,
         // taxas-na-rota-do-recebi: as mesmas do relatorio; so o profissional e o dono as recebem, o cliente nunca. Fora do JSON em servico
         // legado. fees_active=false = riscadas, o profissional nao paga
         @JsonProperty("app_percent_fee") @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal appPercentFee,
