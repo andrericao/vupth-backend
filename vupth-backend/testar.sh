@@ -21,8 +21,8 @@ cd "$(dirname "$0")"
 # Os logs voltam para a pasta de origem. VUPTH_TESTAR_PASTA=1 testa a pasta como esta.
 if [[ -z "${VUPTH_TESTAR_COPIA:-}" && "${VUPTH_TESTAR_PASTA:-0}" != 1 ]]; then
   ORIGEM=$(pwd)
-  COPIA=$(mktemp -d /tmp/vupth-copia-limpa.XXXXXX)
-  git checkout-index -a --prefix="$COPIA/" || { echo "nao deu para copiar o indice do Git"; exit 1; }
+  COPIA=$(mktemp -d "${TMPDIR:-/tmp}/vupth-copia-limpa.XXXXXX") || exit 1 # o /tmp tem cota e enche com o cache dos fronts
+  git checkout-index -a --prefix="$COPIA/" || { echo "nao deu para copiar o indice do Git"; rm -rf "$COPIA"; exit 1; }
   RAIZ=$(git rev-parse --show-prefix)
   # as chaves JWT nao vao ao Git (o CI as restaura de secrets): so elas entram na copia, nada mais
   mkdir -p "$COPIA/${RAIZ}src/main/resources/keys"
