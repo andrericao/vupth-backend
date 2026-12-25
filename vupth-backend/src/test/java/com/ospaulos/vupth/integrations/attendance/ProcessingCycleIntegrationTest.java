@@ -329,9 +329,13 @@ class ProcessingCycleIntegrationTest {
             mvc.perform(get(url).header("Authorization", a.token())).andExpect(status().isOk())
                     .andExpect(jsonPath("$.length()").value(1))
                     .andExpect(jsonPath("$[0].id").value(a.attendance().toString()))
-                    .andExpect(jsonPath("$[0].status").value("IN_PROGRESS"));
+                    .andExpect(jsonPath("$[0].status").value("IN_PROGRESS"))
+                    .andExpect(jsonPath("$[0].processingEndsAt").isNotEmpty()); // DEC-559
         }
         assertStatus(a, AttendanceStatus.PROCESSING);
+        ok(a, "review");
+        mvc.perform(get("/attendances/client/me").header("Authorization", a.token()))
+                .andExpect(jsonPath("$[0].processingEndsAt").doesNotExist());
     }
 
     @Test
