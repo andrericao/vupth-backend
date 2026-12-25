@@ -55,9 +55,20 @@ class ClientCpfIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired EstablishmentRepository establishments;
     @Autowired ProfessionalRepository professionals;
+    @Autowired com.ospaulos.vupth.domain.attendance.cut.repository.CutRequestRepository cutRequests;
+    @Autowired com.ospaulos.vupth.domain.queue.offer.repository.SwapOfferRepository swapOffers;
+    @Autowired com.ospaulos.vupth.domain.attendance.fitin.repository.FitInRequestRepository fitIns;
     @SpyBean PaymentGatewayService gateway;
 
     private final Faker faker = new Faker();
+
+    /** As entradas com o Asaas desligado passam: o pedido deixado aqui prende o servico, e a limpeza das outras classes falha. */
+    @org.junit.jupiter.api.AfterAll
+    void clean() {
+        fitIns.deleteAll();
+        swapOffers.deleteAll();
+        cutRequests.deleteAll();
+    }
 
     private ResultActions save(String token, String json) throws Exception {
         return mvc.perform(put("/clients/me/cpf").contentType(MediaType.APPLICATION_JSON).header("Authorization", token).content(json));

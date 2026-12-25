@@ -229,6 +229,9 @@ class TransferredEqualsShownIntegrationTest {
 
     /** Um corte entrado, iniciado e finalizado pelas rotas; ainda sem pagamento. */
     private String cut(TestUserUtils.UserAuthAndToken client, TestUserUtils.UserAuthAndToken by, UUID coupon, UUID... services) throws Exception {
+        // DEC-522: com o Asaas ligado, o cliente informa o CPF antes de entrar na fila
+        call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/clients/me/cpf")
+                .content("{\"cpf\":\"529.982.247-25\"}"), client.token());
         String items = String.join("\",\"", java.util.Arrays.stream(services).map(UUID::toString).toList());
         String id = call(post("/attendances").content("{\"professionalId\":\"" + by.id() + "\",\"establishmentId\":\"" + establishmentId
                 + "\",\"clientId\":\"" + client.id() + "\",\"serviceItemIds\":[\"" + items + "\"],\"scheduledTime\":\"" + OffsetDateTime.now()
