@@ -39,12 +39,27 @@ public record UpdateServiceItemRequest(
         BigDecimal proReceives,
 
         @JsonProperty("base_price")
-        BigDecimal basePrice
+        BigDecimal basePrice,
+
+        // deixar-agindo (DEC-539): quanto do total ocupa o profissional
+        @JsonProperty("application_minutes")
+        Integer applicationMinutes,
+
+        // true = o servico volta a ser comum (null em application_minutes e "nao mexer")
+        @JsonProperty("clear_application_minutes")
+        Boolean clearApplicationMinutes
 
 ) {
+    /** Sem o tempo de aplicacao. */
+    public UpdateServiceItemRequest(String customName, BigDecimal price, Integer estimatedMinutes,
+                                    BigDecimal clientPrice, Boolean usesPlatformPricing,
+                                    BigDecimal proReceives, BigDecimal basePrice) {
+        this(customName, price, estimatedMinutes, clientPrice, usesPlatformPricing, proReceives, basePrice, null, null);
+    }
+
     /** Sem {@code pro_receives}. */
     public UpdateServiceItemRequest(String customName, BigDecimal price, Integer estimatedMinutes,
                                     BigDecimal clientPrice, Boolean usesPlatformPricing) {
-        this(customName, price, estimatedMinutes, clientPrice, usesPlatformPricing, null, null);
+        this(customName, price, estimatedMinutes, clientPrice, usesPlatformPricing, null, null, null, null);
     }
 }

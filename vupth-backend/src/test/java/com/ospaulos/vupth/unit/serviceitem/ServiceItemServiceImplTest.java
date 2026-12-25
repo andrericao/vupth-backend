@@ -79,6 +79,8 @@ class ServiceItemServiceImplTest {
 
     @Mock org.springframework.context.ApplicationEventPublisher events;
 
+    @Mock com.ospaulos.vupth.domain.feature.AppFeatureService features;
+
     @InjectMocks ServiceItemServiceImpl serviceItemService;
 
     private Professional professional;
@@ -281,6 +283,114 @@ class ServiceItemServiceImplTest {
             double result = serviceItemService.avarageCalculateLastWeek(serviceItemId);
 
             assertThat(result).isEqualTo(0.0);
+        }
+    }
+
+    // ─────────────────────────────────────────────
+    // deixar-agindo (DEC-539/540): tempo de aplicacao e tempo agindo
+    // ─────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("deixar agindo (application_minutes)")
+    class ProcessingTimeTests {
+
+        @BeforeEach
+        void keyOn() {
+            lenient().when(features.isEnabled(eq("deixar_agindo"), any())).thenReturn(true);
+            lenient().when(serviceItemRepository.save(any(ServiceItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        }
+
+        private ServiceItemRequest create(Integer total, Integer application) {
+            return new ServiceItemRequest(establishment.getId(), ServiceItemType.CORTE_MAQUINA, "Pintura",
+                    BigDecimal.valueOf(80), total, null, null, null, null, application);
+        }
+
+        private UpdateServiceItemRequest update(Integer total, Integer application, Boolean clear) {
+            return new UpdateServiceItemRequest(null, null, total, null, null, null, null, application, clear);
+        }
+
+        private ServiceItem existing(int total, Integer application) {
+            ServiceItem item = new ServiceItem();
+            item.setId(serviceItemId);
+            item.setCustomName("Pintura");
+            item.setProfessional(professional);
+            item.defineTimes(total, application);
+            when(serviceItemRepository.findById(serviceItemId)).thenReturn(Optional.of(item));
+            return item;
+        }
+
+        private ServiceItemResponse patch(UpdateServiceItemRequest request) {
+            return serviceItemService.updateServiceItem(professional.getId(), professional.getId(), serviceItemId, request);
+        }
+
+        private void assertInvalid(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+            assertThatThrownBy(call).isInstanceOfSatisfying(
+                    com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.class,
+                    e -> assertThat(e.getCode()).isEqualTo("SERVICE_APPLICATION_TIME_INVALID"));
+            verify(serviceItemRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("cenario 1: 60 min com 15 de aplicacao guarda os dois tempos")
+        void create_keepsBothTimes() {
+            ServiceItemResponse result = serviceItemService.createServiceItem(professional, create(60, 15));
+
+            assertThat(result.estimatedMinutes()).isEqualTo(60);
+            assertThat(result.applicationMinutes()).isEqualTo(15);
+            assertThat(result.minPrice()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("cenario 2: sem o campo, servico comum, e a chave nem e consultada")
+        void create_commonService() {
+            assertThat(serviceItemService.createServiceItem(professional, create(30, null)).applicationMinutes()).isNull();
+            verifyNoInteractions(features);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "total {0}, aplicacao {1}")
+        @org.junit.jupiter.params.provider.CsvSource({"60,0", "60,-5", "60,60", "60,61", ",30"})
+        @DisplayName("cenario 3: zero, negativo, igual ou maior que o total (30 quando ausente) e recusado")
+        void create_invalidTime(Integer total, Integer application) {
+            assertInvalid(() -> serviceItemService.createServiceItem(professional, create(total, application)));
+        }
+
+        @Test
+        @DisplayName("editar: muda a aplicacao, mantem quando nao vem e volta a comum com clear_application_minutes")
+        void update_changesKeepsAndClears() {
+            existing(60, 15);
+
+            assertThat(patch(update(null, 20, null)).applicationMinutes()).isEqualTo(20);
+            assertThat(patch(update(90, null, null)).applicationMinutes()).isEqualTo(20);
+            ServiceItemResponse cleared = patch(update(null, null, true));
+            assertThat(cleared.applicationMinutes()).isNull();
+            assertThat(cleared.estimatedMinutes()).isEqualTo(90);
+        }
+
+        @Test
+        @DisplayName("editar: baixar o total ate a aplicacao e recusado e nada muda")
+        void update_totalBelowApplication() {
+            ServiceItem item = existing(60, 15);
+
+            assertInvalid(() -> patch(update(15, null, null)));
+            assertThat(item.getEstimatedMinutes()).isEqualTo(60);
+            assertThat(item.getApplicationMinutes()).isEqualTo(15);
+        }
+
+        @Test
+        @DisplayName("chave desligada: cadastrar ou editar com o campo responde PROCESSING_DISABLED e nada e salvo")
+        void keyOff_refuses() {
+            when(features.isEnabled(eq("deixar_agindo"), any())).thenReturn(false);
+            existing(60, null);
+
+            for (org.assertj.core.api.ThrowableAssert.ThrowingCallable call :
+                    List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                            () -> serviceItemService.createServiceItem(professional, create(60, 15)),
+                            () -> patch(update(null, 15, null)))) {
+                assertThatThrownBy(call).isInstanceOfSatisfying(
+                        com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("PROCESSING_DISABLED"));
+            }
+            verify(serviceItemRepository, never()).save(any());
         }
     }
 

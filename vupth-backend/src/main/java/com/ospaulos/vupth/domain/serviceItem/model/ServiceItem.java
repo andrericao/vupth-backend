@@ -19,6 +19,8 @@ import java.util.UUID;
 @NoArgsConstructor
 public class ServiceItem {
 
+    private static final int DEFAULT_MINUTES = 30;
+
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
@@ -61,6 +63,14 @@ public class ServiceItem {
     @Column(nullable = false)
     private Integer estimatedMinutes;
 
+    /**
+     * deixar-agindo (DEC-539/540): quanto do total ocupa o profissional; o resto e o tempo agindo. Nulo = servico comum, que ocupa o
+     * total. So muda por {@link #defineTimes}.
+     */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "application_minutes")
+    private Integer applicationMinutes;
+
     /*
     @ManyToOne(fetch = FetchType.LAZY)
     @JsonBackReference
@@ -98,7 +108,7 @@ public class ServiceItem {
     @PrePersist
     public void prePersist() {
         if (estimatedMinutes == null) {
-            estimatedMinutes = 30;
+            estimatedMinutes = DEFAULT_MINUTES;
         }
     }
 
@@ -121,6 +131,16 @@ public class ServiceItem {
             this.proReceives = null;
             this.basePrice = null;
         }
+    }
+
+    /** Troca o total e a aplicacao juntos: a aplicacao, quando existe, e maior que zero e menor que o total. */
+    public void defineTimes(Integer totalMinutes, Integer newApplicationMinutes) {
+        int total = totalMinutes != null ? totalMinutes : DEFAULT_MINUTES;
+        if (newApplicationMinutes != null && (newApplicationMinutes <= 0 || newApplicationMinutes >= total)) {
+            throw com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.invalidTime();
+        }
+        this.estimatedMinutes = totalMinutes;
+        this.applicationMinutes = newApplicationMinutes;
     }
 
     /** Troca so a divisao (recebe + digitado), conferida contra o preco atual. */

@@ -11,6 +11,13 @@ import java.time.OffsetDateTime;
 /** Pagamento, Pix, Asaas, multas, campanha e indicacao. Parte do {@link GlobalExceptionHandler} (modularizar-arquivos, DEC-376). */
 public interface PaymentErrors extends ErrorHandling {
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.class)
+    default ResponseEntity<ErrorResponse> handleServiceProcessing(
+            com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException ex, HttpServletRequest req) {
+        log.warn("[{}] {} | {} {}", ex.getStatus().value(), ex.getCode(), req.getMethod(), req.getRequestURI());
+        return build(ex.getStatus(), ex.getMessage(), ex.getCode());
+    }
+
     @ExceptionHandler(InvalidPriceSplitException.class)
     default ResponseEntity<ErrorResponse> handleInvalidPriceSplit(
             InvalidPriceSplitException ex, HttpServletRequest req) {
