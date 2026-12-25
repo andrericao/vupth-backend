@@ -293,8 +293,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                     .filter(a -> !a.getId().equals(attendance.getId()))
                     .collect(Collectors.toList());
         }
-        int eta = QueueUtils.calculateWaitingTimeForPosition(
-                waiting, professional.getIntervals(), now, waiting.size());
+        int eta = QueueUtils.calculateWaitingTimeForPosition(waiting, now, waiting.size(), professional);
 
         if (!QueueUtils.isTargetFeasible(now, eta, targetTime)) {
             throw new TargetTimeNotFeasibleException(targetTime);
@@ -636,7 +635,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         Professional professional = booked.getProfessional();
         List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 professional.getId(), booked.getEstablishment().getId());
-        OffsetDateTime cursor = now.plusMinutes(QueueUtils.busyMinutes(professional, now));
+        OffsetDateTime freeAt = now.plusMinutes(QueueUtils.busyMinutes(professional, now));
+        var finishings = QueueUtils.finishings(professional, freeAt); // DEC-555
+        OffsetDateTime cursor = finishings.drain(freeAt);
         int index = 0;
         for (Attendance ahead : waiting) {
             OffsetDateTime end = cursor.plusMinutes(ahead.getOccupiedMinutes());
@@ -644,7 +645,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(booked.effectiveWaitToleranceMinutes()))) {
                 break;
             }
-            cursor = end;
+            finishings.serve(ahead, cursor);
+            cursor = finishings.drain(end);
             index++;
         }
         if (index == waiting.size()) {
@@ -780,8 +782,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         OffsetDateTime now = OffsetDateTime.now();
         int currentRemaining = QueueUtils.busyMinutes(professional, now);
         List<Attendance> queue = professional.getScheduledAttendances();
-        List<ProfessionalInterval> intervals = professional.getIntervals();
-        int waitMinutes = QueueUtils.calculateWaitingTimeForPosition(queue, intervals, now, queue.size());
+        int waitMinutes = QueueUtils.calculateWaitingTimeForPosition(queue, now, queue.size(), professional);
         return now.plusMinutes((long) currentRemaining + waitMinutes);
     }
 
@@ -948,14 +949,19 @@ public class AttendanceServiceImpl implements AttendanceService {
                                    UUID establishmentId) {
         OffsetDateTime now = OffsetDateTime.now();
         // previsao: fim do ultimo em espera (intencao nao consome a linha do tempo); sem ninguem, o fim do atendimento atual
-        OffsetDateTime slot = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)
-                .stream()
-                .filter(a -> !a.isIntent() && a.getScheduledTime() != null)
-                .map(a -> a.getScheduledTime().plusMinutes(a.getOccupiedMinutes()))
-                .max(java.util.Comparator.naturalOrder())
-                .orElseGet(() -> professional.getCurrentAttendance()
-                        .map(current -> now.plusMinutes(QueueUtils.busyMinutes(professional, now)))
-                        .orElse(now));
+        OffsetDateTime freeAt = now.plusMinutes(QueueUtils.busyMinutes(professional, now));
+        var finishings = QueueUtils.finishings(professional, freeAt);
+        OffsetDateTime slot = null;
+        for (Attendance ahead : attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)) {
+            if (ahead.isIntent() || ahead.getScheduledTime() == null) {
+                continue;
+            }
+            finishings.drain(ahead.getScheduledTime()); // as que ja cabiam antes dele estao na previsao dele
+            finishings.serve(ahead, ahead.getScheduledTime());
+            OffsetDateTime end = ahead.getScheduledTime().plusMinutes(ahead.getOccupiedMinutes());
+            slot = slot == null || end.isAfter(slot) ? end : slot;
+        }
+        slot = finishings.drain(slot != null ? slot : freeAt); // DEC-555: as que vencem ate la vem antes dele
         if (slot.isBefore(now)) {
             slot = now;
         }

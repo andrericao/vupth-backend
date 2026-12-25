@@ -302,7 +302,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
         SELECT a.professional.id, a
         FROM Attendance a
         WHERE a.professional.id IN :professionalIds
-          AND a.status IN ('IN_PROGRESS', 'PAUSED')
+          AND a.status IN ('IN_PROGRESS', 'PAUSED', 'PROCESSING')
     """)
     List<Object[]> findCurrentAttendancesByProfessionalIds(
             @Param("professionalIds") java.util.Collection<UUID> professionalIds

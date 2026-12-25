@@ -696,6 +696,12 @@ public class Attendance implements Serializable {
         return this.finishingMinutes != null ? this.finishingMinutes : 0;
     }
 
+    /** Tudo o que toma do profissional: a aplicacao (ou o total no servico comum) mais a finalizacao. */
+    @Transient
+    public int getHandsOnMinutes() {
+        return getOccupiedMinutes() + getFinishingTotalMinutes();
+    }
+
     /** O tempo agindo combinado: o total menos a aplicacao e a finalizacao; zero no servico comum. */
     @Transient
     public int getActingMinutes() {

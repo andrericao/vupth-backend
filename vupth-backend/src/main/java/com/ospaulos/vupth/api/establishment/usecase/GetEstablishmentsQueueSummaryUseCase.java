@@ -177,11 +177,12 @@ public class GetEstablishmentsQueueSummaryUseCase {
 
     /**
      * Um corrente por profissional: IN_PROGRESS manda, PAUSED so na falta dele — a mesma
-     * precedencia do snapshot de detalhe (Partner BUG7: pausado continua exposto ate resume/finish).
+     * precedencia do snapshot de detalhe (Partner BUG7: pausado continua exposto ate resume/finish). Quem esta agindo nunca e o
+     * corrente: so a finalizacao dele entra na conta (DEC-555).
      */
     private static Attendance currentOf(List<Attendance> open) {
         return open.stream().filter(a -> a.getStatus() == AttendanceStatus.IN_PROGRESS).findFirst()
-                .orElse(open.isEmpty() ? null : open.get(0));
+                .orElseGet(() -> open.stream().filter(a -> a.getStatus() == AttendanceStatus.PAUSED).findFirst().orElse(null));
     }
 
     private Map<UUID, List<ProfessionalInterval>> intervals(List<UUID> professionalIds) {
