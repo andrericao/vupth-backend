@@ -540,7 +540,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // Refeicoes e pausas (agenda-publica-com-expediente): as mesmas janelas que o encaixe pula, de hoje
         // ate o horizonte — o app deixa de oferecer o horario do almoco.
         OffsetDateTime now = OffsetDateTime.now();
-        java.time.LocalDate today = BusinessClock.dateAt(now);
+        java.time.LocalDate today = BusinessClock.dateAt(now, professional.zone());
         QueueUtils.breakSlots(professional.getIntervals(), today, today.plusDays(INTENTION_HORIZON_DAYS), now)
                 .forEach(slot -> blocks.add(new PublicAgendaResponse.Block(
                         slot.start(), slot.durationMinutes(), PublicAgendaResponse.BREAK)));
@@ -667,7 +667,7 @@ public class AttendanceServiceImpl implements AttendanceService {
      * nao passa por aqui: e o proprio profissional autorizando aquele horario. DEC-456: a loja aberta hoje libera hoje.
      */
     private void requireReleasedAgenda(Professional professional, OffsetDateTime desiredTime) {
-        if (!professional.getWorkingHours().isConfigured() && !professional.isStoreOpenOn(BusinessClock.dateAt(desiredTime))) {
+        if (!professional.getWorkingHours().isConfigured() && !professional.isStoreOpenOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
         }
     }
@@ -696,7 +696,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         // agenda-do-profissional: dentro da loja, mas tambem dentro da agenda dele (sem agenda = a da loja).
         BusinessHours effectiveHours = BusinessHours.effective(
                 establishment.getBusinessHours(), professional.getWorkingHours());
-        if (!effectiveHours.isWithin(BusinessClock.dateAt(desiredTime), BusinessClock.timeAt(desiredTime))) {
+        if (!effectiveHours.isWithin(BusinessClock.dateAt(desiredTime, establishment.zone()),
+                BusinessClock.timeAt(desiredTime, establishment.zone()))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
         }
 
@@ -743,7 +744,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         } while (!estimatedStart.equals(previous));
 
         // CHEIO/FULL: o fim projetado do encaixe ultrapassa o fechamento do dia pretendido? (definicao Andre)
-        if (!fitsBeforeClosing(effectiveHours, estimatedStart, duration)) {
+        if (!fitsBeforeClosing(effectiveHours, estimatedStart, duration, establishment.zone())) {
             throw new ProfessionalAgendaFullException(desiredTime);
         }
         return estimatedStart;
@@ -769,7 +770,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     public boolean fitsStoreHours(Establishment establishment, OffsetDateTime start, int minutes) {
         return establishment.isWithinBusinessHours(start)
-                && fitsBeforeClosing(establishment.getBusinessHours(), start, minutes);
+                && fitsBeforeClosing(establishment.getBusinessHours(), start, minutes, establishment.zone());
     }
 
     /**
@@ -794,16 +795,17 @@ public class AttendanceServiceImpl implements AttendanceService {
      * esta na madrugada de uma virada de meia-noite (#2: horario por dia). Loja sem horario ou 24h
      * sempre cabe; dia fechado nunca cabe.
      */
-    private boolean fitsBeforeClosing(BusinessHours hours, OffsetDateTime start, int durationMinutes) {
+    private boolean fitsBeforeClosing(BusinessHours hours, OffsetDateTime start, int durationMinutes,
+                                      java.time.ZoneId zone) {
         if (!hours.isConfigured()) {
             return true;
         }
-        java.time.LocalDate day = BusinessClock.dateAt(start);
-        java.time.LocalTime time = BusinessClock.timeAt(start);
+        java.time.LocalDate day = BusinessClock.dateAt(start, zone);
+        java.time.LocalTime time = BusinessClock.timeAt(start, zone);
         DayHours eve = hours.on(day.minusDays(1));
         OffsetDateTime closing;
         if (eve.crossesMidnight() && time.isBefore(eve.closes())) {
-            closing = BusinessClock.at(day, eve.closes());
+            closing = BusinessClock.at(day, eve.closes(), zone);
         } else {
             DayHours today = hours.on(day);
             if (today.closed()) {
@@ -812,7 +814,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             if (today.isAllDay()) {
                 return true;
             }
-            closing = BusinessClock.at(today.crossesMidnight() ? day.plusDays(1) : day, today.closes());
+            closing = BusinessClock.at(today.crossesMidnight() ? day.plusDays(1) : day, today.closes(), zone);
         }
         return !start.plusMinutes(durationMinutes).isAfter(closing);
     }
@@ -1880,15 +1882,16 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         Professional professional = professionalRepository.findByIdWithBaseUser(userId).orElse(null);
         final UUID resolvedEstablishmentId = resolveEstablishmentId(userId, establishmentId, professionalId, professional);
+        final java.time.ZoneId zone = zoneOf(resolvedEstablishmentId, professional);
 
         // Dia da LOJA, nao dia UTC (backlog #33) — ver BusinessClock.startOfDay/endOfDayExclusive.
         // Sem filtro, sentinelas de passado/futuro remotos — as mesmas de listClientAttendances. A
         // consulta compara a data SEMPRE; um nulo aqui viraria parametro sem tipo no Postgres.
         OffsetDateTime from = dateFrom != null
-                ? BusinessClock.startOfDay(dateFrom)
+                ? BusinessClock.startOfDay(dateFrom, zone)
                 : OffsetDateTime.of(2000, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
         OffsetDateTime to = dateTo != null
-                ? BusinessClock.endOfDayExclusive(dateTo)
+                ? BusinessClock.endOfDayExclusive(dateTo, zone)
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
         // Uma consulta so: o findByFilters traz cliente, profissional, loja e servicos por JOIN FETCH.
@@ -1971,13 +1974,14 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         Professional professional = professionalRepository.findByIdWithBaseUser(userId).orElse(null);
         final UUID resolvedEstablishmentId = resolveEstablishmentId(userId, establishmentId, professionalId, professional);
+        final java.time.ZoneId zone = zoneOf(resolvedEstablishmentId, professional);
 
         // Mesmo recorte de datas do listAttendances (dia da LOJA, sentinelas sem filtro).
         OffsetDateTime from = dateFrom != null
-                ? BusinessClock.startOfDay(dateFrom)
+                ? BusinessClock.startOfDay(dateFrom, zone)
                 : OffsetDateTime.of(2000, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
         OffsetDateTime to = dateTo != null
-                ? BusinessClock.endOfDayExclusive(dateTo)
+                ? BusinessClock.endOfDayExclusive(dateTo, zone)
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
         // historico-relatorios-lento (08/11): a medida vai ao log do Render (ids+contagem e detalhes, em ms)
@@ -2025,18 +2029,19 @@ public class AttendanceServiceImpl implements AttendanceService {
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new ClientNotFoundException(clientId));
 
-        // Dia da LOJA, nao dia UTC (backlog #33) — ver BusinessClock.startOfDay/endOfDayExclusive.
+        // Dia da LOJA, nao dia UTC (backlog #33). O cliente vai a lojas de fusos diferentes (DEC-519): a busca pega a folga dos fusos
+        // do Brasil e cada atendimento fica pelo dia na loja dele.
         // Os sentinelas de "sem filtro" seguem em UTC de proposito: sao passado/futuro remotos, nao
         // representam dia nenhum, e move-los de fuso nao muda nada alem de confundir a leitura.
         OffsetDateTime from = dateFrom != null
-                ? BusinessClock.startOfDay(dateFrom)
+                ? BusinessClock.startOfDay(dateFrom, BusinessClock.FIRST_DAY_ZONE)
                 : OffsetDateTime.of(2000, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
         OffsetDateTime to = dateTo != null
-                ? BusinessClock.endOfDayExclusive(dateTo)
+                ? BusinessClock.endOfDayExclusive(dateTo, BusinessClock.LAST_DAY_ZONE)
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
         List<Attendance> attendances = attendanceRepository.findByClientFilters(
-                clientId, status, from, to);
+                clientId, status, from, to).stream().filter(a -> isInStoreDays(a, dateFrom, dateTo)).toList();
 
         // D4: o relatorio mostra as multas que cada atendimento carrega, com a origem de cada uma.
         Map<UUID, List<com.ospaulos.vupth.api.client.dto.response.PenaltyChargeResponse>> penalties =
@@ -2057,6 +2062,22 @@ public class AttendanceServiceImpl implements AttendanceService {
                                             .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)));
                 })
                 .collect(Collectors.toList()));
+    }
+
+    /** O atendimento cai, no dia da loja dele, entre {@code from} e {@code to} (inclusive; nulo = sem limite)? */
+    private static boolean isInStoreDays(Attendance a, LocalDate from, LocalDate to) {
+        if ((from == null && to == null) || a.getScheduledTime() == null) {
+            return true;
+        }
+        LocalDate day = BusinessClock.dateAt(a.getScheduledTime(), a.getEstablishment() == null ? null : a.getEstablishment().zone());
+        return (from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to));
+    }
+
+    /** O fuso da loja listada ou, na lista do proprio profissional, o da loja dele (DEC-519). */
+    private java.time.ZoneId zoneOf(UUID establishmentId, Professional professional) {
+        return establishmentId != null
+                ? establishmentRepository.findById(establishmentId).map(Establishment::zone).orElse(null)
+                : professional.zone();
     }
 
     private UUID resolveEstablishmentId(UUID userId, UUID establishmentId, UUID professionalId, Professional professional) {

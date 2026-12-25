@@ -97,7 +97,7 @@ public class EarlierTurnService {
 
     private void notifyEarlierTurn(Attendance waiting, OffsetDateTime newTime) {
         UUID clientId = waiting.getClient().getId();
-        String hhmm = newTime.atZoneSameInstant(BusinessClock.zone()).format(HH_MM);
+        String hhmm = BusinessClock.format(newTime, HH_MM, waiting.getEstablishment().zone());
         String message = "Um cliente desistiu — sua vez adiantou para as " + hhmm + ". Topa chegar nesse horário?";
         queuePublisher.notifyClient(clientId, QueueNotification.of(
                 "EARLIER_TURN_OFFERED", waiting.getId(), waiting.getEstablishment().getId(), message));

@@ -663,7 +663,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         OffsetDateTime now = OffsetDateTime.now();
         String message;
         if (!offer.isFromQueue()) {
-            message = outOfQueueNotice(offeredTime(offer, queue, now), offer.getExpiresAt(), now);
+            message = outOfQueueNotice(offeredTime(offer, queue, now), offer.getExpiresAt(), now, offer.getEstablishment().zone());
         } else {
             message = offer.getDirection() == SwapOfferDirection.EARLIER
                     ? "Um cliente pediu para passar na sua frente na fila. Veja em Pedidos de troca."
@@ -695,11 +695,11 @@ public class SwapOfferServiceImpl implements SwapOfferService {
      * quem aceita seria atendido (o fim da fila); N = o que falta do prazo escolhido. Nao diz que vai para o fim.
      * Sem horario estimavel, sai o "para HH:MM"; sem prazo (app antigo, vale ate o fim do dia), sai o "Vale por".
      */
-    static String outOfQueueNotice(OffsetDateTime servedAt, OffsetDateTime expiresAt, OffsetDateTime now) {
+    static String outOfQueueNotice(OffsetDateTime servedAt, OffsetDateTime expiresAt, OffsetDateTime now,
+                                   java.time.ZoneId zone) {
         StringBuilder sb = new StringBuilder("Solicitação de troca registrada. Gostaria de adiar seu atendimento");
         if (servedAt != null) {
-            sb.append(" para ").append(servedAt.atZoneSameInstant(
-                    com.ospaulos.vupth.domain.shared.BusinessClock.zone()).format(HH_MM));
+            sb.append(" para ").append(com.ospaulos.vupth.domain.shared.BusinessClock.format(servedAt, HH_MM, zone));
         }
         sb.append('?');
         if (expiresAt != null) {
