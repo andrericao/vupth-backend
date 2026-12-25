@@ -16,7 +16,7 @@ public class AgendaSlotTakenListener {
 
     @EventListener
     public void onTaken(AgendaSlotTakenEvent event) {
-        cutRequestService.closeForTakenSlot(event.professionalId(), event.clientId(), event.start(), event.minutes());
+        cutRequestService.closeForTakenSlot(event.professionalId(), event.clientId(), event.start(), event.handsOn());
     }
 
     /** O pedido que andou vence no horario novo, e o que se encerrou nao vence mais: o despertador volta a olhar a cabeca. */

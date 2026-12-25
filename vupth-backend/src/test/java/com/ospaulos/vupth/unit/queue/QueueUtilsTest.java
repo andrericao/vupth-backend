@@ -127,6 +127,25 @@ class QueueUtilsTest {
                 List.of(recurring("12:00", 60)), NOW, 2)).isEqualTo(145);
     }
 
+    @Test
+    @DisplayName("agenda com finalizacao (DEC-555): anda ate nem a aplicacao nem a finalizacao cruzarem um reservado")
+    void agendaSlot_withFinishing() {
+        var mine = new com.ospaulos.vupth.domain.queue.service.HandsOn(15, 35, 10); // ocupa 0-15 e 50-60
+        OffsetDateTime eleven = at("2026-06-16", "11:00");
+        var haircut = new QueueUtils.AgendaSlot(at("2026-06-16", "11:45"), 30); // 11:45-12:15
+        assertThat(mine.at(eleven)).containsExactly(new QueueUtils.AgendaSlot(eleven, 15),
+                new QueueUtils.AgendaSlot(eleven.plusMinutes(50), 10));
+        assertThat(QueueUtils.assignAgendaSlot(eleven, mine, List.of())).isEqualTo(eleven);
+        // a finalizacao (11:50) cruza: com o inicio as 11:25 ela encosta no fim do corte
+        assertThat(QueueUtils.assignAgendaSlot(eleven, mine, List.of(haircut))).isEqualTo(eleven.plusMinutes(25));
+        assertThat(QueueUtils.firstFree(eleven, eleven.plusMinutes(10), mine, List.of(haircut), t -> true)).isEmpty();
+        assertThat(QueueUtils.firstFree(eleven, eleven.plusMinutes(25), mine, List.of(haircut), t -> true))
+                .contains(eleven.plusMinutes(25));
+        // sem finalizacao, a conta de sempre
+        assertThat(QueueUtils.assignAgendaSlot(at("2026-06-16", "11:30"),
+                com.ospaulos.vupth.domain.queue.service.HandsOn.common(30), List.of(haircut))).isEqualTo(at("2026-06-16", "12:15"));
+    }
+
     /** Recorrente previsto (nao iniciado): startTime null, usa fixedStartTime. */
     private ProfessionalInterval recurring(String time, int dur) {
         return ProfessionalInterval.createRecurring(null, dur, LocalTime.parse(time), "WEEKDAYS", "meal");

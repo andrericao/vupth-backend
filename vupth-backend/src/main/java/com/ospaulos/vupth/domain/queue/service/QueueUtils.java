@@ -370,6 +370,15 @@ public class QueueUtils {
         return candidate;
     }
 
+    /** O mesmo encaixe para quem tem finalizacao (DEC-555): nem a aplicacao nem a finalizacao cruzam um reservado. */
+    public static OffsetDateTime assignAgendaSlot(OffsetDateTime target, HandsOn mine, List<AgendaSlot> reserved) {
+        if (mine.finishing() <= 0) {
+            return assignAgendaSlot(target, mine.application(), reserved);
+        }
+        return !mine.collides(target, reserved) ? target
+                : mine.startsAfter(target, reserved).min(Comparator.naturalOrder()).orElse(target);
+    }
+
     /**
      * Horario-alvo que cai numa refeicao/pausa do profissional e EMPURRADO para o fim dela (Client 03/07,
      * regra do Andre: "se ele agendar 12:30, e avisado que sera atendido apos o intervalo"). Nao recusa:
@@ -718,13 +727,17 @@ public class QueueUtils {
     public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, int minutes,
                                                                List<AgendaSlot> busy,
                                                                java.util.function.Predicate<OffsetDateTime> allowed) {
-        if (busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), from, minutes))) {
+        return firstFree(from, latest, HandsOn.common(minutes), busy, allowed);
+    }
+
+    public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, HandsOn mine,
+                                                               List<AgendaSlot> busy,
+                                                               java.util.function.Predicate<OffsetDateTime> allowed) {
+        if (!mine.collides(from, busy)) {
             return java.util.Optional.of(from);
         }
-        return busy.stream()
-                .map(b -> b.start().plusMinutes(Math.max(1, b.durationMinutes())))
-                .filter(t -> t.isAfter(from) && !t.isAfter(latest))
-                .filter(t -> busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), t, minutes)))
+        return mine.startsAfter(from, busy)
+                .filter(t -> !t.isAfter(latest))
                 .filter(allowed)
                 .min(java.util.Comparator.naturalOrder());
     }
