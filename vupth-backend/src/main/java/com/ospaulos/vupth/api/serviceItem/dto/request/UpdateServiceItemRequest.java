@@ -64,6 +64,6 @@ public record UpdateServiceItemRequest(
     /** Sem {@code pro_receives}. */
     public UpdateServiceItemRequest(String customName, BigDecimal price, Integer estimatedMinutes,
                                     BigDecimal clientPrice, Boolean usesPlatformPricing) {
-        this(customName, price, estimatedMinutes, clientPrice, usesPlatformPricing, null, null, null, null);
+        this(customName, price, estimatedMinutes, clientPrice, usesPlatformPricing, null, null);
     }
 }
