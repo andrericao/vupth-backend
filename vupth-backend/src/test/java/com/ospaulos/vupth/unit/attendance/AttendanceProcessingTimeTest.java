@@ -19,8 +19,12 @@ class AttendanceProcessingTimeTest {
     private static final OffsetDateTime START = OffsetDateTime.parse("2026-12-25T23:30:00-03:00");
 
     private static ServiceItem service(int total, Integer application) {
+        return service(total, application, null);
+    }
+
+    private static ServiceItem service(int total, Integer application, Integer finishing) {
         ServiceItem item = new ServiceItem();
-        item.defineTimes(total, application);
+        item.defineTimes(total, application, finishing);
         item.reprice(new BigDecimal("50"), null, null);
         return item;
     }
@@ -72,9 +76,48 @@ class AttendanceProcessingTimeTest {
     void frozenAtCreation() {
         ServiceItem item = service(60, 15);
         Attendance a = created(item);
-        item.defineTimes(60, 40);
+        item.defineTimes(60, 40, 10);
         a.onUpdate();
         assertThat(a.getOccupiedMinutes()).isEqualTo(15);
+        assertThat(a.getFinishingMinutes()).isNull();
+    }
+
+    @Test
+    @DisplayName("tres tempos (DEC-555): aplicacao, agindo e finalizacao somam o total; misturado e acrescentado na fila tambem")
+    void threeTimes() {
+        Attendance a = created(service(60, 15, 10), service(30, null));
+        assertThat(a.getOccupiedMinutes()).isEqualTo(45);
+        assertThat(a.getActingMinutes()).isEqualTo(35);
+        assertThat(a.getFinishingMinutes()).isEqualTo(10);
+
+        a.addServiceItems(List.of(service(60, 20, 5)));
+        assertThat(a.getOccupiedMinutes()).isEqualTo(65);
+        assertThat(a.getFinishingMinutes()).isEqualTo(15);
+        assertThat(a.getActingMinutes()).isEqualTo(70);
+
+        Attendance common = created(service(30, null));
+        assertThat(common.getFinishingMinutes()).isNull();
+        assertThat(common.getActingMinutes()).isZero();
+    }
+
+    @Test
+    @DisplayName("na revisao falta a finalizacao; a segunda demao volta a agir e a finalizacao segue inteira; a pausa nao gasta o tempo")
+    void remainingInReviewIsTheFinishing() {
+        Attendance a = started(service(60, 15, 10));
+        assertThat(a.getRemainingMinutes(START.plusMinutes(5))).isEqualTo(10);
+        a.startProcessing(START.plusMinutes(12), 35);
+
+        a.startReview(START.plusMinutes(47)); // segunda demao
+        assertThat(a.getRemainingMinutes(START.plusMinutes(47))).isEqualTo(10);
+        assertThat(a.getRemainingMinutes(START.plusMinutes(51))).isEqualTo(6);
+        a.startProcessing(START.plusMinutes(55), 20);
+
+        a.startReview(START.plusMinutes(75)); // finalizacao
+        assertThat(a.getRemainingMinutes(START.plusMinutes(75))).isEqualTo(10);
+        a.setStatus(AttendanceStatus.PAUSED);
+        a.setLastPauseTime(START.plusMinutes(78));
+        assertThat(a.getRemainingMinutes(START.plusMinutes(95))).isEqualTo(7);
+        assertThat(a.getRemainingMinutes(START.plusHours(3))).isEqualTo(7);
     }
 
     @Test
