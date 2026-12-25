@@ -56,12 +56,14 @@ public record AttendanceInQueueResponse(
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record Processing(
             @com.fasterxml.jackson.annotation.JsonProperty("application_minutes") int applicationMinutes,
+            // a finalizacao (DEC-555); sem ela, o campo nao sai
+            @com.fasterxml.jackson.annotation.JsonProperty("finishing_minutes") Integer finishingMinutes,
             @com.fasterxml.jackson.annotation.JsonProperty("started_at") OffsetDateTime startedAt,
             @com.fasterxml.jackson.annotation.JsonProperty("ends_at") OffsetDateTime endsAt,
             @com.fasterxml.jackson.annotation.JsonProperty("review_count") int reviewCount
     ) {
         static Processing of(Attendance a) {
-            return a.getApplicationMinutes() == null ? null : new Processing(a.getApplicationMinutes(),
+            return a.getApplicationMinutes() == null ? null : new Processing(a.getApplicationMinutes(), a.getFinishingMinutes(),
                     a.getProcessingStartedAt(), a.getProcessingEndsAt(), a.getReviewCount() != null ? a.getReviewCount() : 0);
         }
     }
