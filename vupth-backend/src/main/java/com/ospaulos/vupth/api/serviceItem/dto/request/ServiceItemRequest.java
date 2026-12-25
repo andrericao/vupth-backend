@@ -51,6 +51,6 @@ public record ServiceItemRequest(
                               BigDecimal price, Integer estimatedMinutes, BigDecimal clientPrice,
                               Boolean usesPlatformPricing) {
         this(establishmentId, serviceItemType, customName, price, estimatedMinutes, clientPrice,
-                usesPlatformPricing, null, null, null);
+                usesPlatformPricing, null, null);
     }
 }
