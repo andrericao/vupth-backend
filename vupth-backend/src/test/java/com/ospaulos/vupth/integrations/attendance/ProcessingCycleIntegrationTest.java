@@ -449,5 +449,8 @@ class ProcessingCycleIntegrationTest {
         mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", pro)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": 20}")).andExpect(status().isOk());
         assertThat(java.time.Duration.between(read(b).getScheduledTime(), read(c).getScheduledTime()).toMinutes()).isEqualTo(40);
+
+        changeTime(a, pro, "50").andExpect(status().isOk()); // vence depois do corte: o seguinte volta a vir logo atras
+        assertThat(java.time.Duration.between(read(b).getScheduledTime(), read(c).getScheduledTime()).toMinutes()).isEqualTo(30);
     }
 }
