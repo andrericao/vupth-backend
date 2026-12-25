@@ -213,3 +213,6 @@ liquibase/changelog/changesets/50-establishment/100-service-item-removed-at.yaml
 liquibase/changelog/changesets/80-attendance/101-cut-request-requested-time.yaml::101-cut-request-requested-time::andrericao = 9:fff0fff7a062051f85634d1a78e229f4
 liquibase/changelog/changesets/50-establishment/102-establishment-time-zone.yaml::102-establishment-time-zone::andrericao = 9:f91f610c06b73d13f00ccb623028816f
 liquibase/changelog/changesets/80-attendance/103-attendance-payment-not-received.yaml::103-attendance-payment-not-received::andrericao = 9:1a9e04dd62c25451331f0e4e45bcc1ff
+liquibase/changelog/changesets/80-attendance/104-deixar-agindo.yaml::104-service-item-application-minutes::andrericao = 9:d1009cfa530f9e6e65509fb5e9c3613f
+liquibase/changelog/changesets/80-attendance/104-deixar-agindo.yaml::104-attendance-processing::andrericao = 9:1c73262adb4ab3212898f23c4ea833dc
+liquibase/changelog/changesets/80-attendance/104-deixar-agindo.yaml::104-deixar-agindo-feature-key::andrericao = 9:0f153606cbde58a79c83304181bc85a2
