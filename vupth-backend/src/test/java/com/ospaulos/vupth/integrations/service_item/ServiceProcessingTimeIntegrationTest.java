@@ -113,8 +113,16 @@ class ServiceProcessingTimeIntegrationTest {
 
         edit(id, new JSONObject().put("application_minutes", 20)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.application_minutes").value(20));
+        edit(id, new JSONObject().put("finishing_minutes", 10)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.application_minutes").value(20))
+                .andExpect(jsonPath("$.finishing_minutes").value(10));
+        edit(id, new JSONObject().put("finishing_minutes", 40)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("SERVICE_APPLICATION_TIME_INVALID"));
+        mvc.perform(get("/professional/{p}/service-items", professionalId).header("Authorization", token))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].finishing_minutes", hasItem(10)));
         edit(id, new JSONObject().put("clear_application_minutes", true)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.application_minutes").value(nullValue()))
+                .andExpect(jsonPath("$.finishing_minutes").value(nullValue()))
                 .andExpect(jsonPath("$.estimatedMinutes").value(60));
     }
 }
