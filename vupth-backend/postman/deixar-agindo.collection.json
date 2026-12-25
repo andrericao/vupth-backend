@@ -1672,7 +1672,66 @@
      ]
     },
     {
-     "name": "finalizar a pintura sem outra revisao -> 200",
+     "name": "comecar a finalizacao da pintura -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{painting_attendance}}/finishing"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "na finalizacao, a etapa e FINISHING e o corte fica pausado ao lado -> 200",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/establishment/id/{{owner_establishment_id}}/professionals-with-queue"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "const p = pm.response.json().professionals.find(x => x.id === pm.collectionVariables.get('prof_professional_id'));",
+         "pm.test(\"etapa FINISHING e o outro pausado\", () => {",
+         "  pm.expect(p.current_attendance.processing.stage).to.eql(\"FINISHING\");",
+         "  pm.expect(p.paused_attendance).to.not.eql(null);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "finalizar a pintura -> 200",
      "request": {
       "method": "PATCH",
       "header": [
