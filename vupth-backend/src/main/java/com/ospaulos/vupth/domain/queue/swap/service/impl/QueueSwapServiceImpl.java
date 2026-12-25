@@ -57,12 +57,13 @@ public class QueueSwapServiceImpl implements QueueSwapService {
         if (wait.isEmpty()) {
             return SWAP_REQUEST_TITLE_FALLBACK;
         }
-        return swapRequestTitle(now.plusMinutes(wait.getAsInt()));
+        return swapRequestTitle(now.plusMinutes(wait.getAsInt()),
+                proposer.getEstablishment() == null ? null : proposer.getEstablishment().zone());
     }
 
-    static String swapRequestTitle(OffsetDateTime servedAt) {
+    static String swapRequestTitle(OffsetDateTime servedAt, java.time.ZoneId zone) {
         return "Trocar e ser atendido às "
-                + servedAt.atZoneSameInstant(com.ospaulos.vupth.domain.shared.BusinessClock.zone()).format(HH_MM) + "?";
+                + com.ospaulos.vupth.domain.shared.BusinessClock.format(servedAt, HH_MM, zone) + "?";
     }
 
     @Override

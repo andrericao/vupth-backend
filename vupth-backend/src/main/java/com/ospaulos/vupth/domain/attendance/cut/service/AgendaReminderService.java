@@ -47,7 +47,7 @@ public class AgendaReminderService {
 
     @Transactional(readOnly = true)
     public AgendaReminderResponse get(UUID professionalId) {
-        return get(professionalId, BusinessClock.today());
+        return get(professionalId, BusinessClock.today(load(professionalId).zone()));
     }
 
     AgendaReminderResponse get(UUID professionalId, LocalDate today) {
@@ -56,7 +56,7 @@ public class AgendaReminderService {
                 .findByProfessionalIdAndStatusOrderByCreatedAtAsc(professionalId, CutRequestStatus.PENDING);
         LocalDate limit = today.plusDays(SOON_DAYS);
         int soon = (int) pending.stream()
-                .map(c -> c.getDesiredTime() == null ? today : BusinessClock.dateAt(c.getDesiredTime()))
+                .map(c -> c.getDesiredTime() == null ? today : BusinessClock.dateAt(c.getDesiredTime(), professional.zone()))
                 .filter(d -> !d.isAfter(limit))
                 .count();
         LocalDate nextWeek = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));

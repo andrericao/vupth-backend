@@ -42,8 +42,18 @@ class SwapRequestTitleTest {
     @Test
     @DisplayName("o titulo cabe no push (bem abaixo do limite do aviso)")
     void titleIsShort() {
-        assertThat(QueueSwapServiceImpl.swapRequestTitle(OffsetDateTime.parse("2026-12-01T23:59:00Z")))
+        assertThat(QueueSwapServiceImpl.swapRequestTitle(OffsetDateTime.parse("2026-12-01T23:59:00Z"), null))
                 .isEqualTo("Trocar e ser atendido às 20:59?")
                 .hasSizeLessThan(40);
+    }
+
+    @Test
+    @DisplayName("DEC-519: a hora do titulo e a da loja; o mesmo instante, quatro lojas")
+    void titleInTheStoreZone() {
+        OffsetDateTime at = OffsetDateTime.parse("2026-12-25T02:30:00Z");
+        assertThat(QueueSwapServiceImpl.swapRequestTitle(at, java.time.ZoneId.of("America/Sao_Paulo"))).contains("23:30");
+        assertThat(QueueSwapServiceImpl.swapRequestTitle(at, java.time.ZoneId.of("America/Manaus"))).contains("22:30");
+        assertThat(QueueSwapServiceImpl.swapRequestTitle(at, java.time.ZoneId.of("America/Rio_Branco"))).contains("21:30");
+        assertThat(QueueSwapServiceImpl.swapRequestTitle(at, java.time.ZoneId.of("America/Noronha"))).contains("00:30");
     }
 }

@@ -73,6 +73,15 @@ public class VacancyService {
     private final PushNotificationPublisher pushPublisher;
     /** O publicador do WebSocket chama a fila, que chama a vaga: busca preguicosa para nao fechar o ciclo. */
     private final ObjectProvider<QueueWebSocketPublisher> wsPublisher;
+    /** O fuso da loja (DEC-519). Opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository establishmentRepository;
+
+    private ZoneId storeZone(UUID establishmentId) {
+        return establishmentRepository == null ? null : establishmentRepository.findById(establishmentId)
+                .map(com.ospaulos.vupth.domain.establishment.model.Establishment::zone).orElse(null);
+    }
+
     private final ScheduledExecutorService jitter = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "vacancy-push-jitter");
         t.setDaemon(true);
@@ -179,7 +188,8 @@ public class VacancyService {
 
     /** WebSocket para o app aberto, push com jitter para os demais. */
     private void tell(UUID clientId, Vacancy v, UUID attendanceId) {
-        String hhmm = v.getStartsAt().atZoneSameInstant(BusinessClock.zone()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        String hhmm = BusinessClock.format(v.getStartsAt(), java.time.format.DateTimeFormatter.ofPattern("HH:mm"),
+                storeZone(v.getEstablishmentId()));
         QueueWebSocketPublisher ws = wsPublisher.getIfAvailable();
         if (ws != null) {
             ws.notifyClient(clientId, QueueNotification.of("VACANCY_OPEN", attendanceId, v.getEstablishmentId(),
@@ -527,16 +537,16 @@ public class VacancyService {
 
     /** O fim do expediente de hoje: o fechamento do profissional (ou o mais tarde da loja); sem horario configurado, o fim do dia. */
     private OffsetDateTime endOfShift(UUID establishmentId, UUID professionalId, OffsetDateTime now) {
-        ZoneId zone = BusinessClock.zone();
-        var today = BusinessClock.dateAt(now);
-        OffsetDateTime endOfDay = BusinessClock.endOfDayExclusive(today).minusMinutes(1);
+        ZoneId zone = storeZone(establishmentId);
+        var today = BusinessClock.dateAt(now, zone);
+        OffsetDateTime endOfDay = BusinessClock.endOfDayExclusive(today, zone).minusMinutes(1);
         if (professionalId == null) {
             return endOfDay;
         }
         return professionalRepository.findById(professionalId).map(p -> {
             var hours = p.getEffectiveHours();
             var day = hours.isConfigured() ? hours.on(today) : null;
-            return day == null || day.closed() ? endOfDay : today.atTime(day.closes()).atZone(zone).toOffsetDateTime();
+            return day == null || day.closed() ? endOfDay : BusinessClock.at(today, day.closes(), zone);
         }).orElse(endOfDay);
     }
 }
