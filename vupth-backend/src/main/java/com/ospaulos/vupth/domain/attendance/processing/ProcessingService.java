@@ -75,7 +75,7 @@ public class ProcessingService {
         attendance.changeProcessingEnd(OffsetDateTime.now().plusMinutes(minutes));
         attendances.save(attendance);
         log.info("[Processing] attendance={} age por mais {} min", attendanceId, minutes);
-        return queueService.getQueueOverview(professional, attendance.getEstablishment());
+        return overview(professional, attendance); // a finalizacao mudou de hora: a previsao dos proximos tambem
     }
 
     /** Deixando agir → em atendimento. Quem estava em atendimento para e volta sozinho quando a revisao acaba. */
