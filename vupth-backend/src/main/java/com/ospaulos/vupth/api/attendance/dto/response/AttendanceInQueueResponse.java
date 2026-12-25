@@ -61,7 +61,10 @@ public record AttendanceInQueueResponse(
             @com.fasterxml.jackson.annotation.JsonProperty("started_at") OffsetDateTime startedAt,
             @com.fasterxml.jackson.annotation.JsonProperty("ends_at") OffsetDateTime endsAt,
             @com.fasterxml.jackson.annotation.JsonProperty("review_count") int reviewCount,
-            @com.fasterxml.jackson.annotation.JsonProperty("stage") Stage stage
+            @com.fasterxml.jackson.annotation.JsonProperty("stage") Stage stage,
+            // DEC-567: quanto levou cada etapa ja feita, somando a segunda demao; na revisao a etapa 1 volta a ser a atual e os dois somem
+            @com.fasterxml.jackson.annotation.JsonProperty("application_spent_minutes") Integer applicationSpentMinutes,
+            @com.fasterxml.jackson.annotation.JsonProperty("processing_spent_minutes") Integer processingSpentMinutes
     ) {
         /** Aplicando, agindo, revisando ou finalizando (DEC-555). */
         public enum Stage { APPLYING, PROCESSING, REVIEWING, FINISHING }
@@ -77,10 +80,16 @@ public record AttendanceInQueueResponse(
                     : a.getServiceMinutesBeforeReview() != null ? Stage.REVIEWING : Stage.APPLYING;
         }
 
-        static Processing of(Attendance a) {
-            return a.getApplicationMinutes() == null ? null : new Processing(a.getApplicationMinutes(), a.getFinishingMinutes(),
-                    a.getProcessingStartedAt(), a.getProcessingEndsAt(), a.getReviewCount() != null ? a.getReviewCount() : 0,
-                    stageOf(a));
+        public static Processing of(Attendance a) {
+            if (a.getApplicationMinutes() == null) {
+                return null;
+            }
+            Stage stage = stageOf(a);
+            Integer applied = stage == Stage.PROCESSING ? Integer.valueOf(a.getServiceDurationInMinutes())
+                    : stage == Stage.FINISHING ? a.getServiceMinutesBeforeReview() : null;
+            return new Processing(a.getApplicationMinutes(), a.getFinishingMinutes(), a.getProcessingStartedAt(),
+                    a.getProcessingEndsAt(), a.getReviewCount() != null ? a.getReviewCount() : 0, stage, applied,
+                    stage == Stage.FINISHING ? Integer.valueOf(a.getClosedProcessedMinutes()) : null);
         }
     }
 

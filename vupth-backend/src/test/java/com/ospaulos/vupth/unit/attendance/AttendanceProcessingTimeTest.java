@@ -173,4 +173,30 @@ class AttendanceProcessingTimeTest {
         assertThat(AttendanceStatus.PROCESSING.isFinishable()).isTrue();
         assertThat(AttendanceStatus.PROCESSING.leftWithoutService()).isFalse();
     }
+
+    @Test
+    @DisplayName("DEC-567: a fila diz quantos minutos levou cada etapa feita, somando a segunda demao")
+    void spentMinutesOfEachStage() {
+        Attendance a = started(service(60, 15, 10));
+        var applying = com.ospaulos.vupth.api.attendance.dto.response.AttendanceInQueueResponse.Processing.of(a);
+        assertThat(applying.applicationSpentMinutes()).isNull();
+        assertThat(applying.processingSpentMinutes()).isNull();
+
+        a.startProcessing(START.plusMinutes(12), 35);
+        var acting = com.ospaulos.vupth.api.attendance.dto.response.AttendanceInQueueResponse.Processing.of(a);
+        assertThat(acting.applicationSpentMinutes()).isEqualTo(12);
+        assertThat(acting.processingSpentMinutes()).isNull();
+
+        a.startReview(START.plusMinutes(42)); // segunda demao: a etapa 1 volta a ser a atual
+        var second = com.ospaulos.vupth.api.attendance.dto.response.AttendanceInQueueResponse.Processing.of(a);
+        assertThat(second.applicationSpentMinutes()).isNull();
+        a.startProcessing(START.plusMinutes(50), 10);
+        assertThat(com.ospaulos.vupth.api.attendance.dto.response.AttendanceInQueueResponse.Processing.of(a)
+                .applicationSpentMinutes()).isEqualTo(20);
+
+        a.startFinishing(START.plusMinutes(61));
+        var finishing = com.ospaulos.vupth.api.attendance.dto.response.AttendanceInQueueResponse.Processing.of(a);
+        assertThat(finishing.applicationSpentMinutes()).isEqualTo(20);
+        assertThat(finishing.processingSpentMinutes()).isEqualTo(41); // 30 e 11
+    }
 }
