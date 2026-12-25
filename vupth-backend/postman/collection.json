@@ -11894,6 +11894,44 @@
      }
     },
     {
+     "name": "o cliente ve que houve recusa -> refused_at (DEC-304)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"refused_at preenchido\", () => pm.expect(pm.response.json().refused_at).to.be.a(\"string\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/payment",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "payment"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
      "name": "Recebi depois do nao recebi (prof) -> 200 PAID (DEC-531)",
      "event": [
       {
@@ -11902,7 +11940,8 @@
         "type": "text/javascript",
         "exec": [
          "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
-         "pm.test(\"PAID\", () => pm.expect(pm.response.json().status).to.eql(\"PAID\"));"
+         "pm.test(\"PAID\", () => pm.expect(pm.response.json().status).to.eql(\"PAID\"));",
+         "pm.test(\"refused_at nulo depois do Recebi\", () => pm.expect(pm.response.json().refused_at).to.be.oneOf([null, undefined]));"
         ]
        }
       }

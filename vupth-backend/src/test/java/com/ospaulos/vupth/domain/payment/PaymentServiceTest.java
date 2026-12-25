@@ -815,6 +815,25 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("contestar-some-ao-fechar (DEC-304): refused_at diz ao cliente que houve recusa; some no Ja paguei, volta na nova recusa e some no Recebi")
+    void refusedAtShown() {
+        Attendance finished = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThat(service.getPayment(finished.getId(), clientId).refusedAt()).isNull();
+
+        assertThat(service.refuse(finished.getId(), professionalId).refusedAt()).isNotNull();
+        var shown = service.getPayment(finished.getId(), clientId);
+        assertThat(shown.refusedAt()).isEqualTo(finished.getPaymentNotReceivedAt());
+        assertThat(shown.claimedAt()).isNull();
+
+        assertThat(service.claim(finished.getId(), clientId).refusedAt()).isNull();
+        assertThat(service.refuse(finished.getId(), professionalId).refusedAt()).isNotNull();
+        assertThat(service.confirm(finished.getId(), professionalId).refusedAt()).isNull();
+
+        Attendance inQueue = attendance(AttendanceStatus.SCHEDULED, PaymentStatus.AWAITING_CONFIRMATION);
+        assertThat(service.refuse(inQueue.getId(), professionalId).refusedAt()).as("na fila ainda nao se contesta").isNull();
+    }
+
+    @Test
     @DisplayName("DEC-531: o Nao do Finalizar guarda a resposta; ja pago nao muda; o cliente nao responde por ele")
     void notReceivedOnFinish() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
