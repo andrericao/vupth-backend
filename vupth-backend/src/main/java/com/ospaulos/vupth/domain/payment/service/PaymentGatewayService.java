@@ -120,6 +120,14 @@ public class PaymentGatewayService {
         return starts != null && !java.time.OffsetDateTime.now().isBefore(starts);
     }
 
+    /**
+     * cpf-do-cliente (DEC-520, 522 e 523): o cliente precisa do CPF desde que o Asaas e ligado, sem esperar os 7 dias do aviso (que e
+     * de quem recebe) e sem depender da conta do profissional.
+     */
+    public boolean clientCpfRequired() {
+        return flagOn();
+    }
+
     /** DEC-273: a meia-noite do dia X (o dia em que o aviso acaba); {@code null} sem o Asaas REAL ligado. */
     public java.time.OffsetDateTime cpfLockStartsAt() {
         java.time.OffsetDateTime changes = real() && flagOn() ? changesAt() : null;

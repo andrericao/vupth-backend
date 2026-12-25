@@ -242,6 +242,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/clients/me/pending-payments").hasRole("CLIENT")
                         .requestMatchers("/clients/me/penalties/**").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.GET, "/clients/me/absences").hasRole("CLIENT")
+                        .requestMatchers("/clients/me/cpf").hasRole("CLIENT")
                         .requestMatchers(HttpMethod.GET, "/professional/me/pending-payments").hasRole("PROFESSIONAL")
                         // DEC-65: a chave e da pessoa — o dono tambem cadastra a dele (alternativa a do profissional)
                         .requestMatchers("/professional/me/pix").hasAnyRole("PROFESSIONAL", "OWNER")
