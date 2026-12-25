@@ -377,10 +377,15 @@ public class Attendance implements Serializable {
     @Column(name = "review_count")
     private Integer reviewCount;
 
-    /** Os minutos de servico que ja havia quando a ultima revisao comecou: o que passa disso e da revisao. */
+    /** Os minutos de servico que ja havia quando a ultima revisao, ou a finalizacao, comecou. */
     @Setter(AccessLevel.NONE)
     @Column(name = "service_minutes_before_review")
     private Integer serviceMinutesBeforeReview;
+
+    /** Preenchido so durante a finalizacao (DEC-555); voltar a agir limpa. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "finishing_started_at")
+    private OffsetDateTime finishingStartedAt;
 
     /** Em quem foi pausado por uma revisao: o atendimento revisado. */
     @Column(name = "paused_by_review_of")
@@ -787,6 +792,7 @@ public class Attendance implements Serializable {
 
     /** Deixa agir: o tempo de servico para aqui. */
     public void startProcessing(OffsetDateTime now, int minutes) {
+        finishingStartedAt = null;
         processingStartedAt = now;
         processingEndsAt = now.plusMinutes(minutes);
         isTimerActive = false;
@@ -802,6 +808,15 @@ public class Attendance implements Serializable {
         status = AttendanceStatus.IN_PROGRESS;
     }
 
+    /** Comeca a finalizacao, de quem age ou de quem esta em revisao. Nao conta como revisao. */
+    public void startFinishing(OffsetDateTime now) {
+        closeProcessing(now);
+        serviceMinutesBeforeReview = getServiceDurationInMinutes(now);
+        finishingStartedAt = now;
+        isTimerActive = true;
+        status = AttendanceStatus.IN_PROGRESS;
+    }
+
     /** Soma o tempo agindo em curso, se houver. */
     public void closeProcessing(OffsetDateTime now) {
         if (processingStartedAt != null) {
@@ -812,10 +827,10 @@ public class Attendance implements Serializable {
         }
     }
 
-    /** Em atendimento depois de ter agido: e uma revisao. */
+    /** Em atendimento depois de ter agido: revisao ou finalizacao. As regras de uma por vez e do paralelo que volta valem nas duas. */
     @Transient
     public boolean isInReview() {
-        return status == AttendanceStatus.IN_PROGRESS && reviewCount != null && reviewCount > 0;
+        return status == AttendanceStatus.IN_PROGRESS && serviceMinutesBeforeReview != null;
     }
 
     public void pauseTimer() {
@@ -853,8 +868,9 @@ public class Attendance implements Serializable {
 
         int serviceMinutes = getServiceDurationInMinutes(referenceTime);
         if (serviceMinutesBeforeReview != null && status != AttendanceStatus.PROCESSING) {
-            // na revisao falta a finalizacao; a segunda demao nao e reservada, e se voltar a agir a finalizacao segue inteira (DEC-555)
-            return Math.max(0, getFinishingTotalMinutes() - Math.max(0, serviceMinutes - serviceMinutesBeforeReview));
+            // DEC-555: na revisao falta a finalizacao inteira (a segunda demao nao e reservada); so a propria finalizacao a gasta
+            int done = finishingStartedAt == null ? 0 : Math.max(0, serviceMinutes - serviceMinutesBeforeReview);
+            return Math.max(0, getFinishingTotalMinutes() - done);
         }
         int estimated = getOccupiedMinutes(); // With intervals / pause
 
