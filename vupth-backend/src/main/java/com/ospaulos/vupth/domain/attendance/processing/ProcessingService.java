@@ -50,7 +50,7 @@ public class ProcessingService {
         if (attendance.getApplicationMinutes() == null) {
             throw ProcessingException.serviceWithoutProcessing();
         }
-        int acting = minutes != null ? minutes : attendance.getEstimatedTotalMinutes() - attendance.getApplicationMinutes();
+        int acting = minutes != null ? minutes : attendance.getActingMinutes();
         if (acting < 1 || acting > MAX_MINUTES) {
             throw ProcessingException.invalidMinutes();
         }

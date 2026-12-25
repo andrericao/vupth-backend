@@ -286,7 +286,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         // D14: ate 10 min de diferenca de duracao — senao a troca empurra todo mundo de tras.
         // DEC-294: o vizinho (indice ±1) troca com qualquer duracao — so os dois se movem, ninguem mais e afetado.
         int requesterMinutes = requesterMinutes(offer);
-        int callerMinutes = callerAttendance.getOccupiedMinutes();
+        int callerMinutes = callerAttendance.getHandsOnMinutes();
         if (!isNeighbor(offer, callerPos, queue) && !SwapDurationRule.compatible(requesterMinutes, callerMinutes)) {
             throw new SwapDurationIncompatibleException(requesterMinutes, callerMinutes);
         }
@@ -574,7 +574,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
     private boolean canSee(SwapOffer offer, Attendance caller, int callerPos, QueueSnapshot queue) {
         return isEligible(offer, callerPos, queue)
                 && (isNeighbor(offer, callerPos, queue)
-                    || SwapDurationRule.compatible(requesterMinutes(offer), caller.getOccupiedMinutes()));
+                    || SwapDurationRule.compatible(requesterMinutes(offer), caller.getHandsOnMinutes()));
     }
 
     /** Lugares sequenciais: quem pediu esta na fila e o caller esta logo antes ou logo depois dele. */
@@ -609,9 +609,9 @@ public class SwapOfferServiceImpl implements SwapOfferService {
      */
     private static int requesterMinutes(SwapOffer offer) {
         if (offer.isFromQueue()) {
-            return offer.getRequesterAttendance().getOccupiedMinutes();
+            return offer.getRequesterAttendance().getHandsOnMinutes();
         }
-        return Attendance.occupiedMinutes(offer.getServiceItems());
+        return Attendance.occupiedMinutes(offer.getServiceItems()) + Attendance.finishingMinutes(offer.getServiceItems());
     }
 
     /**

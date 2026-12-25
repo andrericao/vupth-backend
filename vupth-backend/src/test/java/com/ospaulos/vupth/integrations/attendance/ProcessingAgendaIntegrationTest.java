@@ -65,6 +65,7 @@ class ProcessingAgendaIntegrationTest {
     private String establishmentId;
     private String painting;
     private String haircut;
+    private String threeTimes;
 
     @BeforeAll
     void setup() throws Exception {
@@ -79,6 +80,7 @@ class ProcessingAgendaIntegrationTest {
         intervals.deleteAll(intervals.findByProfessional_Id(UUID.fromString(professionalId)));
         painting = service("Pintura", 60, 15);
         haircut = service("Corte", 30, null);
+        threeTimes = service("Luzes", 60, 15, 10);
         hours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT);
     }
 
@@ -104,10 +106,17 @@ class ProcessingAgendaIntegrationTest {
     }
 
     private String service(String name, int total, Integer application) throws Exception {
+        return service(name, total, application, null);
+    }
+
+    private String service(String name, int total, Integer application, Integer finishing) throws Exception {
         JSONObject body = new JSONObject().put("establishmentId", establishmentId).put("serviceItemType", "CORTE_MAQUINA")
                 .put("customName", name).put("price", 50).put("estimatedMinutes", total);
         if (application != null) {
             body.put("application_minutes", application);
+        }
+        if (finishing != null) {
+            body.put("finishing_minutes", finishing);
         }
         return new JSONObject(mvc.perform(post("/establishment/{id}/service-items", establishmentId).header("Authorization", pro)
                         .contentType(MediaType.APPLICATION_JSON).content(body.toString()))
@@ -145,6 +154,29 @@ class ProcessingAgendaIntegrationTest {
         clientBooks(haircut, base.plusMinutes(10)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AGENDA_SLOT_TAKEN"));
         clientBooks(haircut, base.plusMinutes(15)).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("DEC-555: a finalizacao tambem ocupa; o corte cabe entre a aplicacao e ela, e nao em cima dela")
+    void finishingIsBookedToo() throws Exception {
+        book("Ana", threeTimes, base).andExpect(status().isCreated()); // ocupa 12:00-12:15 e 12:50-13:00
+        mvc.perform(get("/attendances/intentions/professional/{id}", professionalId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.blocks[0].durationMinutes").value(15))
+                .andExpect(jsonPath("$.blocks[1].durationMinutes").value(10));
+        book("Bia", haircut, base.plusMinutes(25)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_CONFLICT"));
+        clientBooks(haircut, base.plusMinutes(25)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_SLOT_TAKEN"));
+        clientBooks(haircut, base.plusMinutes(20)).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("DEC-555: a finalizacao de quem marca agora nao cai em cima de quem ja tem horario")
+    void ownFinishingRespectsOthers() throws Exception {
+        book("Ana", haircut, base.plusMinutes(45)).andExpect(status().isCreated()); // 12:45-13:15
+        book("Bia", threeTimes, base).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_CONFLICT"));
+        book("Bia", threeTimes, base.plusMinutes(25)).andExpect(status().isCreated()); // 12:25-12:40 e 13:15-13:25
     }
 
     @Test

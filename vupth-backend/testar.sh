@@ -50,14 +50,18 @@ mkdir -p "$LOGS"
 # falhando — a memoria volta para a proxima equipe. Os que ja estavam de pe antes ficam.
 # Volumes e imagem (31/10, ajuste do Andre): nada novo por rodada. O Postgres de teste usa o volume fixo
 # vupth_pg_teste e o compose da copia limpa usa o projeto fixo vupth-teste (reaproveita imagem, cache e volume).
-# Os conteineres saem sem -v (o volume fixo fica de proposito); nunca docker volume prune.
+# Os conteineres saem com -v, que so leva o volume anonimo deles: os volumes com nome (teste e dev) ficam; nunca docker volume prune.
+# Cache de build (25/12, pedido do Andre): ele crescia a cada rodada e encheu o disco do PC (48 GB). Sai no fim, com a imagem velha
+# que a rodada substituiu; o proximo build baixa as dependencias de novo e demora mais.
 export COMPOSE_PROJECT_NAME=vupth-teste
 CONTEINERES=(vupth_postgres_test vupth_postgres_dev vupth_backend_dev)
 JA_DE_PE=$(docker ps --format '{{.Names}}' 2>/dev/null)
 derrubar() {
   for c in "${CONTEINERES[@]}"; do
-    grep -qx "$c" <<<"$JA_DE_PE" || docker rm -f "$c" >/dev/null 2>&1
+    grep -qx "$c" <<<"$JA_DE_PE" || docker rm -fv "$c" >/dev/null 2>&1
   done
+  docker builder prune -af >/dev/null 2>&1
+  docker image prune -f --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" >/dev/null 2>&1
 }
 trap derrubar EXIT
 trap 'exit 130' INT TERM

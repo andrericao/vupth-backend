@@ -57,9 +57,13 @@ public record ServiceItemResponse(
 
         PriceWarning warning,
 
-        // deixar-agindo (DEC-539): quanto do total ocupa o profissional; null = servico comum
+        // deixar-agindo (DEC-539): a aplicacao, que ocupa o profissional no comeco; null = servico comum
         @JsonProperty("application_minutes")
-        Integer applicationMinutes
+        Integer applicationMinutes,
+
+        // a finalizacao, que ocupa o profissional no fim (DEC-555); null = sem finalizacao
+        @JsonProperty("finishing_minutes")
+        Integer finishingMinutes
 ){
 
     public record PriceWarning(String code, String message) {
@@ -75,7 +79,7 @@ public record ServiceItemResponse(
                                BigDecimal platformFee, Integer estimatedMinutes) {
         this(establishmentId, establishmentName, id, serviceItemType, customName, price, clientPrice, usesPlatformPricing,
                 weeklyAverageDurationInMinutes, ratingAverage, ratingCount, proReceives, basePrice, intermediaryFee,
-                platformFee, estimatedMinutes, null, null, null);
+                platformFee, estimatedMinutes, null, null, null, null);
     }
 
     /** Traz o minimo vigente e, se o preco for igual ou menor, o aviso (DEC-121). Nao bloqueia nada. */
@@ -86,7 +90,7 @@ public record ServiceItemResponse(
                 : null;
         return new ServiceItemResponse(establishmentId, establishmentName, id, serviceItemType, customName, price, clientPrice,
                 usesPlatformPricing, weeklyAverageDurationInMinutes, ratingAverage, ratingCount, proReceives, basePrice,
-                intermediaryFee, platformFee, estimatedMinutes, minimum, warning, applicationMinutes);
+                intermediaryFee, platformFee, estimatedMinutes, minimum, warning, applicationMinutes, finishingMinutes);
     }
 
     /** Sem a divisao do preco (servico legado). */
@@ -119,7 +123,8 @@ public record ServiceItemResponse(
                 item.getEstimatedMinutes(),
                 null,
                 null,
-                item.getApplicationMinutes()
+                item.getApplicationMinutes(),
+                item.getFinishingMinutes()
         );
     }
 }

@@ -251,18 +251,18 @@ public class FitInRequestService {
                 pro.getId(), req.getEstablishmentId());
         OffsetDateTime now = OffsetDateTime.now(clock);
         int duration = serviceItemRepository.findAllById(req.serviceItems()).stream() // DEC-540: quanto ocupa o profissional
-                .mapToInt(i -> i.getEstimatedMinutes() == null ? 30 : i.getOccupiedMinutes()).sum();
+                .mapToInt(i -> i.getEstimatedMinutes() == null ? 30
+                        : i.getOccupiedMinutes() + (i.getFinishingMinutes() != null ? i.getFinishingMinutes() : 0)).sum();
         int ahead = Math.min(req.getAheadCount(), waiting.size());
         int slice = ahead > 0 ? (int) Math.ceil(duration / (double) ahead) : duration;
         int currentRemaining = QueueUtils.busyMinutes(pro, now);
-        int queueMinutes = currentRemaining + waiting.stream().mapToInt(Attendance::getOccupiedMinutes).sum();
-        OffsetDateTime finishBefore = now.plusMinutes(queueMinutes);
+        OffsetDateTime freeAt = now.plusMinutes(currentRemaining);
+        OffsetDateTime finishBefore = QueueUtils.finishings(pro, freeAt).afterServing(waiting, freeAt);
         OffsetDateTime finish = finishBefore.plusMinutes(duration);
         AffectedClient mostAffected = null;
         if (ahead < waiting.size()) {
             Attendance first = waiting.get(ahead);
-            OffsetDateTime before = now.plusMinutes(currentRemaining
-                    + waiting.subList(0, ahead).stream().mapToInt(Attendance::getOccupiedMinutes).sum());
+            OffsetDateTime before = QueueUtils.finishings(pro, freeAt).afterServing(waiting.subList(0, ahead), freeAt);
             mostAffected = new AffectedClient(nameOf(first), before, before.plusMinutes(duration));
         }
         // sem horario configurado (loja e profissional) nao ha fechamento a respeitar: on() devolve nulo
