@@ -97,6 +97,7 @@ public class GetEstablishmentWithQueueUseCase {
                         currentByProfessional.get(prof.getId()),
                         waitingByProfessional.getOrDefault(prof.getId(), List.of()),
                         prof.getIntervals(), // ETA meal-aware (item #37 pre-req); inclui refeicoes
+                        pausedByProfessional.get(prof.getId()),
                         OffsetDateTime.now())
                         .withProcessing(acting(actingByProfessional.get(prof.getId())),
                                 besideCurrent(pausedByProfessional.get(prof.getId()), currentByProfessional.get(prof.getId()))))

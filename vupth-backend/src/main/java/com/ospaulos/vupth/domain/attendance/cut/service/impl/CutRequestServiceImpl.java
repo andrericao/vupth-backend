@@ -142,7 +142,7 @@ public class CutRequestServiceImpl implements CutRequestService {
                 : request.desiredTime();
         // DEC-515: horario que ja tem dono nao vira pedido (409 AGENDA_SLOT_TAKEN); cruzou ate 10 min, o pedido anda para depois
         if (desiredTime != null) {
-            desiredTime = fitInAgenda(professional, establishment, request.desiredTime(), desiredTime, minutesOf(serviceItems));
+            desiredTime = fitInAgenda(professional, establishment, request.desiredTime(), desiredTime, serviceItems);
         }
         boolean firstAgendaRequest = agendaRequested && cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professional.getId(), CutRequestStatus.PENDING).isEmpty();
@@ -279,7 +279,8 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /** O horario do pedido entre os ja marcados: o mesmo, se livre; ate 10 min depois do que o cliente pediu; senao, 409. */
     private OffsetDateTime fitInAgenda(Professional professional, Establishment establishment, OffsetDateTime wanted,
-                                       OffsetDateTime fitted, int minutes) {
+                                       OffsetDateTime fitted, List<ServiceItem> items) {
+        int minutes = minutesOf(items);
         List<AgendaSlot> booked = attendanceService.agendaSlots(professional.getId());
         if (booked.stream().noneMatch(b -> QueueUtils.overlaps(b.start(), b.durationMinutes(), fitted, minutes))) {
             return fitted;
@@ -288,7 +289,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         cutRequestRepository.findByProfessionalIdAndStatusOrderByCreatedAtAsc(professional.getId(), CutRequestStatus.PENDING).stream()
                 .filter(c -> c.getDesiredTime() != null).map(CutRequestServiceImpl::slotOf).forEach(busy::add);
         return QueueUtils.firstFree(wanted, wanted.plusMinutes(CROSSING_TOLERANCE_MINUTES), minutes, busy,
-                        t -> isBookable(establishment, t, minutes))
+                        t -> isBookable(establishment, t, totalMinutesOf(items)))
                 .orElseThrow(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException::new);
     }
 
@@ -329,7 +330,8 @@ public class CutRequestServiceImpl implements CutRequestService {
                 cut.setRequestedTime(asked);
             }
             java.util.Optional<OffsetDateTime> moved = QueueUtils.firstFree(cut.getDesiredTime(),
-                    asked.plusMinutes(CROSSING_TOLERANCE_MINUTES), duration, busy, t -> isBookable(cut.getEstablishment(), t, duration));
+                    asked.plusMinutes(CROSSING_TOLERANCE_MINUTES), duration, busy,
+                    t -> isBookable(cut.getEstablishment(), t, totalMinutesOf(cut.getServiceItems())));
             if (moved.isPresent()) {
                 log.info("[CutRequest] move — id={} {} -> {} (horario ocupado)", cut.getId(), cut.getDesiredTime(), moved.get());
                 cut.setDesiredTime(moved.get());
@@ -584,7 +586,13 @@ public class CutRequestServiceImpl implements CutRequestService {
     /** DEC-302: cruzamento de horario ate aqui e ajustado sem aviso; acima, vence quem pediu primeiro. */
     static final int CROSSING_TOLERANCE_MINUTES = 10;
 
+    /** Quanto o pedido ocupa do profissional (DEC-540). */
     static int minutesOf(List<ServiceItem> items) {
+        return Attendance.occupiedMinutes(items);
+    }
+
+    /** O total, com o tempo agindo: so para caber antes do fechamento. */
+    private static int totalMinutesOf(List<ServiceItem> items) {
         return items == null ? 0 : items.stream().filter(java.util.Objects::nonNull)
                 .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0).sum();
     }

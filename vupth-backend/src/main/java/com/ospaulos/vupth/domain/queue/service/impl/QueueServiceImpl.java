@@ -72,7 +72,7 @@ public class QueueServiceImpl implements QueueService {
         int totalRemaining = tempoRestanteAtendimentoAtual + tempoRestanteFila;
 
         int tempoEstimadoFila = QueueUtils.calculateWaitingTimeForPosition(queue, intervals, now, queue.size());
-        int totalEstimated = currentAttendance.get().getEstimatedTotalMinutes() + tempoEstimadoFila;
+        int totalEstimated = currentAttendance.get().getOccupiedMinutes() + tempoEstimadoFila;
 
         int totalElapsed = attendanceInProgressResponse.elapsedMinutes()
                 + (totalEstimated - totalRemaining);
@@ -234,7 +234,7 @@ public class QueueServiceImpl implements QueueService {
     private OffsetDateTime calculateNextAvailableTime(Professional professional) {
         return professional.getCurrentAttendance()
                 .map(currentAttendance -> {
-                    int remainingTime = currentAttendance.getRemainingMinutes();
+                    int remainingTime = QueueUtils.busyMinutes(professional, OffsetDateTime.now());
 
                     log.info("Professional {} has is_active attendance - {} minutes remaining",
                             professional.getId(), remainingTime);
@@ -320,7 +320,7 @@ public class QueueServiceImpl implements QueueService {
             registerSuddenDrop(attendance, oldTime, currentTime, OffsetDateTime.now());
 
             attendance.setScheduledTime(currentTime);
-            currentTime = currentTime.plusMinutes(attendance.getEstimatedMinutes());
+            currentTime = currentTime.plusMinutes(attendance.getOccupiedMinutes());
 
             // queda-brusca-ao-ir-para-o-final: o recalculo roda em toda mutacao da fila; grava so quem mudou
             boolean moved = oldTime == null || !oldTime.isEqual(attendance.getScheduledTime());

@@ -44,7 +44,7 @@ class QueueUtilsTest {
 
     private Attendance att(int minutes) {
         Attendance a = mock(Attendance.class);
-        when(a.getEstimatedTotalMinutes()).thenReturn(minutes);
+        when(a.getOccupiedMinutes()).thenReturn(minutes);
         return a;
     }
 
@@ -192,6 +192,29 @@ class QueueUtilsTest {
     }
 
     @Test
+    @DisplayName("busyMinutes: na revisao soma so quem ela pausou; fora dela, so o corrente")
+    void busyMinutes_countsWhoTheReviewPaused() {
+        var id = java.util.UUID.randomUUID();
+        Attendance reviewed = mock(Attendance.class);
+        when(reviewed.getId()).thenReturn(id);
+        when(reviewed.isInReview()).thenReturn(true);
+        when(reviewed.getRemainingMinutes(NOW)).thenReturn(5);
+        Attendance byReview = mock(Attendance.class);
+        when(byReview.getStatus()).thenReturn(com.ospaulos.vupth.domain.attendance.AttendanceStatus.PAUSED);
+        when(byReview.getPausedByReviewOf()).thenReturn(id);
+        when(byReview.getRemainingMinutes(NOW)).thenReturn(20);
+        Attendance byHand = mock(Attendance.class);
+        when(byHand.getStatus()).thenReturn(com.ospaulos.vupth.domain.attendance.AttendanceStatus.PAUSED);
+        when(byHand.getRemainingMinutes(NOW)).thenReturn(40);
+        var beside = List.of(reviewed, byReview, byHand);
+
+        assertThat(QueueUtils.busyMinutes(reviewed, beside, NOW)).isEqualTo(25);
+        when(reviewed.isInReview()).thenReturn(false);
+        assertThat(QueueUtils.busyMinutes(reviewed, beside, NOW)).isEqualTo(5);
+        assertThat(QueueUtils.busyMinutes(null, beside, NOW)).isZero();
+    }
+
+    @Test
     @DisplayName("day-scoped: intervalo iniciado ONTEM nao carrega (tratado como previsto hoje)")
     void startedYesterday_noCarryover() {
         // actualStartTime ontem, isActive=true, fixedStartTime 12:00 → hoje vira previsto
@@ -323,7 +346,7 @@ class QueueUtilsTest {
     /** Atendimento encaixado (isFit): contribui rampado. D=minutes, length inicial=aheadLength. */
     private Attendance fitAtt(int minutes, int aheadLength) {
         Attendance a = mock(Attendance.class);
-        when(a.getEstimatedTotalMinutes()).thenReturn(minutes);
+        when(a.getOccupiedMinutes()).thenReturn(minutes);
         when(a.isFit()).thenReturn(true);
         when(a.getFitAheadLength()).thenReturn(aheadLength);
         return a;

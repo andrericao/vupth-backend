@@ -641,10 +641,9 @@ public class Attendance implements Serializable {
     }
 
     /** A aplicacao dos que agem mais o total dos comuns. */
-    private static int occupiedMinutes(List<ServiceItem> items) {
-        return items.stream().filter(Objects::nonNull)
-                .mapToInt(i -> i.getApplicationMinutes() != null ? i.getApplicationMinutes()
-                        : i.getEstimatedMinutes() != null ? i.getEstimatedMinutes() : 0)
+    public static int occupiedMinutes(List<ServiceItem> items) {
+        return items == null ? 0 : items.stream().filter(Objects::nonNull)
+                .mapToInt(ServiceItem::getOccupiedMinutes)
                 .sum();
     }
 

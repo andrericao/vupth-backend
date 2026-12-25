@@ -2,7 +2,9 @@ package com.ospaulos.vupth.domain.queue.service;
 
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
+import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.interval.valueObject.IntervalType;
+import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.model.ProfessionalInterval;
 
 import java.time.Duration;
@@ -86,13 +88,43 @@ public class QueueUtils {
             Attendance current,
             OffsetDateTime now
     ) {
+        return professionalEta(waiting, intervals, current, List.of(), now);
+    }
+
+    /** @param beside os outros atendimentos em aberto do profissional; so conta quem a revisao do corrente pausou */
+    public static int professionalEta(
+            List<Attendance> waiting,
+            List<ProfessionalInterval> intervals,
+            Attendance current,
+            Collection<Attendance> beside,
+            OffsetDateTime now
+    ) {
         List<Attendance> queue = waiting != null ? waiting : List.of();
         List<ProfessionalInterval> meals = intervals != null ? intervals : List.of();
         int eta = calculateWaitingTimeForPosition(queue, meals, now, queue.size());
-        if (current != null) {
-            eta += current.getRemainingMinutes(now);
+        return eta + busyMinutes(current, beside, now);
+    }
+
+    /**
+     * Quanto falta para o profissional ficar livre do que ja comecou: o resto do corrente e, durante uma revisao, tambem o resto de
+     * quem ela pausou (deixar-agindo, DEC-539). Quem esta agindo nao conta.
+     */
+    public static int busyMinutes(Attendance current, Collection<Attendance> beside, OffsetDateTime now) {
+        if (current == null) {
+            return 0;
         }
-        return eta;
+        int minutes = current.getRemainingMinutes(now);
+        if (current.isInReview() && beside != null) {
+            minutes += beside.stream()
+                    .filter(a -> a.getStatus() == AttendanceStatus.PAUSED && current.getId().equals(a.getPausedByReviewOf()))
+                    .mapToInt(a -> a.getRemainingMinutes(now))
+                    .sum();
+        }
+        return minutes;
+    }
+
+    public static int busyMinutes(Professional professional, OffsetDateTime now) {
+        return busyMinutes(professional.getCurrentAttendance().orElse(null), professional.getAttendances(), now);
     }
 
     /**
@@ -204,7 +236,7 @@ public class QueueUtils {
         if (a == null) {
             return 0;
         }
-        int full = a.getEstimatedTotalMinutes();
+        int full = a.getOccupiedMinutes();
         if (!a.isFit()) {
             return full;
         }
@@ -513,7 +545,7 @@ public class QueueUtils {
             cursor = d.cursor();
             total += d.added();
 
-            int duration = queue.get(i).getEstimatedTotalMinutes();
+            int duration = queue.get(i).getOccupiedMinutes(); // DEC-540: o tempo agindo nao ocupa o profissional
             OffsetDateTime attEnd = cursor.plusMinutes(duration);
 
             // Intervalos que comecariam DURANTE este atendimento sao empurrados para depois dele.

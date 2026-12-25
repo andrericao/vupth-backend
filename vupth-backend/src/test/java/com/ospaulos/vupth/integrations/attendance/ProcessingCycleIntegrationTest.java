@@ -252,6 +252,32 @@ class ProcessingCycleIntegrationTest {
                 .andExpect(jsonPath("$.professionals[0].processing_list.length()").value(1));
     }
 
+    private int shownWait() throws Exception {
+        return new JSONObject(queue().andReturn().getResponse().getContentAsString()).getJSONArray("professionals")
+                .getJSONObject(0).getInt("estimated_wait_minutes");
+    }
+
+    @Test
+    @DisplayName("a espera soma a aplicacao; quem age nao conta; na revisao conta o que falta do paralelo")
+    void waitCountsOnlyWhatOccupiesTheProfessional() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(haircut, 30);
+        Client c = enqueue(painting, 60);
+        // a tela mostra 10 min a menos: 15 + 30 + 15
+        assertThat(shownWait()).isBetween(49, 50);
+        OffsetDateTime cutStart = read(b).getScheduledTime();
+        assertThat(java.time.Duration.between(cutStart, read(c).getScheduledTime()).toMinutes()).isBetween(29L, 31L);
+
+        ok(a, "start", "process");
+        assertThat(shownWait()).isBetween(34, 35); // 30 + 15
+        ok(b, "start");
+        ok(a, "review");
+        // o que resta do revisado (ate 15), o corte pausado (30) e a fila (15)
+        assertThat(shownWait()).isBetween(44, 50);
+        ok(a, "finish");
+        assertThat(shownWait()).isBetween(33, 35);
+    }
+
     @Test
     @DisplayName("8: quem ja estava pausado a mao continua pausado, e retoma depois da revisao")
     void manualPauseStays() throws Exception {

@@ -49,9 +49,7 @@ public class ClientWaitCalculator {
             return OptionalInt.empty();
         }
 
-        int currentRemaining = professional.getCurrentAttendance()
-                .map(current -> current.getRemainingMinutes(now))
-                .orElse(0);
+        int currentRemaining = QueueUtils.busyMinutes(professional, now);
         Set<UUID> lockedIds = attendance.getLockedIntervalIds();
         List<ProfessionalInterval> lockedMeals = professional.getIntervals().stream()
                 .filter(iv -> lockedIds.contains(iv.getId()))

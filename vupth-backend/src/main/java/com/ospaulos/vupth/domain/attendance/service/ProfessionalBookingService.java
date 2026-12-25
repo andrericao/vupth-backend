@@ -120,8 +120,7 @@ public class ProfessionalBookingService {
             }
         }
         ServiceItemNotFoundException.rejectRemoved(serviceItems);
-        int duration = serviceItems.stream()
-                .mapToInt(i -> i.getEstimatedMinutes() != null ? i.getEstimatedMinutes() : 0).sum();
+        int duration = Attendance.occupiedMinutes(serviceItems); // DEC-540: so a aplicacao ocupa
 
         professionalRepository.lockById(professionalId); // a checagem do conflito e a gravacao viram uma coisa so
         if (!request.confirmConflict()) {
@@ -198,7 +197,7 @@ public class ProfessionalBookingService {
         OffsetDateTime end = start.plusMinutes(duration);
         for (Attendance other : attendanceRepository.findIntentionsByProfessional(professional.getId())) {
             OffsetDateTime otherStart = other.getScheduledTime();
-            int otherDuration = other.getEstimatedTotalMinutes();
+            int otherDuration = other.getOccupiedMinutes();
             if (otherStart.isBefore(end) && start.isBefore(otherStart.plusMinutes(otherDuration))) {
                 found.add(new Conflict(AgendaConflictException.Type.APPOINTMENT, otherStart, otherDuration,
                         other.getClient() != null ? other.getClient().getFirstName() : other.getGuestName()));

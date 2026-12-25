@@ -96,7 +96,7 @@ public class GetEstablishmentsQueueSummaryUseCase {
 
         // (2)(3)(4) fila, corrente e intervalos de TODOS os profissionais da pagina, de uma vez.
         Map<ProfessionalAtEstablishment, List<Attendance>> waitingQueues = waitingQueues(professionalIds);
-        Map<UUID, Attendance> currentAttendances = currentAttendances(professionalIds);
+        Map<UUID, List<Attendance>> openAttendances = openAttendances(professionalIds);
         Map<UUID, List<ProfessionalInterval>> intervals = intervals(professionalIds);
 
         // O mesmo instante para a lista inteira: duas lojas comparadas na tela nao podem ter sido
@@ -108,7 +108,7 @@ public class GetEstablishmentsQueueSummaryUseCase {
             List<UUID> professionals =
                     professionalsByEstablishment.getOrDefault(establishmentId, List.of());
             summaries.put(establishmentId,
-                    summaryOf(establishmentId, professionals, waitingQueues, currentAttendances,
+                    summaryOf(establishmentId, professionals, waitingQueues, openAttendances,
                             intervals, now));
         }
         return summaries;
@@ -119,7 +119,7 @@ public class GetEstablishmentsQueueSummaryUseCase {
             UUID establishmentId,
             List<UUID> professionals,
             Map<ProfessionalAtEstablishment, List<Attendance>> waitingQueues,
-            Map<UUID, Attendance> currentAttendances,
+            Map<UUID, List<Attendance>> openAttendances,
             Map<UUID, List<ProfessionalInterval>> intervals,
             OffsetDateTime now
     ) {
@@ -127,12 +127,14 @@ public class GetEstablishmentsQueueSummaryUseCase {
             Integer minWait = null;
             for (UUID professionalId : professionals) {
                 // S10: a vitrine mostra a espera com a folga de -10 min (so exibicao)
+                List<Attendance> open = openAttendances.getOrDefault(professionalId, List.of());
                 int eta = QueueUtils.displayedWait(QueueUtils.professionalEta(
                         waitingQueues.getOrDefault(
                                 new ProfessionalAtEstablishment(establishmentId, professionalId),
                                 List.of()),
                         intervals.getOrDefault(professionalId, List.of()),
-                        currentAttendances.get(professionalId),
+                        currentOf(open),
+                        open,
                         now));
                 if (minWait == null || eta < minWait) {
                     minWait = eta;
@@ -161,24 +163,25 @@ public class GetEstablishmentsQueueSummaryUseCase {
         return queues;
     }
 
+    /** Em atendimento e pausados de cada profissional: durante uma revisao, quem ela pausou tambem conta na espera. */
+    private Map<UUID, List<Attendance>> openAttendances(List<UUID> professionalIds) {
+        if (professionalIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<Attendance>> open = new HashMap<>();
+        for (Object[] row : attendanceRepository.findCurrentAttendancesByProfessionalIds(professionalIds)) {
+            open.computeIfAbsent((UUID) row[0], k -> new ArrayList<>()).add((Attendance) row[1]);
+        }
+        return open;
+    }
+
     /**
      * Um corrente por profissional: IN_PROGRESS manda, PAUSED so na falta dele — a mesma
      * precedencia do snapshot de detalhe (Partner BUG7: pausado continua exposto ate resume/finish).
      */
-    private Map<UUID, Attendance> currentAttendances(List<UUID> professionalIds) {
-        if (professionalIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, Attendance> current = new HashMap<>();
-        for (Object[] row : attendanceRepository.findCurrentAttendancesByProfessionalIds(professionalIds)) {
-            UUID professionalId = (UUID) row[0];
-            Attendance attendance = (Attendance) row[1];
-            Attendance previous = current.get(professionalId);
-            if (previous == null || attendance.getStatus() == AttendanceStatus.IN_PROGRESS) {
-                current.put(professionalId, attendance);
-            }
-        }
-        return current;
+    private static Attendance currentOf(List<Attendance> open) {
+        return open.stream().filter(a -> a.getStatus() == AttendanceStatus.IN_PROGRESS).findFirst()
+                .orElse(open.isEmpty() ? null : open.get(0));
     }
 
     private Map<UUID, List<ProfessionalInterval>> intervals(List<UUID> professionalIds) {

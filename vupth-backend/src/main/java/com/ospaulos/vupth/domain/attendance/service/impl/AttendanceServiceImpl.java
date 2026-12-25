@@ -282,11 +282,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new IllegalArgumentException("targetTime deve estar no futuro: " + targetTime);
         }
 
-        int duration = attendance.getServiceItems() == null ? 0 :
-                attendance.getServiceItems().stream()
-                        .filter(java.util.Objects::nonNull)
-                        .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0)
-                        .sum();
+        int duration = Attendance.occupiedMinutes(attendance.getServiceItems()); // DEC-540: so a aplicacao ocupa
 
         List<Attendance> waiting = attendanceRepository
                 .findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishment.getId());
@@ -306,7 +302,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         List<QueueUtils.AgendaSlot> reserved = waiting.stream()
                 .filter(Attendance::isIntent)
-                .map(a -> new QueueUtils.AgendaSlot(a.getScheduledTime(), a.getEstimatedTotalMinutes()))
+                .map(a -> new QueueUtils.AgendaSlot(a.getScheduledTime(), a.getOccupiedMinutes()))
                 .collect(Collectors.toList());
         // Encaixe cronologico entre os ja reservados E fora das refeicoes/pausas (Client 03/07): agendar
         // 12:30 com almoco 12:00-13:00 vira 13:00 — "pos-almoco + o tempo de quem pediu antes". Repete
@@ -535,7 +531,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         .stream()
                         .map(a -> new PublicAgendaResponse.Block(
                                 a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(),
-                                a.getEstimatedTotalMinutes(), PublicAgendaResponse.INTENTION))
+                                a.getOccupiedMinutes(), PublicAgendaResponse.INTENTION))
                         .filter(b -> b.start() != null)
                         .toList());
         // Refeicoes e pausas (agenda-publica-com-expediente): as mesmas janelas que o encaixe pula, de hoje
@@ -640,11 +636,10 @@ public class AttendanceServiceImpl implements AttendanceService {
         Professional professional = booked.getProfessional();
         List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 professional.getId(), booked.getEstablishment().getId());
-        OffsetDateTime cursor = now.plusMinutes(
-                professional.getCurrentAttendance().map(Attendance::getRemainingMinutes).orElse(0));
+        OffsetDateTime cursor = now.plusMinutes(QueueUtils.busyMinutes(professional, now));
         int index = 0;
         for (Attendance ahead : waiting) {
-            OffsetDateTime end = cursor.plusMinutes(ahead.getEstimatedTotalMinutes());
+            OffsetDateTime end = cursor.plusMinutes(ahead.getOccupiedMinutes());
             boolean earlierBooking = ahead.getDesiredTime() != null && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
             if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(booked.effectiveWaitToleranceMinutes()))) {
                 break;
@@ -710,7 +705,9 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new IntentionBeforeQueueEndException(desiredTime, projectedEnd);
         }
 
-        int duration = serviceItems.stream()
+        // DEC-540: o horario reserva a aplicacao; o total so vale para caber antes do fechamento
+        int duration = Attendance.occupiedMinutes(serviceItems);
+        int total = serviceItems.stream()
                 .filter(java.util.Objects::nonNull)
                 .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0)
                 .sum();
@@ -724,14 +721,14 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (otherIntentions.stream()
                 .filter(a -> a.isBookedByProfessional() && !a.getId().equals(excludeIntentionId))
                 .anyMatch(a -> a.getScheduledTime().isBefore(desiredEnd)
-                        && desiredTime.isBefore(a.getScheduledTime().plusMinutes(a.getEstimatedTotalMinutes())))) {
+                        && desiredTime.isBefore(a.getScheduledTime().plusMinutes(a.getOccupiedMinutes())))) {
             throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException();
         }
         List<QueueUtils.AgendaSlot> reserved = otherIntentions.stream()
                 .filter(a -> excludeIntentionId == null || !a.getId().equals(excludeIntentionId))
                 .map(a -> new QueueUtils.AgendaSlot(
                         a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(),
-                        a.getEstimatedTotalMinutes()))
+                        a.getOccupiedMinutes()))
                 .collect(Collectors.toList());
         // Fora das refeicoes/pausas tambem (agenda-publica-com-expediente), como a intencao de fila: agendar
         // 12:30 com almoco 12:00-13:00 estima 13:00. Repete ate estabilizar — sair da refeicao pode cair
@@ -745,7 +742,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         } while (!estimatedStart.equals(previous));
 
         // CHEIO/FULL: o fim projetado do encaixe ultrapassa o fechamento do dia pretendido? (definicao Andre)
-        if (!fitsBeforeClosing(effectiveHours, estimatedStart, duration, establishment.zone())) {
+        if (!fitsBeforeClosing(effectiveHours, estimatedStart, total, establishment.zone())) {
             throw new ProfessionalAgendaFullException(desiredTime);
         }
         return estimatedStart;
@@ -756,7 +753,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AgendaSlotTakenEvent(
                 attendance.getProfessional().getId(),
                 attendance.getClient() != null ? attendance.getClient().getId() : null,
-                attendance.getScheduledTime(), attendance.getEstimatedTotalMinutes()));
+                attendance.getScheduledTime(), attendance.getOccupiedMinutes()));
     }
 
     @Override
@@ -764,7 +761,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     public List<QueueUtils.AgendaSlot> agendaSlots(UUID professionalId) {
         return attendanceRepository.findIntentionsByProfessional(professionalId).stream()
                 .map(a -> new QueueUtils.AgendaSlot(
-                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(), a.getEstimatedTotalMinutes()))
+                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(), a.getOccupiedMinutes()))
                 .collect(Collectors.toList());
     }
 
@@ -781,9 +778,7 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     private OffsetDateTime projectedQueueEnd(Professional professional) {
         OffsetDateTime now = OffsetDateTime.now();
-        int currentRemaining = professional.getCurrentAttendance()
-                .map(Attendance::getRemainingMinutes)
-                .orElse(0);
+        int currentRemaining = QueueUtils.busyMinutes(professional, now);
         List<Attendance> queue = professional.getScheduledAttendances();
         List<ProfessionalInterval> intervals = professional.getIntervals();
         int waitMinutes = QueueUtils.calculateWaitingTimeForPosition(queue, intervals, now, queue.size());
@@ -956,10 +951,10 @@ public class AttendanceServiceImpl implements AttendanceService {
         OffsetDateTime slot = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)
                 .stream()
                 .filter(a -> !a.isIntent() && a.getScheduledTime() != null)
-                .map(a -> a.getScheduledTime().plusMinutes(a.getEstimatedMinutes()))
+                .map(a -> a.getScheduledTime().plusMinutes(a.getOccupiedMinutes()))
                 .max(java.util.Comparator.naturalOrder())
                 .orElseGet(() -> professional.getCurrentAttendance()
-                        .map(current -> now.plusMinutes(current.getRemainingMinutes()))
+                        .map(current -> now.plusMinutes(QueueUtils.busyMinutes(professional, now)))
                         .orElse(now));
         if (slot.isBefore(now)) {
             slot = now;
@@ -1444,9 +1439,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         // ...e nenhuma intencao (agenda) pode comecar antes do novo fim da fila.
-        int addedMinutes = added.stream()
-                .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0)
-                .sum();
+        int addedMinutes = Attendance.occupiedMinutes(added);
         OffsetDateTime newEnd = projectedQueueEnd(professional).plusMinutes(addedMinutes);
         boolean intentionAhead = attendanceRepository.findIntentionsByProfessional(professional.getId()).stream()
                 .anyMatch(i -> i.getDesiredTime() != null && i.getDesiredTime().isBefore(newEnd));
