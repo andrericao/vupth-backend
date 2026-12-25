@@ -43,8 +43,40 @@ public record AttendanceInQueueResponse(
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         @com.fasterxml.jackson.annotation.JsonProperty("client_photo_url") String clientPhotoUrl,
         // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
-        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone,
+        // deixar-agindo (DEC-539): so sai no JSON quando o atendimento tem tempo agindo
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @com.fasterxml.jackson.annotation.JsonProperty("processing") Processing processing
 ) {
+
+    /**
+     * O que a tela precisa do tempo agindo. {@code startedAt} e {@code endsAt} so enquanto age: o cronometro e a conta ate o fim, e
+     * nada muda sozinho quando chega a zero. {@code reviewCount} maior que zero com IN_PROGRESS = em revisao.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record Processing(
+            @com.fasterxml.jackson.annotation.JsonProperty("application_minutes") int applicationMinutes,
+            @com.fasterxml.jackson.annotation.JsonProperty("started_at") OffsetDateTime startedAt,
+            @com.fasterxml.jackson.annotation.JsonProperty("ends_at") OffsetDateTime endsAt,
+            @com.fasterxml.jackson.annotation.JsonProperty("review_count") int reviewCount
+    ) {
+        static Processing of(Attendance a) {
+            return a.getApplicationMinutes() == null ? null : new Processing(a.getApplicationMinutes(),
+                    a.getProcessingStartedAt(), a.getProcessingEndsAt(), a.getReviewCount() != null ? a.getReviewCount() : 0);
+        }
+    }
+
+    /** Sem tempo agindo. */
+    public AttendanceInQueueResponse(UUID id, UUID establishmentId, String establishmentName, UUID professionalId,
+                                     String professionalName, UUID clientId, String clientName, List<ServiceItemSummary> services,
+                                     AttendanceStatus status, BigDecimal totalValue, OffsetDateTime scheduledTime,
+                                     Integer estimatedMinutes, Integer durationInMinutes, boolean isIntent, OffsetDateTime targetTime,
+                                     boolean placedAfterBreak, com.ospaulos.vupth.domain.payment.PaymentStatus paymentStatus,
+                                     BigDecimal discount, String clientPhotoUrl, String timeZone) {
+        this(id, establishmentId, establishmentName, professionalId, professionalName, clientId, clientName, services, status,
+                totalValue, scheduledTime, estimatedMinutes, durationInMinutes, isIntent, targetTime, placedAfterBreak,
+                paymentStatus, discount, clientPhotoUrl, timeZone, null);
+    }
 
     /**
      * DEC-303 e 313 (pedido do Partner, 10/12): o cliente tem o app (conta propria). Sem app (convidado ou agendado pelo nome), o
@@ -59,7 +91,7 @@ public record AttendanceInQueueResponse(
     public AttendanceInQueueResponse withClientPhotoUrl(String url) {
         return new AttendanceInQueueResponse(id, establishmentId, establishmentName, professionalId, professionalName,
                 clientId, clientName, services, status, totalValue, scheduledTime, estimatedMinutes, durationInMinutes,
-                isIntent, targetTime, placedAfterBreak, paymentStatus, discount, url, timeZone);
+                isIntent, targetTime, placedAfterBreak, paymentStatus, discount, url, timeZone, processing);
     }
 
     public static AttendanceInQueueResponse fromEntity(Attendance attendance) {
@@ -91,7 +123,8 @@ public record AttendanceInQueueResponse(
                 attendance.getEffectivePaymentStatus(),
                 attendance.getDiscount(),
                 null,
-                attendance.getEstablishment().getTimeZone()
+                attendance.getEstablishment().getTimeZone(),
+                Processing.of(attendance)
         );
     }
 

@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -213,6 +214,42 @@ class ProcessingCycleIntegrationTest {
 
         ok(a, "review", "finish");
         assertStatus(b, AttendanceStatus.IN_PROGRESS);
+    }
+
+    private ResultActions queue() throws Exception {
+        return mvc.perform(get("/establishment/id/{id}/professionals-with-queue", establishmentId)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("a fila: quem age sai do atual e da espera e entra em processing_list, o que termina primeiro em cima")
+    void queueShowsWhoIsActing() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(painting, 60);
+        Client c = enqueue(haircut, 30);
+        ok(a, "start");
+        queue().andExpect(jsonPath("$.professionals[0].current_attendance.processing.application_minutes").value(15))
+                .andExpect(jsonPath("$.professionals[0].processing_list").isEmpty())
+                .andExpect(jsonPath("$.professionals[0].paused_attendance").doesNotExist());
+
+        ok(a, "process");
+        ok(b, "start");
+        mvc.perform(patch("/attendances/{id}/process", b.attendance()).header("Authorization", pro)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": 5}")).andExpect(status().isOk());
+        queue().andExpect(jsonPath("$.professionals[0].current_attendance").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.professionals[0].queue_count").value(1))
+                .andExpect(jsonPath("$.professionals[0].processing_list.length()").value(2))
+                .andExpect(jsonPath("$.professionals[0].processing_list[0].id").value(b.attendance().toString()))
+                .andExpect(jsonPath("$.professionals[0].processing_list[0].processing.ends_at").isNotEmpty())
+                .andExpect(jsonPath("$.professionals[0].processing_list[0].processing.review_count").value(0))
+                .andExpect(jsonPath("$.professionals[0].processing_list[1].id").value(a.attendance().toString()));
+
+        ok(c, "start");
+        ok(a, "review");
+        queue().andExpect(jsonPath("$.professionals[0].current_attendance.id").value(a.attendance().toString()))
+                .andExpect(jsonPath("$.professionals[0].current_attendance.processing.review_count").value(1))
+                .andExpect(jsonPath("$.professionals[0].paused_attendance.id").value(c.attendance().toString()))
+                .andExpect(jsonPath("$.professionals[0].paused_attendance.processing").doesNotExist())
+                .andExpect(jsonPath("$.professionals[0].processing_list.length()").value(1));
     }
 
     @Test

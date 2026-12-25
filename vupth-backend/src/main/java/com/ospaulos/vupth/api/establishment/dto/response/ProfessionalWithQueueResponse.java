@@ -84,9 +84,31 @@ public record ProfessionalWithQueueResponse(
         boolean showPosition,
 
         // DEC-405: Instagram que o profissional escolheu mostrar (PATCH /professional/me); null = nao mostra
-        String instagram
+        String instagram,
+
+        // deixar-agindo (DEC-539): quem esta com o produto agindo, o que termina primeiro em cima. Vazia quando ninguem.
+        @JsonProperty("processing_list")
+        List<AttendanceInQueueResponse> processingList,
+
+        // Durante uma revisao o atual e o revisado; quem esta pausado vem aqui. So sai no JSON nesse caso.
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @JsonProperty("paused_attendance")
+        AttendanceInQueueResponse pausedAttendance
 
 ) {
+
+    /** Sem ninguem agindo. */
+    public ProfessionalWithQueueResponse(UUID id, String name, String specialty, String nickname, Boolean isAvailable,
+                                         ProfessionalStatus workStatus, Boolean acceptingNew, ProfessionalAvailability availability,
+                                         AttendanceInQueueResponse currentAttendance, List<AttendanceInQueueResponse> waitingList,
+                                         int queueCount, int estimatedWaitMinutes, Double ratingAverage, long ratingCount,
+                                         List<ServiceItemSummary> serviceItems, String profileImageUrl,
+                                         com.ospaulos.vupth.domain.professional.valueObject.OperationMode operationMode,
+                                         String contactPhone, boolean showPosition, String instagram) {
+        this(id, name, specialty, nickname, isAvailable, workStatus, acceptingNew, availability, currentAttendance, waitingList,
+                queueCount, estimatedWaitMinutes, ratingAverage, ratingCount, serviceItems, profileImageUrl, operationMode,
+                contactPhone, showPosition, instagram, List.of(), null);
+    }
 
     public record ServiceItemSummary(
             UUID id,
@@ -115,11 +137,18 @@ public record ProfessionalWithQueueResponse(
         }
     }
 
+    /** A mesma linha com quem esta agindo e quem a revisao pausou (deixar-agindo). */
+    public ProfessionalWithQueueResponse withProcessing(List<AttendanceInQueueResponse> acting, AttendanceInQueueResponse paused) {
+        return new ProfessionalWithQueueResponse(id, name, specialty, nickname, isAvailable, workStatus, acceptingNew,
+                availability, currentAttendance, waitingList, queueCount, estimatedWaitMinutes, ratingAverage, ratingCount,
+                serviceItems, profileImageUrl, operationMode, contactPhone, showPosition, instagram, acting, paused);
+    }
+
     /** A mesma linha com o atendimento atual e a espera trocados (foto-do-cliente). */
     public ProfessionalWithQueueResponse withAttendances(AttendanceInQueueResponse current, List<AttendanceInQueueResponse> waiting) {
         return new ProfessionalWithQueueResponse(id, name, specialty, nickname, isAvailable, workStatus, acceptingNew,
                 availability, current, waiting, queueCount, estimatedWaitMinutes, ratingAverage, ratingCount,
-                serviceItems, profileImageUrl, operationMode, contactPhone, showPosition, instagram);
+                serviceItems, profileImageUrl, operationMode, contactPhone, showPosition, instagram, processingList, pausedAttendance);
     }
 
     public static ProfessionalWithQueueResponse fromEntity(
