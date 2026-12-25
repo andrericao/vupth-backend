@@ -183,6 +183,24 @@ public class PaymentGatewayService {
                 .map(com.ospaulos.vupth.domain.finance.model.FinanceAccount::getPixFee).orElse(DEFAULT_PIX_FEE);
     }
 
+    /** Este atendimento e para ser pago pelo Pix do app? As mesmas condicoes de {@link #ensureCharge}, sem chamar o Asaas (DEC-531). */
+    public boolean chargeable(Attendance attendance) {
+        BigDecimal amount = attendance.getAmountDue();
+        return attendance.getClient() != null && attendance.getProfessional() != null
+                && amount != null && amount.compareTo(MIN_CHARGE) >= 0
+                && activeFor(attendance.getProfessional().getId())
+                && (properties.sandbox() || realWithCpf(clientCpf(attendance)));
+    }
+
+    private static String clientCpf(Attendance attendance) {
+        return attendance.getClient().getBaseUser() == null ? null : attendance.getClient().getBaseUser().getCpf();
+    }
+
+    /** BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro. */
+    private boolean realWithCpf(String cpf) {
+        return properties.realTest() && cpf != null && !cpf.isBlank();
+    }
+
     public void ensureCharge(Attendance attendance, BigDecimal amount) {
         if (attendance.getAsaasPaymentId() != null || !connected() || attendance.getClient() == null
                 || amount == null || amount.compareTo(MIN_CHARGE) < 0) {
@@ -193,10 +211,8 @@ public class PaymentGatewayService {
             log.info("[Gateway] profissional sem conta ativa — fica o fluxo de sempre (attendance={})", attendance.getId());
             return;
         }
-        // BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro
-        String clientCpf = attendance.getClient().getBaseUser() == null ? null : attendance.getClient().getBaseUser().getCpf();
-        boolean realWithCpf = properties.realTest() && clientCpf != null && !clientCpf.isBlank();
-        if (!properties.sandbox() && !realWithCpf) {
+        String clientCpf = clientCpf(attendance);
+        if (!properties.sandbox() && !realWithCpf(clientCpf)) {
             // o real precisa do CPF do cliente, que o app ainda nao guarda: segue o fluxo de sempre ate o Andre decidir (Solicitadas)
             log.info("[Gateway] modo real sem CPF do cliente — fica o fluxo de sempre (attendance={})", attendance.getId());
             return;

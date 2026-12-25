@@ -600,6 +600,9 @@ public class AttendanceController {
         boolean paidNow = finishRequest != null && finishRequest.received()
                 && paymentService.confirmOnFinish(attendanceId, principal.getUserId(),
                 finishRequest.paymentMethod(), finishRequest.receivedAmount());
+        if (finishRequest != null && finishRequest.notReceived()) {
+            paymentService.notReceivedOnFinish(attendanceId, principal.getUserId()); // DEC-531
+        }
         // finish-com-payment-status (S47): a fila volta com o pagamento de quem acabou de terminar
         response = response.withPaymentStatus(paymentService.statusOf(attendanceId));
 

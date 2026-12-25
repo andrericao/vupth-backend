@@ -731,3 +731,6 @@ databaseChangeLog:
   - include:
       file: changesets/50-establishment/102-establishment-time-zone.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/103-attendance-payment-not-received.yaml
+      relativeToChangeLogFile: true
