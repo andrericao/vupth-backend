@@ -1,0 +1,297 @@
+package com.ospaulos.vupth.integrations.attendance;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.javafaker.Faker;
+import com.ospaulos.vupth.VupthApplication;
+import com.ospaulos.vupth.api.attendance.dto.request.AttendanceRequest;
+import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
+import com.ospaulos.vupth.domain.attendance.model.Attendance;
+import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
+import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
+import com.ospaulos.vupth.domain.feature.AppFeature;
+import com.ospaulos.vupth.domain.feature.AppFeatureRepository;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalIntervalRepository;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
+import com.ospaulos.vupth.integrations.utils.TestUserUtils;
+import org.json.JSONObject;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** deixar-agindo (DEC-539 a 541), cenarios 4 a 9 e 17 da bateria, pela rota. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class ProcessingCycleIntegrationTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired AppFeatureRepository features;
+    @Autowired AttendanceRepository attendances;
+    @Autowired ProfessionalRepository professionals;
+    @Autowired EstablishmentRepository establishments;
+    @Autowired ProfessionalIntervalRepository intervals;
+
+    private final Faker faker = new Faker();
+    private String pro;
+    private String professionalId;
+    private String establishmentId;
+    private String painting;
+    private String haircut;
+
+    private record Client(UUID attendance, String token) {}
+
+    @BeforeAll
+    void setup() throws Exception {
+        setKey(true);
+        var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        pro = owner.token();
+        professionalId = owner.id();
+        establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, pro).id();
+        TestUserUtils.openEstablishment(establishments, establishmentId);
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, pro, establishmentId, "Owner Professional");
+        TestUserUtils.startShift(professionals, establishmentId);
+        intervals.deleteAll(intervals.findByProfessional_Id(UUID.fromString(professionalId)));
+        painting = service("Pintura", 60, 15);
+        haircut = service("Corte", 30, null);
+    }
+
+    @BeforeEach
+    void keyOn() {
+        setKey(true);
+    }
+
+    @AfterEach
+    void clearQueue() {
+        attendances.deleteAll();
+    }
+
+    @AfterAll
+    void keyOff() {
+        setKey(false);
+    }
+
+    private void setKey(boolean on) {
+        AppFeature f = features.findById("deixar_agindo").orElseThrow();
+        f.apply(on, on ? 100 : 0, List.of(), List.of(), List.of(), null, OffsetDateTime.now());
+        features.save(f);
+    }
+
+    private String service(String name, int total, Integer application) throws Exception {
+        JSONObject body = new JSONObject().put("establishmentId", establishmentId).put("serviceItemType", "CORTE_MAQUINA")
+                .put("customName", name).put("price", 50).put("estimatedMinutes", total);
+        if (application != null) {
+            body.put("application_minutes", application);
+        }
+        return new JSONObject(mvc.perform(post("/establishment/{id}/service-items", establishmentId).header("Authorization", pro)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.toString()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).getString("id");
+    }
+
+    private Client enqueue(String serviceId, int minutes) throws Exception {
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        AttendanceRequest request = new AttendanceRequest(UUID.fromString(professionalId), UUID.fromString(establishmentId),
+                UUID.fromString(client.id()), List.of(UUID.fromString(serviceId)), AttendanceStatus.SCHEDULED,
+                OffsetDateTime.now(), minutes, OffsetDateTime.now(), null);
+        String id = new JSONObject(mvc.perform(post("/attendances").header("Authorization", client.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).getString("id");
+        return new Client(UUID.fromString(id), client.token());
+    }
+
+    private ResultActions act(Client c, String action) throws Exception {
+        return mvc.perform(patch("/attendances/{id}/" + action, c.attendance()).header("Authorization", pro));
+    }
+
+    private void ok(Client c, String... actions) throws Exception {
+        for (String action : actions) {
+            act(c, action).andExpect(status().isOk());
+        }
+    }
+
+    private void refused(ResultActions result, int http, String code) throws Exception {
+        result.andExpect(status().is(http)).andExpect(jsonPath("$.code").value(code));
+    }
+
+    private Attendance read(Client c) {
+        return attendances.findById(c.attendance()).orElseThrow();
+    }
+
+    private void assertStatus(Client c, AttendanceStatus expected) {
+        assertThat(read(c).getStatus()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("4: aplica, deixa agir pelo tempo do servico e finaliza sem revisar")
+    void finishesWithoutReview() throws Exception {
+        Client a = enqueue(painting, 60);
+        ok(a, "start", "process");
+        Attendance acting = read(a);
+        assertThat(acting.getStatus()).isEqualTo(AttendanceStatus.PROCESSING);
+        assertThat(acting.getProcessingEndsAt()).isEqualTo(acting.getProcessingStartedAt().plusMinutes(45));
+
+        ok(a, "finish");
+        Attendance done = read(a);
+        assertThat(done.getStatus()).isEqualTo(AttendanceStatus.FINISHED);
+        assertThat(done.getProcessingStartedAt()).isNull();
+        refused(act(a, "finish"), 400, "ATTENDANCE_INVALID_STATUS");
+    }
+
+    @Test
+    @DisplayName("5: revisa varias vezes, deixa agir mais com outro tempo e finaliza da revisao")
+    void reviewsManyTimes() throws Exception {
+        Client a = enqueue(painting, 60);
+        ok(a, "start", "process", "review", "process", "review");
+        assertThat(read(a).getReviewCount()).isEqualTo(2);
+
+        mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", pro)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": 10}")).andExpect(status().isOk());
+        Attendance acting = read(a);
+        assertThat(acting.getProcessingEndsAt()).isEqualTo(acting.getProcessingStartedAt().plusMinutes(10));
+
+        ok(a, "review", "finish");
+        assertStatus(a, AttendanceStatus.FINISHED);
+    }
+
+    @Test
+    @DisplayName("6, 7 e 9: varios agindo ao mesmo tempo, e finalizar um nao mexe nos outros")
+    void manyActingAtOnce() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(painting, 60);
+        Client c = enqueue(haircut, 30);
+        ok(a, "start");
+        refused(act(b, "start"), 409, "ATTENDANCE_ALREADY_IN_PROGRESS");
+        ok(a, "process");
+        ok(b, "start", "process");
+        ok(c, "start");
+
+        ok(a, "finish");
+        assertStatus(a, AttendanceStatus.FINISHED);
+        assertStatus(b, AttendanceStatus.PROCESSING);
+        assertStatus(c, AttendanceStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("8: revisar com outro em atendimento para o outro, que volta sozinho ao deixar agir de novo ou finalizar")
+    void reviewPausesTheOther() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(haircut, 30);
+        ok(a, "start", "process");
+        ok(b, "start");
+
+        ok(a, "review");
+        assertStatus(a, AttendanceStatus.IN_PROGRESS);
+        assertThat(read(b).getStatus()).isEqualTo(AttendanceStatus.PAUSED);
+        assertThat(read(b).getPausedByReviewOf()).isEqualTo(a.attendance());
+
+        ok(a, "process");
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+        assertThat(read(b).getPausedByReviewOf()).isNull();
+
+        ok(a, "review", "finish");
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("8: quem ja estava pausado a mao continua pausado, e retoma depois da revisao")
+    void manualPauseStays() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(haircut, 30);
+        ok(a, "start", "process");
+        ok(b, "start", "pause");
+
+        ok(a, "review");
+        refused(act(b, "resume"), 409, "REVIEW_IN_PROGRESS");
+        ok(a, "finish");
+        assertStatus(b, AttendanceStatus.PAUSED);
+        ok(b, "resume");
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("uma revisao por vez: revisar outro, pausar, retomar ou iniciar e 409 com quem esta em revisao, e nada muda")
+    void oneReviewAtATime() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(painting, 60);
+        Client c = enqueue(haircut, 30);
+        ok(a, "start", "process");
+        ok(b, "start", "process", "review");
+
+        act(a, "review").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REVIEW_IN_PROGRESS"))
+                .andExpect(jsonPath("$.attendance_id").value(b.attendance().toString()))
+                .andExpect(jsonPath("$.client_name").isNotEmpty());
+        refused(act(b, "pause"), 409, "REVIEW_IN_PROGRESS");
+        refused(act(c, "start"), 409, "REVIEW_IN_PROGRESS");
+        assertStatus(a, AttendanceStatus.PROCESSING);
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+        assertStatus(c, AttendanceStatus.SCHEDULED);
+    }
+
+    @Test
+    @DisplayName("17: agindo, o cliente nao cancela, e o profissional nao fica Fora ate finalizar")
+    void exitsFollowInAttendanceRules() throws Exception {
+        Client a = enqueue(painting, 60);
+        ok(a, "start", "process");
+
+        int cancel = mvc.perform(put("/attendances/{id}/cancel", a.attendance()).header("Authorization", a.token()))
+                .andReturn().getResponse().getStatus();
+        assertThat(cancel).isBetween(400, 499);
+        refused(act(a, "no-show"), 400, "ATTENDANCE_INVALID_STATUS");
+        refused(mvc.perform(patch("/professional/me/status").header("Authorization", pro)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\": \"OFF\"}")), 409, "PROFESSIONAL_HAS_ACTIVE_ATTENDANCES");
+        assertThat(attendances.countActiveByEstablishment(UUID.fromString(establishmentId))).isEqualTo(1);
+        assertStatus(a, AttendanceStatus.PROCESSING);
+    }
+
+    @Test
+    @DisplayName("fora de ordem, servico comum, tempo invalido, outro profissional e chave desligada")
+    void refusals() throws Exception {
+        Client a = enqueue(painting, 60);
+        refused(act(a, "process"), 400, "ATTENDANCE_INVALID_STATUS");
+        ok(a, "start");
+        refused(act(a, "review"), 400, "ATTENDANCE_INVALID_STATUS");
+        refused(mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", pro)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": 0}")), 422, "PROCESSING_TIME_INVALID");
+        mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", a.token()))
+                .andExpect(status().isForbidden());
+
+        ok(a, "process");
+        refused(act(a, "process"), 400, "ATTENDANCE_INVALID_STATUS");
+        setKey(false); // desligou no meio: ninguem fica preso
+        ok(a, "review", "finish");
+
+        Client b = enqueue(painting, 60);
+        ok(b, "start");
+        refused(act(b, "process"), 404, "PROCESSING_DISABLED");
+        ok(b, "finish");
+
+        setKey(true);
+        Client c = enqueue(haircut, 30);
+        ok(c, "start");
+        refused(act(c, "process"), 422, "SERVICE_WITHOUT_PROCESSING");
+    }
+}

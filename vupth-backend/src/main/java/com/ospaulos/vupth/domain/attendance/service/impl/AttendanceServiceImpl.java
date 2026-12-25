@@ -137,7 +137,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             AttendanceStatus.SCHEDULED,
             AttendanceStatus.LATE,
             AttendanceStatus.IN_PROGRESS,
-            AttendanceStatus.PAUSED);
+            AttendanceStatus.PAUSED,
+            AttendanceStatus.PROCESSING);
 
     // ─────────────────────────────────────────────────────────────
     // CREATE
@@ -1071,6 +1072,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             attendance.resumeTimer();
         }
 
+        attendance.closeProcessing(OffsetDateTime.now()); // DEC-539: finalizar sem revisar
         attendance.setEndTime(OffsetDateTime.now());
         attendance.setIsTimerActive(false);
         attendance.setStatus(AttendanceStatus.FINISHED);
@@ -1079,6 +1081,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setDurationInMinutes(attendance.getServiceDurationInMinutes());
 
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.release(attendanceRepository, saved.getId());
         // Bonificacao por link (BAK-9): o credito do cliente indicado sai depois do commit, sem atrasar o "Finalizar"
         eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AttendanceFinishedEvent(saved.getId()));
 
@@ -1599,15 +1602,18 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (status != AttendanceStatus.SCHEDULED
                 && status != AttendanceStatus.LATE
                 && status != AttendanceStatus.IN_PROGRESS
-                && status != AttendanceStatus.PAUSED) {
+                && status != AttendanceStatus.PAUSED
+                && status != AttendanceStatus.PROCESSING) {
             throw new AttendanceInvalidStatusException(status, AttendanceStatus.SCHEDULED);
         }
 
         // Quem tirou foi o PROFISSIONAL: REMOVED, nao CANCELLED (18/09). O cliente desistindo
         // continua CANCELLED — e a distincao que o app precisa para contar a historia certa.
         attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
+        attendance.closeProcessing(OffsetDateTime.now());
         attendance.setStatus(AttendanceStatus.REMOVED);
         Attendance saved = attendanceRepository.save(attendance);
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.release(attendanceRepository, saved.getId());
 
         String clientName = attendance.getClient() != null
                 ? attendance.getClient().getFirstName()
@@ -1713,7 +1719,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     public Object buildAttendanceResponse(com.ospaulos.vupth.domain.attendance.model.Attendance attendance) {
         if (attendance.getStatus() == AttendanceStatus.IN_PROGRESS ||
-                attendance.getStatus() == AttendanceStatus.PAUSED) {
+                attendance.getStatus() == AttendanceStatus.PAUSED ||
+                attendance.getStatus() == AttendanceStatus.PROCESSING) {
             return buildAttendanceInProgressResponse(attendance);
         }
         return buildAttendanceInQueueResponse(attendance);
@@ -1784,7 +1791,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         int totalElapsedMinutes = (int) Duration.between(startTime, endTime).toMinutes();
         int pausedMinutes = attendance.getPausedDurationInMinutes() != null
                 ? attendance.getPausedDurationInMinutes() : 0;
-        int elapsedOnlyServiceMinutes = Math.max(0, totalElapsedMinutes - pausedMinutes);
+        int elapsedOnlyServiceMinutes = Math.max(0, totalElapsedMinutes - pausedMinutes - attendance.getClosedProcessedMinutes());
         int estimatedMinutes = attendance.getEstimatedTotalMinutes();
         int remainingMinutes = 0; // finished — no time remaining
 

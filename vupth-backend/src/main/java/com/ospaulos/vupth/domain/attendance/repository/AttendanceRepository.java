@@ -327,6 +327,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
             @Param("status") AttendanceStatus status
     );
 
+    /** deixar-agindo (DEC-539): quem a revisao deste atendimento pausou e ainda espera. */
+    @Query("SELECT a FROM Attendance a WHERE a.pausedByReviewOf = :reviewedId AND a.status = 'PAUSED'")
+    List<Attendance> findPausedByReviewOf(@Param("reviewedId") UUID reviewedId);
+
     /**
      * Find attendances pausados (se precisar tratar separadamente)
      */
@@ -487,13 +491,13 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
 
     /**
      * Conta os atendimentos ATIVOS de um establishment — fila de espera (SCHEDULED, LATE)
-     * mais os em curso (IN_PROGRESS, PAUSED). Base do gate que impede fechar a loja com
+     * mais os em curso (IN_PROGRESS, PAUSED, PROCESSING). Base do gate que impede fechar a loja com
      * cliente na fila ou em atendimento (Partner BUG6). FINISHED/CANCELLED nao contam.
      */
     @Query("""
         SELECT COUNT(a) FROM Attendance a
         WHERE a.establishment.id = :establishmentId
-          AND a.status IN ('SCHEDULED', 'LATE', 'IN_PROGRESS', 'PAUSED')
+          AND a.status IN ('SCHEDULED', 'LATE', 'IN_PROGRESS', 'PAUSED', 'PROCESSING')
     """)
     long countActiveByEstablishment(@Param("establishmentId") UUID establishmentId);
 
