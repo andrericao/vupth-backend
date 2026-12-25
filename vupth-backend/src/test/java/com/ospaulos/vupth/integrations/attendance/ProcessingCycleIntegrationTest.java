@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -423,6 +424,7 @@ class ProcessingCycleIntegrationTest {
         assertThat(read(a).getReviewCount()).isNull();
         assertThat(read(b).getPausedByReviewOf()).isEqualTo(a.attendance());
         refused(act(b, "resume"), 409, "REVIEW_IN_PROGRESS");
+        act(b, "resume").andExpect(content().string(org.hamcrest.Matchers.containsString("Termine o acabamento de ")));
         refused(act(a, "finishing"), 400, "ATTENDANCE_INVALID_STATUS"); // toque repetido
 
         ok(a, "process"); // ainda nao estava pronto

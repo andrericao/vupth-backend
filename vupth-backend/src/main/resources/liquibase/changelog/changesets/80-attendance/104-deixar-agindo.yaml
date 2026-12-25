@@ -55,4 +55,4 @@ databaseChangeLog:
             tableName: app_feature
             columns:
               - column: {name: feature_key, value: deixar_agindo}
-              - column: {name: description, value: "Deixar agindo: o serviço tem aplicação, agindo e finalização, e o profissional atende outro enquanto age"}
+              - column: {name: description, value: "Deixar agindo: o serviço tem aplicação, agindo e acabamento, e o profissional atende outro enquanto age"}
