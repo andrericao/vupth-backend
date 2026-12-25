@@ -48,6 +48,13 @@ public class AttendanceProcessingController {
         return published(processingService.review(principal.getUserId(), attendanceId));
     }
 
+    /** Comeca a finalizacao; terminar segue no {@code /finish}. */
+    @PatchMapping("/{attendanceId}/finishing")
+    public ResponseEntity<QueueResponse> startFinishing(@PathVariable UUID attendanceId,
+                                                        @AuthenticationPrincipal UserDetailsImpl principal) {
+        return published(processingService.startFinishing(principal.getUserId(), attendanceId));
+    }
+
     private ResponseEntity<QueueResponse> published(QueueResponse response) {
         queuePublisher.broadcastQueue(response.establishmentId());
         return ResponseEntity.ok(response);
