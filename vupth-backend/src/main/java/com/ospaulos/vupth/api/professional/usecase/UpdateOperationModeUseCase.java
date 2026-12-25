@@ -37,7 +37,7 @@ public class UpdateOperationModeUseCase {
     /** Quem ja passou pela fila hoje: esperando, atrasado, em atendimento, pausado ou atendido. */
     private static final List<AttendanceStatus> QUEUE_STARTED = List.of(
             AttendanceStatus.SCHEDULED, AttendanceStatus.LATE, AttendanceStatus.IN_PROGRESS,
-            AttendanceStatus.PAUSED, AttendanceStatus.FINISHED);
+            AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING, AttendanceStatus.FINISHED);
 
     private final ProfessionalRepository professionalRepository;
     private final AttendanceRepository attendanceRepository;

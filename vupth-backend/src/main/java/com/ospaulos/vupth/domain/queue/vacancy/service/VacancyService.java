@@ -405,7 +405,7 @@ public class VacancyService {
     /** Tipos diferentes valem os dois, mas nao no mesmo horario: o cliente nao pode estar em dois atendimentos ao mesmo tempo. */
     private void assertNoTimeConflict(UUID clientId, OffsetDateTime from, OffsetDateTime to) {
         boolean clash = attendanceRepository.findByClient_IdAndStatusIn(clientId, List.of(AttendanceStatus.SCHEDULED,
-                        AttendanceStatus.LATE, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED)).stream()
+                        AttendanceStatus.LATE, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING)).stream()
                 .anyMatch(a -> {
                     OffsetDateTime start = a.getScheduledTime();
                     OffsetDateTime end = start == null ? null : start.plusMinutes(a.getEstimatedTotalMinutes());

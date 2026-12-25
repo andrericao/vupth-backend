@@ -291,6 +291,23 @@ public interface AttendanceErrors extends ErrorHandling {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "QUEUE_SWAP_ALREADY_PENDING");
     }
 
+    /** deixar-agindo (DEC-539): o {@code REVIEW_IN_PROGRESS} diz quem esta em revisao; nos outros codigos os dois campos nao saem. */
+    record ProcessingErrorResponse(
+            int status, String message, String code, java.time.OffsetDateTime timestamp,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            @com.fasterxml.jackson.annotation.JsonProperty("attendance_id") java.util.UUID attendanceId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            @com.fasterxml.jackson.annotation.JsonProperty("client_name") String clientName) {
+    }
+
+    @ExceptionHandler(com.ospaulos.vupth.domain.attendance.processing.ProcessingException.class)
+    default ResponseEntity<ProcessingErrorResponse> handleProcessing(
+            com.ospaulos.vupth.domain.attendance.processing.ProcessingException ex, HttpServletRequest req) {
+        log.warn("[{}] {} | {} {}", ex.getStatus().value(), ex.getCode(), req.getMethod(), req.getRequestURI());
+        return ResponseEntity.status(ex.getStatus()).body(new ProcessingErrorResponse(ex.getStatus().value(), ex.getMessage(),
+                ex.getCode(), java.time.OffsetDateTime.now(), ex.getAttendanceId(), ex.getClientName()));
+    }
+
     @ExceptionHandler(AttendanceAlreadyInProgressException.class)
     default ResponseEntity<ErrorResponse> handleAlreadyInProgress(
             AttendanceAlreadyInProgressException ex, HttpServletRequest req) {
