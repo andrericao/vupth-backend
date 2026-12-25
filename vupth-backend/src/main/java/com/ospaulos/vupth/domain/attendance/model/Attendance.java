@@ -350,9 +350,14 @@ public class Attendance implements Serializable {
     @Column(name = "last_pause_time")
     private OffsetDateTime lastPauseTime;
 
-    /** deixar-agindo (DEC-539/540): quanto do total ocupa o profissional, congelado na criacao; nulo = o total. */
+    /** deixar-agindo (DEC-539/540): a aplicacao, que ocupa o profissional no comeco, congelada na criacao; nulo = o total. */
     @Column(name = "application_minutes")
     private Integer applicationMinutes;
+
+    /** A finalizacao, que ocupa o profissional no fim (DEC-555), congelada na criacao; nulo = nao tem. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "finishing_minutes")
+    private Integer finishingMinutes;
 
     /** Preenchidos so enquanto age; o fim e lembrete, nada acontece sozinho. */
     @Setter(AccessLevel.NONE)
@@ -371,6 +376,11 @@ public class Attendance implements Serializable {
     @Setter(AccessLevel.NONE)
     @Column(name = "review_count")
     private Integer reviewCount;
+
+    /** Os minutos de servico que ja havia quando a ultima revisao comecou: o que passa disso e da revisao. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "service_minutes_before_review")
+    private Integer serviceMinutesBeforeReview;
 
     /** Em quem foi pausado por uma revisao: o atendimento revisado. */
     @Column(name = "paused_by_review_of")
@@ -595,6 +605,7 @@ public class Attendance implements Serializable {
         int addedMinutes = 0;
         if (this.applicationMinutes != null || hasApplication(items)) {
             this.applicationMinutes = getOccupiedMinutes() + occupiedMinutes(items);
+            this.finishingMinutes = noneIfZero(getFinishingTotalMinutes() + finishingMinutes(items));
         }
         BigDecimal addedValue = BigDecimal.ZERO;
         boolean splitKept = this.proReceives != null;
@@ -627,6 +638,7 @@ public class Attendance implements Serializable {
     protected void calculateEstimatedMinutes() {
         if (this.estimatedMinutes == null) {
             this.applicationMinutes = hasApplication(this.serviceItems) ? occupiedMinutes(this.serviceItems) : null;
+            this.finishingMinutes = noneIfZero(finishingMinutes(this.serviceItems));
             this.estimatedMinutes = this.serviceItems == null ? 0 :
                     this.serviceItems.stream()
                             .filter(Objects::nonNull)
@@ -634,6 +646,16 @@ public class Attendance implements Serializable {
                                     item.getEstimatedMinutes() : 0)
                             .sum();
         }
+    }
+
+    private static Integer noneIfZero(int minutes) {
+        return minutes > 0 ? minutes : null;
+    }
+
+    public static int finishingMinutes(List<ServiceItem> items) {
+        return items == null ? 0 : items.stream().filter(Objects::nonNull)
+                .mapToInt(i -> i.getFinishingMinutes() != null ? i.getFinishingMinutes() : 0)
+                .sum();
     }
 
     private static boolean hasApplication(List<ServiceItem> items) {
@@ -669,7 +691,27 @@ public class Attendance implements Serializable {
         return this.estimatedMinutes != null ? this.estimatedMinutes : 0;
     }
 
-    /** Quanto ocupa o profissional: a aplicacao, ou o total no servico comum (DEC-540). */
+    @Transient
+    public int getFinishingTotalMinutes() {
+        return this.finishingMinutes != null ? this.finishingMinutes : 0;
+    }
+
+    /** Tudo o que toma do profissional: a aplicacao (ou o total no servico comum) mais a finalizacao. */
+    @Transient
+    public int getHandsOnMinutes() {
+        return getOccupiedMinutes() + getFinishingTotalMinutes();
+    }
+
+    /** O tempo agindo combinado: o total menos a aplicacao e a finalizacao; zero no servico comum. */
+    @Transient
+    public int getActingMinutes() {
+        return Math.max(0, getEstimatedTotalMinutes() - getOccupiedMinutes() - getFinishingTotalMinutes());
+    }
+
+    /**
+     * Quanto ocupa o profissional ao iniciar: a aplicacao, ou o total no servico comum (DEC-540). A finalizacao ocupa depois, quando o
+     * tempo agindo acaba (DEC-555).
+     */
     @Transient
     public int getOccupiedMinutes() {
         return this.applicationMinutes != null ? this.applicationMinutes : getEstimatedTotalMinutes();
@@ -759,6 +801,7 @@ public class Attendance implements Serializable {
     /** Volta para a mao do profissional. */
     public void startReview(OffsetDateTime now) {
         closeProcessing(now);
+        serviceMinutesBeforeReview = getServiceDurationInMinutes(now);
         reviewCount = (reviewCount != null ? reviewCount : 0) + 1;
         isTimerActive = true;
         status = AttendanceStatus.IN_PROGRESS;
@@ -814,6 +857,10 @@ public class Attendance implements Serializable {
         }
 
         int serviceMinutes = getServiceDurationInMinutes(referenceTime);
+        if (serviceMinutesBeforeReview != null && status != AttendanceStatus.PROCESSING) {
+            // na revisao falta a finalizacao; a segunda demao nao e reservada, e se voltar a agir a finalizacao segue inteira (DEC-555)
+            return Math.max(0, getFinishingTotalMinutes() - Math.max(0, serviceMinutes - serviceMinutesBeforeReview));
+        }
         int estimated = getOccupiedMinutes(); // With intervals / pause
 
         return Math.max(0, estimated - serviceMinutes);

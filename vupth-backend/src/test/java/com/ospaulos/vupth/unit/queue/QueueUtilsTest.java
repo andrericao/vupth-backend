@@ -48,6 +48,104 @@ class QueueUtilsTest {
         return a;
     }
 
+    /** deixar-agindo (DEC-555): aplicacao, agindo e finalizacao. */
+    private Attendance att(int application, int acting, int finishing) {
+        Attendance a = att(application);
+        when(a.getActingMinutes()).thenReturn(acting);
+        when(a.getFinishingTotalMinutes()).thenReturn(finishing);
+        return a;
+    }
+
+    /** Alguem em aberto que ainda nao foi revisado. */
+    private Attendance open(com.ospaulos.vupth.domain.attendance.AttendanceStatus status, int remaining, int acting, int finishing) {
+        Attendance a = att(15, acting, finishing);
+        when(a.getStatus()).thenReturn(status);
+        when(a.getServiceMinutesBeforeReview()).thenReturn(null);
+        when(a.getRemainingMinutes(NOW)).thenReturn(remaining);
+        return a;
+    }
+
+    /** A mesma espera pelas tres contas: a da tela da loja, a do cliente e a que grava o horario previsto. */
+    private void assertWait(int expected, List<Attendance> queue, Attendance current, List<Attendance> beside) {
+        assertThat(QueueUtils.professionalEta(queue, List.of(), current, beside, NOW)).isEqualTo(expected);
+        int busy = QueueUtils.busyMinutes(current, beside, NOW);
+        OffsetDateTime freeAt = NOW.plusMinutes(busy);
+        assertThat(QueueUtils.lockedClientWait(queue, busy, List.of(), List.of(), NOW,
+                com.ospaulos.vupth.domain.queue.service.FinishingTimeline.of(current, beside, freeAt))).isEqualTo(expected);
+        assertThat(com.ospaulos.vupth.domain.queue.service.FinishingTimeline.of(current, beside, freeAt)
+                .afterServing(queue, freeAt)).isEqualTo(NOW.plusMinutes(expected));
+    }
+
+    @Test
+    @DisplayName("finalizacao de quem espera (DEC-555): so ocupa depois do tempo agindo, e antes do proximo cliente")
+    void finishing_ofWhoIsWaiting() {
+        Attendance painting = att(15, 35, 10);
+        assertWait(15, List.of(painting), null, List.of()); // so ela: o proximo entra enquanto age
+        assertWait(45, List.of(painting, att(30)), null, List.of()); // 11:45, antes das 11:50
+        assertWait(70 + 15, List.of(painting, att(30), att(30)), null, List.of()); // venceu as 11:50: vem depois do segundo corte
+        assertWait(30, List.of(att(15, 0, 10), att(5)), null, List.of()); // sem tempo agindo, emenda
+    }
+
+    @Test
+    @DisplayName("finalizacao de quem ja esta em aberto: agindo, em aplicacao e com o tempo vencido")
+    void finishing_ofWhoIsOpen() {
+        var processing = com.ospaulos.vupth.domain.attendance.AttendanceStatus.PROCESSING;
+        var inProgress = com.ospaulos.vupth.domain.attendance.AttendanceStatus.IN_PROGRESS;
+        Attendance acting = open(processing, 0, 35, 10);
+
+        when(acting.getProcessingEndsAt()).thenReturn(NOW.plusMinutes(20));
+        assertWait(0, List.of(), null, List.of(acting));
+        assertWait(40, List.of(att(30)), null, List.of(acting));
+        when(acting.getProcessingEndsAt()).thenReturn(NOW.minusMinutes(5)); // chegou a zero: e a primeira coisa a fazer
+        assertWait(10, List.of(), null, List.of(acting));
+        assertWait(40, List.of(att(30)), null, List.of(acting));
+
+        when(acting.getProcessingEndsAt()).thenReturn(NOW.plusMinutes(20));
+        Attendance haircut = open(inProgress, 25, 0, 0); // termina depois que o outro acabou de agir
+        assertWait(35, List.of(), haircut, List.of(haircut, acting));
+
+        Attendance applying = open(inProgress, 5, 35, 10); // livre em 5, finaliza a partir de 40
+        assertWait(35, List.of(att(30)), applying, List.of(applying));
+        assertWait(75, List.of(att(30), att(30)), applying, List.of(applying));
+    }
+
+    @Test
+    @DisplayName("na revisao a finalizacao e o que resta do proprio atendimento: nao conta duas vezes")
+    void finishing_inReviewIsNotCountedTwice() {
+        Attendance reviewed = open(com.ospaulos.vupth.domain.attendance.AttendanceStatus.IN_PROGRESS, 10, 35, 10);
+        when(reviewed.getId()).thenReturn(java.util.UUID.randomUUID());
+        when(reviewed.isInReview()).thenReturn(true);
+        when(reviewed.getServiceMinutesBeforeReview()).thenReturn(15);
+        assertWait(100, List.of(att(30), att(30), att(30)), reviewed, List.of(reviewed));
+    }
+
+    @Test
+    @DisplayName("finalizacao e almoco no mesmo intervalo: os dois ocupam, um depois do outro")
+    void finishing_andMeal() {
+        // 11:00 aplica, 11:15 corte de 60 ate 12:15; venceram a finalizacao (11:50) e o almoco (12:00)
+        assertThat(QueueUtils.calculateWaitingTimeForPosition(List.of(att(15, 35, 10), att(60)),
+                List.of(recurring("12:00", 60)), NOW, 2)).isEqualTo(145);
+    }
+
+    @Test
+    @DisplayName("agenda com finalizacao (DEC-555): anda ate nem a aplicacao nem a finalizacao cruzarem um reservado")
+    void agendaSlot_withFinishing() {
+        var mine = new com.ospaulos.vupth.domain.queue.service.HandsOn(15, 35, 10); // ocupa 0-15 e 50-60
+        OffsetDateTime eleven = at("2026-06-16", "11:00");
+        var haircut = new QueueUtils.AgendaSlot(at("2026-06-16", "11:45"), 30); // 11:45-12:15
+        assertThat(mine.at(eleven)).containsExactly(new QueueUtils.AgendaSlot(eleven, 15),
+                new QueueUtils.AgendaSlot(eleven.plusMinutes(50), 10));
+        assertThat(QueueUtils.assignAgendaSlot(eleven, mine, List.of())).isEqualTo(eleven);
+        // a finalizacao (11:50) cruza: com o inicio as 11:25 ela encosta no fim do corte
+        assertThat(QueueUtils.assignAgendaSlot(eleven, mine, List.of(haircut))).isEqualTo(eleven.plusMinutes(25));
+        assertThat(QueueUtils.firstFree(eleven, eleven.plusMinutes(10), mine, List.of(haircut), t -> true)).isEmpty();
+        assertThat(QueueUtils.firstFree(eleven, eleven.plusMinutes(25), mine, List.of(haircut), t -> true))
+                .contains(eleven.plusMinutes(25));
+        // sem finalizacao, a conta de sempre
+        assertThat(QueueUtils.assignAgendaSlot(at("2026-06-16", "11:30"),
+                com.ospaulos.vupth.domain.queue.service.HandsOn.common(30), List.of(haircut))).isEqualTo(at("2026-06-16", "12:15"));
+    }
+
     /** Recorrente previsto (nao iniciado): startTime null, usa fixedStartTime. */
     private ProfessionalInterval recurring(String time, int dur) {
         return ProfessionalInterval.createRecurring(null, dur, LocalTime.parse(time), "WEEKDAYS", "meal");
