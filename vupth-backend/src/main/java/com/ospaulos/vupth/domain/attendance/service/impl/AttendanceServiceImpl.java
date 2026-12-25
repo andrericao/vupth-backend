@@ -2043,7 +2043,11 @@ public class AttendanceServiceImpl implements AttendanceService {
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
         List<Attendance> attendances = attendanceRepository.findByClientFilters(
-                clientId, status, from, to).stream().filter(a -> isInStoreDays(a, dateFrom, dateTo)).toList();
+                clientId, status == AttendanceStatus.IN_PROGRESS ? null : status, from, to).stream()
+                // DEC-545: para o cliente, quem esta com o produto agindo esta em atendimento
+                .filter(a -> status != AttendanceStatus.IN_PROGRESS || a.getStatus() == AttendanceStatus.IN_PROGRESS
+                        || a.getStatus() == AttendanceStatus.PROCESSING)
+                .filter(a -> isInStoreDays(a, dateFrom, dateTo)).toList();
 
         // D4: o relatorio mostra as multas que cada atendimento carrega, com a origem de cada uma.
         Map<UUID, List<com.ospaulos.vupth.api.client.dto.response.PenaltyChargeResponse>> penalties =

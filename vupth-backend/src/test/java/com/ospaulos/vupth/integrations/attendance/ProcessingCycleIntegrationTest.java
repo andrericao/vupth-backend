@@ -279,6 +279,20 @@ class ProcessingCycleIntegrationTest {
     }
 
     @Test
+    @DisplayName("DEC-545: enquanto age, o cliente ve em atendimento, tambem pelo filtro")
+    void clientSeesInProgressWhileItActs() throws Exception {
+        Client a = enqueue(painting, 60);
+        ok(a, "start", "process");
+        for (String url : List.of("/attendances/client/me", "/attendances/client/me?status=IN_PROGRESS")) {
+            mvc.perform(get(url).header("Authorization", a.token())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].id").value(a.attendance().toString()))
+                    .andExpect(jsonPath("$[0].status").value("IN_PROGRESS"));
+        }
+        assertStatus(a, AttendanceStatus.PROCESSING);
+    }
+
+    @Test
     @DisplayName("8: quem ja estava pausado a mao continua pausado, e retoma depois da revisao")
     void manualPauseStays() throws Exception {
         Client a = enqueue(painting, 60);

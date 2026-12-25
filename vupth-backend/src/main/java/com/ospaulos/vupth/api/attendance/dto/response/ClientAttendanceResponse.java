@@ -90,6 +90,11 @@ public record ClientAttendanceResponse(
                 startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, reason, late, discount, composition, campaignName, timeZone);
     }
 
+    /** DEC-545: enquanto a quimica age, o cliente segue vendo "em atendimento"; o app antigo nem conhece PROCESSING. */
+    private static AttendanceStatus shownToClient(AttendanceStatus status) {
+        return status == AttendanceStatus.PROCESSING ? AttendanceStatus.IN_PROGRESS : status;
+    }
+
     public static ClientAttendanceResponse fromEntity(Attendance attendance) {
         UUID clientId = attendance.getClient() != null ? attendance.getClient().getId() : null;
         String clientName = attendance.getClient() != null
@@ -108,7 +113,7 @@ public record ClientAttendanceResponse(
                 attendance.getServiceItems().stream()
                         .map(AttendanceInQueueResponse.ServiceItemSummary::fromEntity)
                         .collect(Collectors.toList()),
-                attendance.getStatus(),
+                shownToClient(attendance.getStatus()),
                 attendance.getAmountDue(),
                 attendance.getScheduledTime(),
                 attendance.getStartTime(),
