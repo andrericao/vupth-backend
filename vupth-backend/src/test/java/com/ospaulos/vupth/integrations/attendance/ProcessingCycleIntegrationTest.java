@@ -361,4 +361,22 @@ class ProcessingCycleIntegrationTest {
         assertStatus(a, AttendanceStatus.FINISHED);
         assertStatus(b, AttendanceStatus.IN_PROGRESS);
     }
+
+    @Test
+    @DisplayName("DEC-555: a fila diz a etapa: aplicando, agindo, revisando e finalizando; quem espera nao tem")
+    void queueShowsTheStage() throws Exception {
+        String current = "$.professionals[0].current_attendance.processing.stage";
+        Client a = enqueue(painting, 60);
+        enqueue(painting, 60);
+        ok(a, "start");
+        queue().andExpect(jsonPath(current).value("APPLYING"))
+                .andExpect(jsonPath("$.professionals[0].waiting_list[0].processing.application_minutes").value(15))
+                .andExpect(jsonPath("$.professionals[0].waiting_list[0].processing.stage").doesNotExist());
+        ok(a, "process");
+        queue().andExpect(jsonPath("$.professionals[0].processing_list[0].processing.stage").value("PROCESSING"));
+        ok(a, "review");
+        queue().andExpect(jsonPath(current).value("REVIEWING"));
+        ok(a, "finishing");
+        queue().andExpect(jsonPath(current).value("FINISHING"));
+    }
 }

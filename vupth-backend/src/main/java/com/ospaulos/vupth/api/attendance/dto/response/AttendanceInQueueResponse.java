@@ -51,7 +51,7 @@ public record AttendanceInQueueResponse(
 
     /**
      * O que a tela precisa do tempo agindo. {@code startedAt} e {@code endsAt} so enquanto age: o cronometro e a conta ate o fim, e
-     * nada muda sozinho quando chega a zero. {@code reviewCount} maior que zero com IN_PROGRESS = em revisao.
+     * nada muda sozinho quando chega a zero. {@code stage} diz a etapa; quem ainda espera nao a tem.
      */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record Processing(
@@ -60,11 +60,27 @@ public record AttendanceInQueueResponse(
             @com.fasterxml.jackson.annotation.JsonProperty("finishing_minutes") Integer finishingMinutes,
             @com.fasterxml.jackson.annotation.JsonProperty("started_at") OffsetDateTime startedAt,
             @com.fasterxml.jackson.annotation.JsonProperty("ends_at") OffsetDateTime endsAt,
-            @com.fasterxml.jackson.annotation.JsonProperty("review_count") int reviewCount
+            @com.fasterxml.jackson.annotation.JsonProperty("review_count") int reviewCount,
+            @com.fasterxml.jackson.annotation.JsonProperty("stage") Stage stage
     ) {
+        /** Aplicando, agindo, revisando ou finalizando (DEC-555). */
+        public enum Stage { APPLYING, PROCESSING, REVIEWING, FINISHING }
+
+        private static Stage stageOf(Attendance a) {
+            if (!a.hasStarted()) {
+                return null;
+            }
+            if (a.getStatus() == AttendanceStatus.PROCESSING) {
+                return Stage.PROCESSING;
+            }
+            return a.getFinishingStartedAt() != null ? Stage.FINISHING
+                    : a.getServiceMinutesBeforeReview() != null ? Stage.REVIEWING : Stage.APPLYING;
+        }
+
         static Processing of(Attendance a) {
             return a.getApplicationMinutes() == null ? null : new Processing(a.getApplicationMinutes(), a.getFinishingMinutes(),
-                    a.getProcessingStartedAt(), a.getProcessingEndsAt(), a.getReviewCount() != null ? a.getReviewCount() : 0);
+                    a.getProcessingStartedAt(), a.getProcessingEndsAt(), a.getReviewCount() != null ? a.getReviewCount() : 0,
+                    stageOf(a));
         }
     }
 
