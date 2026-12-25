@@ -12,7 +12,7 @@ public class ProcessingException extends RuntimeException {
 
     private final HttpStatus status;
     private final String code;
-    /** Quem esta em revisao, no {@code REVIEW_IN_PROGRESS}: o app diz "Termine a revisão de … primeiro". */
+    /** Quem esta em revisao ou no acabamento, no {@code REVIEW_IN_PROGRESS}: o app diz "Termine a revisão de … primeiro". */
     private final UUID attendanceId;
     private final String clientName;
 
@@ -41,8 +41,9 @@ public class ProcessingException extends RuntimeException {
 
     public static ProcessingException reviewInProgress(Attendance reviewed) {
         String name = reviewed.getClient() != null ? reviewed.getClient().getFirstName() : reviewed.getGuestName();
+        String stage = reviewed.getFinishingStartedAt() != null ? "o acabamento" : "a revisão"; // DEC-562
         return new ProcessingException(HttpStatus.CONFLICT, "REVIEW_IN_PROGRESS",
-                name == null ? "Termine primeiro a revisão em andamento." : "Termine a revisão de " + name + " primeiro.",
+                name == null ? "Termine primeiro " + stage + " em andamento." : "Termine " + stage + " de " + name + " primeiro.",
                 reviewed.getId(), name);
     }
 }
