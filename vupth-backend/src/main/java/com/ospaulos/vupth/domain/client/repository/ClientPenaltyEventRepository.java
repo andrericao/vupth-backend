@@ -27,4 +27,19 @@ public interface ClientPenaltyEventRepository extends JpaRepository<ClientPenalt
 
     /** Multas carregadas por estes atendimentos (a decomposicao do relatorio). */
     List<ClientPenaltyEvent> findByChargedAttendanceIdInOrderByCreatedAtAsc(Collection<UUID> attendanceIds);
+
+    boolean existsByAttendanceId(UUID attendanceId);
+
+    /** Trava a linha do atendimento ate o fim da transacao. */
+    @org.springframework.data.jpa.repository.Query(value = "SELECT 1 FROM attendance WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Integer lockAttendance(@org.springframework.data.repository.query.Param("id") UUID attendanceId);
+
+    /**
+     * uma-multa-por-atendimento (DEC-498): este atendimento ja gerou multa? Quem vai gravar uma pergunta aqui antes. A trava vem
+     * primeiro: dois pedidos ao mesmo tempo (sair tocado duas vezes, sair e o 3o atraso) passam um de cada vez, e o segundo ve a multa.
+     */
+    default boolean alreadyFined(UUID attendanceId) {
+        lockAttendance(attendanceId);
+        return existsByAttendanceId(attendanceId);
+    }
 }

@@ -41,7 +41,9 @@ public record AttendanceInQueueResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("discount") BigDecimal discount,
         // foto-do-cliente (DEC-218/220): so o profissional da fila e o dono recebem; para os demais fica nulo e nao sai no JSON
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        @com.fasterxml.jackson.annotation.JsonProperty("client_photo_url") String clientPhotoUrl
+        @com.fasterxml.jackson.annotation.JsonProperty("client_photo_url") String clientPhotoUrl,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
 
     /**
@@ -57,7 +59,7 @@ public record AttendanceInQueueResponse(
     public AttendanceInQueueResponse withClientPhotoUrl(String url) {
         return new AttendanceInQueueResponse(id, establishmentId, establishmentName, professionalId, professionalName,
                 clientId, clientName, services, status, totalValue, scheduledTime, estimatedMinutes, durationInMinutes,
-                isIntent, targetTime, placedAfterBreak, paymentStatus, discount, url);
+                isIntent, targetTime, placedAfterBreak, paymentStatus, discount, url, timeZone);
     }
 
     public static AttendanceInQueueResponse fromEntity(Attendance attendance) {
@@ -88,7 +90,8 @@ public record AttendanceInQueueResponse(
                 attendance.isPlacedAfterBreak(),
                 attendance.getEffectivePaymentStatus(),
                 attendance.getDiscount(),
-                null
+                null,
+                attendance.getEstablishment().getTimeZone()
         );
     }
 

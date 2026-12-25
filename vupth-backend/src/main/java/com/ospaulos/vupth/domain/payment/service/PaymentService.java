@@ -349,11 +349,21 @@ public class PaymentService {
      * o "Recebi" faria (forma PIX). So vale se a cobranca e a que este atendimento guardou; aviso repetido nao muda nada.
      */
     public boolean onGatewayEvent(UUID attendanceId, String asaasPaymentId, String status, boolean paid) {
-        Attendance attendance = attendanceRepository.findById(attendanceId).orElse(null);
+        Attendance attendance = attendanceRepository.lockById(attendanceId).orElse(null);
         if (attendance == null || asaasPaymentId == null || !asaasPaymentId.equals(attendance.getAsaasPaymentId())) {
             return false;
         }
         String before = attendance.getAsaasStatus();
+        // estorno-pelo-aviso-do-asaas (DEC-488): o Asaas ja estornou e o app nao sabia (a resposta se perdeu, ou o estorno foi feito la).
+        // Grava como o estorno normal, sem chamar o Asaas. Aviso repetido, ou que chega depois da resposta, ja acha o estorno gravado.
+        // So o estorno total concluido: em andamento ou parcial, segue so o status.
+        if ("REFUNDED".equals(status) && attendance.getRefundedAt() == null && gateway != null) {
+            gateway.recordRefund(attendance, status);
+            // quitado a mao ("Recebi"): o que voltou foi o segundo pagamento, o do Asaas. Senao o motivo nao e conhecido: fica nulo
+            recordRefund(attendance, attendance.getPaymentStatus() == PaymentStatus.PAID && attendance.getPaymentMarkedBy() != null
+                    ? com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT : null);
+            return false;
+        }
         if (status != null) {
             attendance.setAsaasStatus(status);
         }
@@ -397,7 +407,7 @@ public class PaymentService {
      * volta a pendente (o cliente segue devendo). Cobranca aberta se cancela, nao se estorna.
      */
     public RefundResult refund(UUID attendanceId, com.ospaulos.vupth.domain.payment.RefundReason reason) {
-        Attendance attendance = attendanceRepository.findById(attendanceId)
+        Attendance attendance = attendanceRepository.lockById(attendanceId)
                 .orElseThrow(() -> new com.ospaulos.vupth.domain.attendance.exception.AttendanceNotFoundException(attendanceId));
         return refund(attendance, reason);
     }
@@ -420,6 +430,11 @@ public class PaymentService {
                     "CHARGE_NOT_PAID", "A cobrança ainda não foi paga: ela se cancela, não se estorna.");
         }
         gateway.refundCharge(attendance);
+        return recordRefund(attendance, reason);
+    }
+
+    /** Os efeitos do estorno ja feito no Asaas, os mesmos pelo pedido do ADMIN e pelo aviso. {@code reason} nulo: motivo desconhecido. */
+    private RefundResult recordRefund(Attendance attendance, com.ospaulos.vupth.domain.payment.RefundReason reason) {
         attendance.setRefundedAt(java.time.OffsetDateTime.now(clock));
         attendance.setRefundReason(reason);
         if (reason != com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT) {
@@ -428,7 +443,10 @@ public class PaymentService {
             attendance.setPaymentStatus(PaymentStatus.REFUNDED);
         }
         attendanceRepository.save(attendance);
-        var penalties = penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(java.util.List.of(attendance.getId()));
+        // DEC-498: no pagamento duplo a multa foi paga no "Recebi" manual e continua paga; nos outros o dinheiro voltou e ela tambem
+        var penalties = reason == com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT
+                ? java.util.List.<com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent>of()
+                : penaltyEventRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(java.util.List.of(attendance.getId()));
         penalties.forEach(p -> p.setChargedAttendanceId(null));
         if (!penalties.isEmpty()) {
             penaltyEventRepository.saveAll(penalties);
@@ -682,7 +700,7 @@ public class PaymentService {
                 penaltyPix ? appPix.copyPaste(realPenalties, "VUPTHMULTA" + attendance.getId().toString().replace("-", "")) : null,
                 penaltyPix && appPix.configured() ? appPix.holderName() : null,
                 attendance.getPaymentMethod(),
-                hasKey && forClient ? keyOwner.getPixKey() : null,
+                hasKey && (forClient || attendance.getClient() == null) ? keyOwner.getPixKey() : null,
                 gatewayOf(attendance, forClient),
                 breakdownOf(attendance, realPenalties),
                 attendance.isPaymentDeclared(),

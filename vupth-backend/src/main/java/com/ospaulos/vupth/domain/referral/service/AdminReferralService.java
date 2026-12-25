@@ -2,6 +2,7 @@ package com.ospaulos.vupth.domain.referral.service;
 
 import com.ospaulos.vupth.api.referral.dto.AdminReferralPaidResponse;
 import com.ospaulos.vupth.api.referral.dto.AdminReferralPayoutResponse;
+import com.ospaulos.vupth.api.referral.dto.AdminReferralPayoutTotalsResponse;
 import com.ospaulos.vupth.domain.campaign.model.Campaign;
 import com.ospaulos.vupth.domain.campaign.model.PayoutPeriod;
 import com.ospaulos.vupth.domain.campaign.repository.CampaignRepository;
@@ -43,39 +44,20 @@ public class AdminReferralService {
     private final UserRepository userRepository;
     private final com.ospaulos.vupth.domain.referral.repository.ProfessionalPaymentRepository paymentRepository;
 
-    /** Repasse automatico (DEC-132): pronto, testado e DESLIGADO. So liga com {@code vupth.asaas.payout-auto=true} e so no sandbox. */
-    @org.springframework.beans.factory.annotation.Value("${vupth.asaas.payout-auto:false}")
-    private boolean payoutAuto;
+    /** O pagamento que o repasse automatico ja gravou e o que ele precisa para mandar o Pix ({@link AutoPayoutService}). */
+    public record AutoPayout(UUID paymentId, java.math.BigDecimal amount, String pixKey, String pixKeyType, AdminReferralPaidResponse paid) {}
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ospaulos.vupth.infrastructure.asaas.AsaasClient asaasClient;
-
-    public record AutoPaid(AdminReferralPaidResponse paid, String transferId, java.math.BigDecimal amount) {}
-
-    /**
-     * repasse-bonificacao-manual (DEC-132): o repasse automatico, por transferencia Pix do Asaas para a chave do beneficiario, de tudo que
-     * esta liberado e a pagar na campanha. Desligado por padrao (409 PAYOUT_AUTO_DISABLED); fora do sandbox tambem nao roda. Depois da
-     * transferencia o pago e registrado como no manual ({@link #markPaid}); o manual segue intacto.
-     */
-    public AutoPaid payAuto(UUID adminId, UUID campaignId, UUID userId) {
-        if (!payoutAuto || asaasClient == null) {
-            throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.CONFLICT,
-                    "PAYOUT_AUTO_DISABLED", "O repasse automático está desligado: pague pelo Pix e marque como pago.");
-        }
-        AdminReferralPayoutResponse row = payouts().stream()
-                .filter(p -> campaignId.equals(p.campaignId()) && userId.equals(p.beneficiaryId())).findFirst()
-                .orElseThrow(ReferralException::nothingToPay);
+    /** Grava o pago (como no manual) antes de o Pix sair; quando este metodo volta, a transacao ja foi confirmada. */
+    public AutoPayout startAutoPayout(UUID adminId, UUID campaignId, UUID userId, OffsetDateTime before) {
         BaseUser user = userRepository.findById(userId).orElseThrow(ReferralException::nothingToPay);
         if (user.getPixKey() == null || user.getPixKeyType() == null) {
             throw new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
                     "PAYOUT_NO_PIX_KEY", "O beneficiário não cadastrou a chave Pix.");
         }
-        String transferId = asaasClient.transferPix(row.amount(), user.getPixKey(),
+        Paid done = pay(adminId, campaignId, userId, "Repasse automático pelo Asaas", before);
+        return new AutoPayout(done.payment().getId(), done.payment().getAmount(), user.getPixKey(),
                 user.getPixKeyType() == com.ospaulos.vupth.domain.payment.PixKeyType.RANDOM ? "EVP" : user.getPixKeyType().name(),
-                "VUPTH bonificacao");
-        log.info("[Referral] admin={} repasse automatico campaign={} user={} valor={} transferencia={}", adminId, campaignId, userId,
-                row.amount(), transferId);
-        return new AutoPaid(markPaid(adminId, campaignId, userId, "Asaas " + transferId), transferId, row.amount());
+                new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt(), done.payment().getAmount()));
     }
 
     /**
@@ -140,25 +122,29 @@ public class AdminReferralService {
 
     /** O mesmo, so do que foi ganho antes de {@code before} ({@code null} = tudo; DEC-404). */
     public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
+        Paid done = pay(adminId, campaignId, userId, note, before);
+        return new AdminReferralPaidResponse(done.credits(), done.payment().getPaidAt(), done.payment().getAmount());
+    }
+
+    private record Paid(com.ospaulos.vupth.domain.referral.model.ProfessionalPayment payment, int credits) {}
+
+    private Paid pay(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before) {
         // em microssegundos, como o banco guarda: o estorno acha os premios pagos por esta data exata
         OffsetDateTime now = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        java.math.BigDecimal amount;
-        int paid;
-        if (before == null) {
-            amount = creditRepository.sumToPay(campaignId, userId).add(couponCreditRepository.sumToPay(campaignId, userId));
-            paid = creditRepository.markPaid(campaignId, userId, now) + couponCreditRepository.markPaid(campaignId, userId, now);
-        } else {
-            amount = creditRepository.sumToPayBefore(campaignId, userId, before)
-                    .add(couponCreditRepository.sumToPayBefore(campaignId, userId, before));
-            paid = creditRepository.markPaidBefore(campaignId, userId, now, before)
-                    + couponCreditRepository.markPaidBefore(campaignId, userId, now, before);
-        }
+        int paid = before == null
+                ? creditRepository.markPaid(campaignId, userId, now) + couponCreditRepository.markPaid(campaignId, userId, now)
+                : creditRepository.markPaidBefore(campaignId, userId, now, before)
+                        + couponCreditRepository.markPaidBefore(campaignId, userId, now, before);
         if (paid == 0) {
             throw ReferralException.nothingToPay();
         }
-        paymentRepository.save(com.ospaulos.vupth.domain.referral.model.ProfessionalPayment.payment(userId, campaignId, amount, now, note, adminId));
+        // depois de marcar: o valor registrado e a soma do que foi marcado, mesmo que um premio seja liberado agora (DEC-479)
+        java.math.BigDecimal amount = creditRepository.sumPaidAt(campaignId, userId, now)
+                .add(couponCreditRepository.sumPaidAt(campaignId, userId, now));
+        var payment = com.ospaulos.vupth.domain.referral.model.ProfessionalPayment.payment(userId, campaignId, amount, now, note, adminId);
+        paymentRepository.save(payment);
         log.info("[Referral] admin={} marcou pago campaign={} user={} creditos={} valor={}", adminId, campaignId, userId, paid, amount);
-        return new AdminReferralPaidResponse(paid, now);
+        return new Paid(payment, paid);
     }
 
     /**
@@ -177,13 +163,48 @@ public class AdminReferralService {
             throw ReferralException.nothingToPay();
         }
         int paid = 0;
+        java.math.BigDecimal amount = java.math.BigDecimal.ZERO;
         OffsetDateTime paidAt = null;
         for (UUID campaignId : campaigns) {
             AdminReferralPaidResponse one = markPaid(adminId, campaignId, userId, note, before);
             paid += one.paidCredits();
+            amount = amount.add(one.amount());
             paidAt = one.paidAt();
         }
-        return new AdminReferralPaidResponse(paid, paidAt);
+        return new AdminReferralPaidResponse(paid, paidAt, amount);
+    }
+
+    /** DEC-479: o mesmo, mas so se o valor for o que a tela mostrou ({@code expected}; nulo = sem conferir); senao, 409 e nada fica gravado. */
+    public AdminReferralPaidResponse markPaid(UUID adminId, UUID campaignId, UUID userId, String note, OffsetDateTime before,
+                                              java.math.BigDecimal expected) {
+        return checked(markPaid(adminId, campaignId, userId, note, before), expected);
+    }
+
+    /** {@code expected}: a soma de todas as campanhas da pessoa. */
+    public AdminReferralPaidResponse markAllPaid(UUID adminId, UUID userId, String note, OffsetDateTime before, java.math.BigDecimal expected) {
+        return checked(markAllPaid(adminId, userId, note, before), expected);
+    }
+
+    private static AdminReferralPaidResponse checked(AdminReferralPaidResponse paid, java.math.BigDecimal expected) {
+        if (expected != null && expected.compareTo(paid.amount()) != 0) {
+            throw ReferralException.amountChanged(); // desfaz a transacao inteira
+        }
+        return paid;
+    }
+
+    /** Os totais do "a pagar" (DEC-479), somados das mesmas linhas de {@link #payouts(OffsetDateTime)}; quem tem mais a receber primeiro. */
+    @Transactional(readOnly = true)
+    public AdminReferralPayoutTotalsResponse payoutTotals(OffsetDateTime before) {
+        java.util.Map<UUID, AdminReferralPayoutTotalsResponse.Beneficiary> people = new java.util.LinkedHashMap<>();
+        payouts(before).forEach(row -> people.merge(row.beneficiaryId(),
+                new AdminReferralPayoutTotalsResponse.Beneficiary(row.beneficiaryId(), row.beneficiaryName(), row.amount(), row.credits()),
+                (a, b) -> new AdminReferralPayoutTotalsResponse.Beneficiary(a.beneficiaryId(), a.beneficiaryName(),
+                        a.total().add(b.total()), a.credits() + b.credits())));
+        List<AdminReferralPayoutTotalsResponse.Beneficiary> rows = people.values().stream()
+                .sorted(Comparator.comparing(AdminReferralPayoutTotalsResponse.Beneficiary::total).reversed()).toList();
+        return new AdminReferralPayoutTotalsResponse(
+                rows.stream().map(AdminReferralPayoutTotalsResponse.Beneficiary::total).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add),
+                rows.stream().mapToLong(AdminReferralPayoutTotalsResponse.Beneficiary::credits).sum(), rows);
     }
 
     private AdminReferralPayoutResponse toResponse(ReferralPayoutRow row, LocalDate today) {

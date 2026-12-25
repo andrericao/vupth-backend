@@ -53,7 +53,7 @@ class ClientPhotoServiceTest {
 
     private AttendanceInQueueResponse row(UUID clientId) {
         return new AttendanceInQueueResponse(UUID.randomUUID(), establishmentId, "Loja", proA, "Pro", clientId, "Ana",
-                List.of(), null, null, null, null, null, false, null, false, null, null, null);
+                List.of(), null, null, null, null, null, false, null, false, null, null, null, "America/Sao_Paulo");
     }
 
     private ProfessionalWithQueueResponse pro(UUID id, AttendanceInQueueResponse current, List<AttendanceInQueueResponse> waiting) {
@@ -65,7 +65,7 @@ class ClientPhotoServiceTest {
         return new EstablishmentWithProfessionalsResponse(establishmentId, "Loja", null, java.util.Set.of(), ownerId,
                 "OPEN", true, 3, 2,
                 List.of(pro(proA, row(clientWithPhoto), List.of(row(clientNoPhoto))),
-                        pro(proB, null, List.of(row(clientWithPhoto)))));
+                        pro(proB, null, List.of(row(clientWithPhoto)))), "America/Sao_Paulo");
     }
 
     @Test
@@ -104,7 +104,7 @@ class ClientPhotoServiceTest {
     @DisplayName("convidado (sem cliente cadastrado) fica sem o campo")
     void guestWithoutClient() {
         var in = new EstablishmentWithProfessionalsResponse(establishmentId, "Loja", null, java.util.Set.of(), ownerId,
-                "OPEN", true, 1, 1, List.of(pro(proA, null, List.of(row(null)))));
+                "OPEN", true, 1, 1, List.of(pro(proA, null, List.of(row(null)))), "America/Sao_Paulo");
         var out = service.forSnapshot(in, ownerId);
         assertThat(out.professionals().get(0).waitingList().get(0).clientPhotoUrl()).isNull();
     }

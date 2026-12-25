@@ -20,6 +20,8 @@ import com.ospaulos.vupth.domain.establishment.exception.EstablishmentNotFoundEx
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotAffiliatedException;
+import com.ospaulos.vupth.domain.queue.service.QueueUtils;
+import com.ospaulos.vupth.domain.queue.service.QueueUtils.AgendaSlot;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
@@ -131,10 +133,17 @@ public class CutRequestServiceImpl implements CutRequestService {
         rejectIfDayNotRequestable(professional, request.desiredTime());
         // solicitar-agendamento: o dia pedido nao esta liberado na agenda do profissional (fechado para ele ou para a loja)
         boolean agendaRequested = isAgendaClosedOn(professional, request.desiredTime());
+        if (request.desiredTime() != null) {
+            professionalRepository.lockById(professional.getId()); // a conferencia do horario e a gravacao viram uma coisa so
+        }
         // DEC-302: o pedido segura o horario; cruzamento de ate 10 min ajusta o de quem pediu depois, acima disso 409
         OffsetDateTime desiredTime = agendaRequested && request.desiredTime() != null
                 ? fitAmongRequests(professional.getId(), request.desiredTime(), minutesOf(serviceItems))
                 : request.desiredTime();
+        // DEC-515: horario que ja tem dono nao vira pedido (409 AGENDA_SLOT_TAKEN); cruzou ate 10 min, o pedido anda para depois
+        if (desiredTime != null) {
+            desiredTime = fitInAgenda(professional, establishment, request.desiredTime(), desiredTime, minutesOf(serviceItems));
+        }
         boolean firstAgendaRequest = agendaRequested && cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professional.getId(), CutRequestStatus.PENDING).isEmpty();
         CutRequest cut = new CutRequest();
@@ -148,6 +157,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         cut.setCreatedAt(now);
         cut.setExpiresAt(expiresAtFor(desiredTime, now, professional.getWorkStatus()));
         cut.setDesiredTime(desiredTime);
+        cut.setRequestedTime(request.desiredTime());
         CutRequest saved = cutRequestRepository.save(cut);
 
         notifyProfessional(saved);
@@ -262,6 +272,102 @@ public class CutRequestServiceImpl implements CutRequestService {
 
         log.info("[CutRequest] refuse — id={} REFUSED", cutRequestId);
         return CutRequestResponse.fromEntity(saved);
+    }
+
+    /** O motivo que vai no aviso do pedido encerrado porque o horario foi ocupado (DEC-515). */
+    static final String SLOT_TAKEN = "SLOT_TAKEN";
+
+    /** O horario do pedido entre os ja marcados: o mesmo, se livre; ate 10 min depois do que o cliente pediu; senao, 409. */
+    private OffsetDateTime fitInAgenda(Professional professional, Establishment establishment, OffsetDateTime wanted,
+                                       OffsetDateTime fitted, int minutes) {
+        List<AgendaSlot> booked = attendanceService.agendaSlots(professional.getId());
+        if (booked.stream().noneMatch(b -> QueueUtils.overlaps(b.start(), b.durationMinutes(), fitted, minutes))) {
+            return fitted;
+        }
+        List<AgendaSlot> busy = new java.util.ArrayList<>(booked);
+        cutRequestRepository.findByProfessionalIdAndStatusOrderByCreatedAtAsc(professional.getId(), CutRequestStatus.PENDING).stream()
+                .filter(c -> c.getDesiredTime() != null).map(CutRequestServiceImpl::slotOf).forEach(busy::add);
+        return QueueUtils.firstFree(wanted, wanted.plusMinutes(CROSSING_TOLERANCE_MINUTES), minutes, busy,
+                        t -> isBookable(establishment, t, minutes))
+                .orElseThrow(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException::new);
+    }
+
+    private static AgendaSlot slotOf(CutRequest cut) {
+        return new AgendaSlot(cut.getDesiredTime(), minutesOf(cut.getServiceItems()));
+    }
+
+    /** Um horario para onde o pedido pode andar: no futuro e com a loja aberta do inicio ao fim. */
+    private boolean isBookable(Establishment establishment, OffsetDateTime start, int minutes) {
+        return start.isAfter(OffsetDateTime.now(clock)) && attendanceService.fitsStoreHours(establishment, start, minutes);
+    }
+
+    @Override
+    public int closeForTakenSlot(UUID professionalId, UUID clientId, OffsetDateTime start, int minutes) {
+        List<CutRequest> pending = cutRequestRepository
+                .findByProfessionalIdAndStatusOrderByCreatedAtAsc(professionalId, CutRequestStatus.PENDING).stream()
+                .filter(c -> c.getDesiredTime() != null).toList();
+        // quem pediu primeiro escolhe primeiro: os que cruzam andam na ordem do pedido, entre os marcados e os pedidos que ficam
+        List<CutRequest> crossed = pending.stream()
+                .filter(c -> !c.getClient().getId().equals(clientId)
+                        && QueueUtils.overlaps(start, minutes, c.getDesiredTime(), minutesOf(c.getServiceItems())))
+                .toList();
+        if (crossed.isEmpty()) {
+            return 0;
+        }
+        List<AgendaSlot> busy = new java.util.ArrayList<>(attendanceService.agendaSlots(professionalId));
+        busy.add(new AgendaSlot(start, minutes));
+        pending.stream().filter(c -> !crossed.contains(c)).map(CutRequestServiceImpl::slotOf).forEach(busy::add);
+        int closed = 0;
+        for (CutRequest cut : crossed) {
+            if (!stillPending(cut.getId())) {
+                continue;
+            }
+            int duration = minutesOf(cut.getServiceItems());
+            // os 10 min valem no total, do que o cliente pediu; pedido de antes da coluna conta do horario que tem
+            OffsetDateTime asked = cut.getRequestedTime() != null ? cut.getRequestedTime() : cut.getDesiredTime();
+            if (cut.getRequestedTime() == null) {
+                cut.setRequestedTime(asked);
+            }
+            java.util.Optional<OffsetDateTime> moved = QueueUtils.firstFree(cut.getDesiredTime(),
+                    asked.plusMinutes(CROSSING_TOLERANCE_MINUTES), duration, busy, t -> isBookable(cut.getEstablishment(), t, duration));
+            if (moved.isPresent()) {
+                log.info("[CutRequest] move — id={} {} -> {} (horario ocupado)", cut.getId(), cut.getDesiredTime(), moved.get());
+                cut.setDesiredTime(moved.get());
+                cut.setExpiresAt(moved.get()); // o pedido com horario vence nele (expiresAtFor)
+                cutRequestRepository.save(cut);
+                busy.add(slotOf(cut));
+                continue;
+            }
+            cut.setStatus(CutRequestStatus.EXPIRED);
+            cut.setRespondedAt(OffsetDateTime.now(clock));
+            cutRequestRepository.save(cut);
+            notifySlotTaken(cut);
+            closed++;
+            log.info("[CutRequest] close — id={} PENDING -> EXPIRED (horario ocupado por outra pessoa)", cut.getId());
+        }
+        return closed;
+    }
+
+    /**
+     * O cliente sabe na hora (WS + push) e e levado a escolher outro. Continua {@code CUT_EXPIRED}, que o app ja instalado entende e
+     * tira da espera; o {@code reason} diz que foi o horario. O profissional nao recebe push: so o card sai da tela dele.
+     */
+    private void notifySlotTaken(CutRequest cut) {
+        String message = "O horário de " + formatDay(cut.getDesiredTime()).replace(" as ", " às ")
+                + " acabou de ser ocupado. Escolha outro.";
+        queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
+                "CUT_EXPIRED", null, cut.getEstablishment().getId(), message)
+                .withCutRequestId(cut.getId()).withReason(SLOT_TAKEN));
+        pushPublisher.notifyUser(cut.getClient().getId(), "Horário ocupado", message,
+                Map.of("type", "CUT_EXPIRED",
+                        "reason", SLOT_TAKEN,
+                        "cutRequestId", String.valueOf(cut.getId()),
+                        "professionalId", String.valueOf(cut.getProfessional().getId()),
+                        "establishmentId", String.valueOf(cut.getEstablishment().getId())));
+        queuePublisher.notifyClient(cut.getProfessional().getId(), QueueNotification.of(
+                "CUT_EXPIRED", null, cut.getEstablishment().getId(),
+                "Um pedido deixou de valer: o horário foi ocupado.")
+                .withCutRequestId(cut.getId()).withReason(SLOT_TAKEN));
     }
 
     @Override
@@ -485,7 +591,7 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /**
      * DEC-302: encaixa o horario pedido entre os pedidos pendentes de dia sem agenda do mesmo profissional. Cruzou ate
-     * {@value #CROSSING_TOLERANCE_MINUTES} min: o novo pedido anda para antes ou depois do outro (no total, ate 10 min do pedido).
+     * {@value #CROSSING_TOLERANCE_MINUTES} min: o novo pedido anda para depois do outro (no total, ate 10 min do pedido); nunca para antes (DEC-515).
      * Acima disso: 409 {@code AGENDA_SLOT_REQUESTED}.
      */
     OffsetDateTime fitAmongRequests(UUID professionalId, OffsetDateTime wanted, int minutes) {
@@ -510,8 +616,8 @@ public class CutRequestServiceImpl implements CutRequestService {
             }
             OffsetDateTime hitStart = hit.getDesiredTime();
             OffsetDateTime hitEnd = hitStart.plusMinutes(minutesOf(hit.getServiceItems()));
-            OffsetDateTime moved = start.isBefore(hitStart) ? hitStart.minusMinutes(minutes) : hitEnd;
-            if (java.time.Duration.between(wanted, moved).abs().toMinutes() > CROSSING_TOLERANCE_MINUTES) {
+            OffsetDateTime moved = hitEnd;
+            if (java.time.Duration.between(wanted, moved).toMinutes() > CROSSING_TOLERANCE_MINUTES) {
                 throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException(hitStart);
             }
             start = moved;

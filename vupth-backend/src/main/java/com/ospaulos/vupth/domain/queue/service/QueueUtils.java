@@ -625,4 +625,28 @@ public class QueueUtils {
         blocks.sort(Comparator.comparing(b -> b.start));
         return blocks;
     }
+
+    /**
+     * O primeiro horario livre a partir de {@code from}, sem passar de {@code latest} (DEC-515): o proprio, se ninguem o ocupa; senao,
+     * o fim de um ocupado. O app nunca adianta o cliente: so anda para depois. Vazio = nao ha.
+     */
+    public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, int minutes,
+                                                               List<AgendaSlot> busy,
+                                                               java.util.function.Predicate<OffsetDateTime> allowed) {
+        if (busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), from, minutes))) {
+            return java.util.Optional.of(from);
+        }
+        return busy.stream()
+                .map(b -> b.start().plusMinutes(Math.max(1, b.durationMinutes())))
+                .filter(t -> t.isAfter(from) && !t.isAfter(latest))
+                .filter(t -> busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), t, minutes)))
+                .filter(allowed)
+                .min(java.util.Comparator.naturalOrder());
+    }
+
+    /** Os dois horarios se cruzam? Encostar (um termina quando o outro comeca) nao cruza; sem duracao conhecida, conta 1 minuto. */
+    public static boolean overlaps(OffsetDateTime aStart, int aMinutes, OffsetDateTime bStart, int bMinutes) {
+        return aStart.isBefore(bStart.plusMinutes(Math.max(1, bMinutes)))
+                && bStart.isBefore(aStart.plusMinutes(Math.max(1, aMinutes)));
+    }
 }

@@ -41,7 +41,8 @@ public class ManageProfessionalHoursUseCase {
     public BusinessHoursResponse get(UUID professionalId) {
         Professional professional = load(professionalId);
         return BusinessHoursResponse.forProfessional(
-                professional.getWorkingHours(), professional.getEffectiveHours(), BusinessClock.today());
+                professional.getWorkingHours(), professional.getEffectiveHours(), BusinessClock.today(),
+                zoneNameOf(professional));
     }
 
     /** agenda-aberta-semana: os dias de {@code from} a {@code to} (hoje a 30 dias, no maximo 31) ja resolvidos, com os agendamentos. */
@@ -83,7 +84,7 @@ public class ManageProfessionalHoursUseCase {
                     d, day != null && day.closed(), day == null ? null : day.opens(), day == null ? null : day.closes(),
                     storeOpen, own.hasExceptionOn(d), professional.isAgendaReleasedOn(d), appointments));
         }
-        return new com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse(days);
+        return new com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse(days, zoneNameOf(professional));
     }
 
     @Transactional
@@ -169,7 +170,13 @@ public class ManageProfessionalHoursUseCase {
         repository.save(professional);
         // solicitar-agendamento: abriu um dia que alguem tinha pedido sem aceitar -> o pedido vence e o cliente agenda direto
         cutRequestService.expireRequestsForOpenedDays(professionalId);
-        return BusinessHoursResponse.forProfessional(next, professional.getEffectiveHours(), BusinessClock.today());
+        return BusinessHoursResponse.forProfessional(next, professional.getEffectiveHours(), BusinessClock.today(),
+                zoneNameOf(professional));
+    }
+
+    /** O fuso da loja dele (fuso-da-loja, DEC-519); nulo sem loja. */
+    private static String zoneNameOf(Professional professional) {
+        return professional.getEstablishment() == null ? null : professional.getEstablishment().getTimeZone();
     }
 
     /** Cada dia da semana dele cabe no mesmo dia da loja, e cada excecao de hoje em diante, na data da loja. */

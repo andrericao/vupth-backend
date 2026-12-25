@@ -45,7 +45,13 @@ public record ProfessionalReportResponse(
         // ao app; net = to_receive − to_pay. Por corte, o calculo vem em cuts[].breakdown.
         @com.fasterxml.jackson.annotation.JsonProperty("to_receive_total") BigDecimal toReceiveTotal,
         @com.fasterxml.jackson.annotation.JsonProperty("to_pay_total") BigDecimal toPayTotal,
-        @com.fasterxml.jackson.annotation.JsonProperty("net_total") BigDecimal netTotal
+        @com.fasterxml.jackson.annotation.JsonProperty("net_total") BigDecimal netTotal,
+        // totais-de-dinheiro-prontos (DEC-479): as parcelas do periodo, de todos os concluidos e so dos ja pagos (PAID)
+        @com.fasterxml.jackson.annotation.JsonProperty("parcels_total") ReportParcels parcelsTotal,
+        @com.fasterxml.jackson.annotation.JsonProperty("parcels_paid_total") ReportParcels parcelsPaidTotal,
+        // pending_debt_total ja vem com o abatimento descontado (DEC-343); aqui os dois lados: a divida dos cortes por fora e o abatido
+        @com.fasterxml.jackson.annotation.JsonProperty("debt_total") BigDecimal debtTotal,
+        @com.fasterxml.jackson.annotation.JsonProperty("abated_total") BigDecimal abatedTotal
 ) {
 
     /** Um corte finalizado: {@code receives} e {@code fees} nulos quando o servico e legado (sem divisao congelada). */
@@ -67,6 +73,9 @@ public record ProfessionalReportResponse(
             // campanha-no-corte (DEC-202): o nome da campanha do corte (nulo sem campanha; o desconto esta em breakdown.discount)
             // e se a campanha paga o profissional
             @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName,
-            @com.fasterxml.jackson.annotation.JsonProperty("campaign_pays_professional") boolean campaignPaysProfessional) {
+            @com.fasterxml.jackson.annotation.JsonProperty("campaign_pays_professional") boolean campaignPaysProfessional,
+            // totais-de-dinheiro-prontos (DEC-479): as parcelas do corte e se ele ja foi pago
+            ReportParcels parcels,
+            boolean paid) {
     }
 }

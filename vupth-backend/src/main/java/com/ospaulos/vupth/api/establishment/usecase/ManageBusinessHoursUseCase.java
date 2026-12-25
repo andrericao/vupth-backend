@@ -33,7 +33,8 @@ public class ManageBusinessHoursUseCase {
     public BusinessHoursResponse get(UUID establishmentId) {
         Establishment establishment = repository.findById(establishmentId)
                 .orElseThrow(() -> new EstablishmentNotFoundException(establishmentId));
-        return BusinessHoursResponse.from(establishment.getBusinessHours(), BusinessClock.today());
+        return BusinessHoursResponse.from(establishment.getBusinessHours(), BusinessClock.today(),
+                establishment.getTimeZone());
     }
 
     @Transactional
@@ -61,6 +62,6 @@ public class ManageBusinessHoursUseCase {
         BusinessHours next = edit.apply(establishment.getBusinessHours());
         establishment.applyBusinessHours(next);
         repository.save(establishment);
-        return BusinessHoursResponse.from(next, BusinessClock.today());
+        return BusinessHoursResponse.from(next, BusinessClock.today(), establishment.getTimeZone());
     }
 }

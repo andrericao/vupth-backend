@@ -27,8 +27,10 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -65,6 +67,31 @@ class ReferralCreditIntegrationTest {
                         + "\"referral_professional_percent\":60,\"referral_owner_percent\":40,"
                         + "\"referral_scope\":\"REFERRER_ESTABLISHMENT\",\"payout_period\":\"MONTHLY\",\"payout_day\":5}",
                 OffsetDateTime.now().minusHours(1), OffsetDateTime.now().plusDays(28));
+    }
+
+    /** Dois administradores marcam o mesmo premio como pago juntos: um paga, o outro recebe 404, e o historico ganha uma linha so. */
+    private void twoAdminsPayOnce(String proId, String campaignId, String admin) throws Exception {
+        String other = adminToken();
+        jdbc.update("UPDATE referral_credit SET paid_at = NULL WHERE campaign_id = ?", UUID.fromString(campaignId));
+        String count = "SELECT count(*) FROM professional_payment WHERE campaign_id = ?";
+        Integer before = jdbc.queryForObject(count, Integer.class, UUID.fromString(campaignId));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var taps = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (String token : List.of(admin, other)) {
+                taps.add(pool.submit(() -> {
+                    start.await();
+                    return mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", campaignId, proId).header("Authorization", token))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            assertThat(List.of(taps.get(0).get(), taps.get(1).get())).containsExactlyInAnyOrder(200, 404);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject(count, Integer.class, UUID.fromString(campaignId))).isEqualTo(before + 1);
     }
 
     private void cut(String profId, String establishmentId, String clientId, String clientToken, String profToken,
@@ -241,6 +268,10 @@ class ReferralCreditIntegrationTest {
         mvc.perform(post("/admin/referrals/release").header("Authorization", admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"campaign_id\":\"" + campaignId + "\"}"))
                 .andExpect(status().isOk());
+        // a resposta se perdeu e o Painel tocou de novo (DEC-488): recusado, e o a receber nao dobra
+        mvc.perform(post("/admin/referrals/release").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"campaign_id\":\"" + campaignId + "\"}"))
+                .andExpect(status().isNotFound());
         mvc.perform(get("/referrals/me").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.pending_release").value(0))
                 .andExpect(jsonPath("$.to_receive").value(5.0));
@@ -275,10 +306,28 @@ class ReferralCreditIntegrationTest {
                 .andExpect(jsonPath(row + ".payout_period").value("MONTHLY"))
                 .andReturn().getResponse().getContentAsString();
         String payoutCampaignId = com.jayway.jsonpath.JsonPath.<List<String>>read(payouts, row + ".campaign_id").get(0);
-        mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", payoutCampaignId, pro.id()).header("Authorization", admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"PIX E123\"}"))
+        // DEC-479: os totais somam as mesmas linhas; valor diferente do mostrado e recusado e nada fica gravado
+        String owed = "$.beneficiaries[?(@.beneficiary_id == '" + pro.id() + "')]";
+        mvc.perform(get("/admin/referrals/payouts/totals").header("Authorization", admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paid_credits").value(1));
+                .andExpect(jsonPath("$.total").isNumber())
+                .andExpect(jsonPath(owed + ".total").value(5.0))
+                .andExpect(jsonPath(owed + ".credits").value(1));
+        mvc.perform(get("/admin/referrals/payouts/totals").header("Authorization", pro.token())).andExpect(status().isForbidden());
+        for (String url : List.of("/admin/referrals/payouts/" + payoutCampaignId + "/" + pro.id() + "/paid",
+                "/admin/referrals/payouts/" + pro.id() + "/paid")) {
+            mvc.perform(post(url).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content("{\"expected_amount\":4.99}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PAYOUT_AMOUNT_CHANGED"));
+        }
+        mvc.perform(get("/admin/referrals/payouts").header("Authorization", admin)).andExpect(jsonPath(row + ".amount").value(5.0));
+        mvc.perform(get("/admin/referrals/payments").param("professional_id", pro.id()).header("Authorization", admin))
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", payoutCampaignId, pro.id()).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"PIX E123\",\"expected_amount\":5.0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paid_credits").value(1))
+                .andExpect(jsonPath("$.amount").value(5.0));
         mvc.perform(post("/admin/referrals/payouts/{c}/{u}/paid", payoutCampaignId, pro.id()).header("Authorization", admin))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("REFERRAL_NOTHING_TO_PAY"));
@@ -382,6 +431,65 @@ class ReferralCreditIntegrationTest {
         mvc.perform(get("/admin/referrals/payments/summary").param("campaign_id", campaignId).header("Authorization", admin))
                 .andExpect(jsonPath(person + ".to_pay").value(hasItem(0)))
                 .andExpect(jsonPath(person + ".paid").value(hasItem(5.0)));
+        autoPayoutOnce(pro.id(), campaignId, admin);
+        twoAdminsPayOnce(pro.id(), campaignId, admin);
+    }
+
+    @Autowired com.ospaulos.vupth.domain.referral.service.AutoPayoutService autoPayout;
+
+    /** DEC-488: recusado, volta ao "a pagar"; o premio da semana corrente nao entra; dois toques juntos mandam um Pix so. */
+    private void autoPayoutOnce(String proId, String campaignId, String admin) throws Exception {
+        UUID pro = UUID.fromString(proId);
+        UUID campaign = UUID.fromString(campaignId);
+        String url = "/admin/referrals/payouts/{c}/{u}/pay-auto";
+        mvc.perform(post(url, campaignId, proId).header("Authorization", admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYOUT_AUTO_DISABLED"));
+
+        jdbc.update("UPDATE base_user SET pix_key = ?, pix_key_type = 'EMAIL' WHERE id = ?", "pro@vupth.test", pro);
+        jdbc.update("UPDATE referral_credit SET paid_at = NULL, created_at = now() WHERE campaign_id = ?", campaign);
+        var asaas = org.mockito.Mockito.mock(com.ospaulos.vupth.infrastructure.asaas.AsaasClient.class);
+        Object realClient = org.springframework.test.util.ReflectionTestUtils.getField(autoPayout, "asaasClient");
+        org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "asaasClient", asaas);
+        org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "payoutAuto", true);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            mvc.perform(post(url, campaignId, proId).header("Authorization", admin))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("REFERRAL_NOTHING_TO_PAY"));
+            jdbc.update("UPDATE referral_credit SET created_at = now() - INTERVAL '8 days' WHERE campaign_id = ?", campaign);
+
+            org.mockito.Mockito.doThrow(new com.ospaulos.vupth.infrastructure.asaas.AsaasException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY, "ASAAS_REJECTED", "saldo", true))
+                    .when(asaas).transferPix(any(), any(), any(), any());
+            mvc.perform(post(url, campaignId, proId).header("Authorization", admin)).andExpect(status().isBadGateway());
+            mvc.perform(get("/admin/referrals/payouts").header("Authorization", admin))
+                    .andExpect(jsonPath("$[?(@.beneficiary_id == '" + proId + "')].amount").value(5.0));
+
+            org.mockito.Mockito.reset(asaas);
+            org.mockito.Mockito.doAnswer(call -> {
+                Thread.sleep(500);
+                return "tra_1";
+            }).when(asaas).transferPix(any(), any(), any(), any());
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<String> tap = () -> {
+                start.await();
+                try {
+                    return autoPayout.pay(UUID.randomUUID(), campaign, pro).transferId();
+                } catch (com.ospaulos.vupth.domain.referral.exception.ReferralException e) {
+                    return e.getCode();
+                }
+            };
+            var one = pool.submit(tap);
+            var two = pool.submit(tap);
+            start.countDown();
+            assertThat(List.of(one.get(), two.get())).containsExactlyInAnyOrder("tra_1", "REFERRAL_NOTHING_TO_PAY");
+            org.mockito.Mockito.verify(asaas, org.mockito.Mockito.times(1)).transferPix(any(), any(), any(), any());
+        } finally {
+            pool.shutdownNow();
+            org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "asaasClient", realClient);
+            org.springframework.test.util.ReflectionTestUtils.setField(autoPayout, "payoutAuto", false);
+        }
     }
 
     @Test

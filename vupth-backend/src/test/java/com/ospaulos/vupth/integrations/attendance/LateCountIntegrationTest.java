@@ -31,6 +31,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -212,44 +213,37 @@ class LateCountIntegrationTest {
 
     @Test
     @Order(50)
-    @DisplayName("No 3o atraso ele vai para o FIM da fila (Andre 26/09) e pode sair sem nova multa")
-    void thirdLate_movesToEnd_andLeavesFree() throws Exception {
+    @DisplayName("DEC-499: no 3o atraso pelo /late, entre 5 e 10 min, ele sai da fila com uma multa so; quem esta depois sobe")
+    void thirdLate_leavesTheQueue() throws Exception {
         leaveQueue(); // comeca limpo: contador em 0 depois da multa do caso anterior
-        // o atrasado na frente de outros quatro: tres quedas de uma posicao o deixariam em 4o de 5 — so a
-        // regra do 3o atraso o leva para o fim
         String late = enter();
-        String last = null;
-        for (int i = 0; i < 4; i++) {
-            var other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
-            last = enterAs(other.id(), other.token());
-        }
+        var other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String behind = enterAs(other.id(), other.token());
 
         for (int i = 0; i < 3; i++) {
-            promisedTenMinutesAgo(late);
-            markLate(late);
+            var a = attendanceRepository.findById(UUID.fromString(late)).orElseThrow();
+            a.setPromisedTime(OffsetDateTime.now().minusMinutes(7)); // passou dos 5, ainda nao dos 10
+            attendanceRepository.save(a);
+            mvc.perform(get("/attendances/{id}/no-show-status", late).header("Authorization", profToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.can_mark_no_show").value(false))
+                    .andExpect(jsonPath("$.next_counts").value(true))
+                    .andExpect(jsonPath("$.next_removes_from_queue").value(i == 2));
+            var response = mvc.perform(patch("/attendances/{id}/late", late).header("Authorization", profToken))
+                    .andExpect(status().isOk());
+            if (i == 2) { // a resposta (a mesma que vai pelo WebSocket) ja vem sem ele
+                response.andExpect(jsonPath("$.attendancesInQueue.length()").value(1))
+                        .andExpect(jsonPath("$.attendancesInQueue[0].id").value(behind));
+            }
         }
 
-        var waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
-                UUID.fromString(professionalId), UUID.fromString(establishmentId));
-        assertThat(waiting.get(waiting.size() - 1).getId().toString())
-                .as("3o atraso -> fim da fila, depois de quem era o ultimo").isEqualTo(late);
-        assertThat(waiting.get(waiting.size() - 2).getId().toString()).isEqualTo(last);
         assertThat(attendanceRepository.findById(UUID.fromString(late)).orElseThrow().getStatus())
-                .as("recomeca no fim como espera comum").isEqualTo(AttendanceStatus.SCHEDULED);
-
-        MvcResult wait = mvc.perform(get("/client-queue/{attendanceId}/wait-time", late)
-                        .param("clientId", clientId)
-                        .header("Authorization", clientToken))
-                .andExpect(status().isOk())
-                .andReturn();
-        assertThat(new BigDecimal(new JSONObject(wait.getResponse().getContentAsString()).get("exitPenaltyValue").toString()))
-                .as("ja pagou a do 3o: sair nao custa mais nada").isEqualByComparingTo("0.00");
-
-        long before = penaltyEventRepository.count();
-        mvc.perform(delete("/attendances/{id}/leave-queue", late)
-                        .header("Authorization", clientToken))
-                .andExpect(status().isOk());
-        assertThat(penaltyEventRepository.count()).as("sem nova multa ao sair").isEqualTo(before);
+                .isEqualTo(AttendanceStatus.REMOVED);
+        assertThat(penaltyEventRepository.findByAttendanceIdIn(List.of(UUID.fromString(late)))).hasSize(1);
+        // fora da fila: marcar de novo nao gera outra multa
+        mvc.perform(patch("/attendances/{id}/late", late).header("Authorization", profToken))
+                .andExpect(status().is4xxClientError());
+        assertThat(penaltyEventRepository.findByAttendanceIdIn(List.of(UUID.fromString(late)))).hasSize(1);
     }
 
     private String enterAs(String id, String token) throws Exception {

@@ -261,7 +261,11 @@ public class PaymentGatewayService {
      * estorna, se cancela ({@link #cancelCharge}). Falha do Asaas (saldo, prazo) volta como {@link AsaasException} para o ADMIN ver.
      */
     public void refundCharge(Attendance attendance) {
-        String status = client.refund(attendance.getAsaasPaymentId());
+        recordRefund(attendance, client.refund(attendance.getAsaasPaymentId()));
+    }
+
+    /** O estorno que o Asaas ja fez (a resposta dele ou o aviso): grava o status e desfaz o abatimento da divida. Nao chama o Asaas. */
+    public void recordRefund(Attendance attendance, String status) {
         attendance.setAsaasStatus(status == null || status.isBlank() ? "REFUNDED" : status);
         if (debtService != null) {
             debtService.cancelAbatement(attendance);
