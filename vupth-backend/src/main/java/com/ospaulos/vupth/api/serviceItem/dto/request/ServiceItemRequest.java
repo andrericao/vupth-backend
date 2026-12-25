@@ -30,16 +30,20 @@ public record ServiceItemRequest(
         @JsonProperty("base_price")
         BigDecimal basePrice,
 
-        // deixar-agindo (DEC-539): quanto do total ocupa o profissional. Ausente = servico comum.
+        // deixar-agindo (DEC-539): a aplicacao, que ocupa o profissional no comeco. Ausente = servico comum.
         @JsonProperty("application_minutes")
-        Integer applicationMinutes
+        Integer applicationMinutes,
+
+        // a finalizacao, que ocupa o profissional no fim (DEC-555). Ausente ou 0 = sem finalizacao.
+        @JsonProperty("finishing_minutes")
+        Integer finishingMinutes
 ) {
-    /** Sem {@code application_minutes} (servico comum). */
+    /** Sem {@code application_minutes} nem {@code finishing_minutes} (servico comum). */
     public ServiceItemRequest(UUID establishmentId, ServiceItemType serviceItemType, String customName,
                               BigDecimal price, Integer estimatedMinutes, BigDecimal clientPrice,
                               Boolean usesPlatformPricing, BigDecimal proReceives, BigDecimal basePrice) {
         this(establishmentId, serviceItemType, customName, price, estimatedMinutes, clientPrice,
-                usesPlatformPricing, proReceives, basePrice, null);
+                usesPlatformPricing, proReceives, basePrice, null, null);
     }
 
     /** Sem {@code pro_receives} (servico legado). */

@@ -64,12 +64,17 @@ public class ServiceItem {
     private Integer estimatedMinutes;
 
     /**
-     * deixar-agindo (DEC-539/540): quanto do total ocupa o profissional; o resto e o tempo agindo. Nulo = servico comum, que ocupa o
-     * total. So muda por {@link #defineTimes}.
+     * deixar-agindo (DEC-539/540/555): a aplicacao, que ocupa o profissional no comeco; o resto do total, fora a finalizacao, e o tempo
+     * agindo. Nulo = servico comum, que ocupa o total. So muda por {@link #defineTimes}.
      */
     @Setter(AccessLevel.NONE)
     @Column(name = "application_minutes")
     private Integer applicationMinutes;
+
+    /** A finalizacao (lavar, secar), que ocupa o profissional no fim (DEC-555). Nulo = sem finalizacao. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "finishing_minutes")
+    private Integer finishingMinutes;
 
     /*
     @ManyToOne(fetch = FetchType.LAZY)
@@ -133,14 +138,21 @@ public class ServiceItem {
         }
     }
 
-    /** Troca o total e a aplicacao juntos: a aplicacao, quando existe, e maior que zero e menor que o total. */
-    public void defineTimes(Integer totalMinutes, Integer newApplicationMinutes) {
+    /**
+     * Troca os tempos juntos: a aplicacao, quando existe, e maior que zero; a finalizacao so existe com a aplicacao e nao e negativa
+     * (zero = sem finalizacao); as duas somadas ficam abaixo do total, porque o que sobra e o tempo agindo.
+     */
+    public void defineTimes(Integer totalMinutes, Integer newApplicationMinutes, Integer newFinishingMinutes) {
         int total = totalMinutes != null ? totalMinutes : DEFAULT_MINUTES;
-        if (newApplicationMinutes != null && (newApplicationMinutes <= 0 || newApplicationMinutes >= total)) {
+        int finishing = newFinishingMinutes != null ? newFinishingMinutes : 0;
+        boolean invalid = newApplicationMinutes == null ? finishing != 0
+                : newApplicationMinutes <= 0 || finishing < 0 || (long) newApplicationMinutes + finishing >= total;
+        if (invalid) {
             throw com.ospaulos.vupth.domain.serviceItem.exception.ServiceProcessingException.invalidTime();
         }
         this.estimatedMinutes = totalMinutes;
         this.applicationMinutes = newApplicationMinutes;
+        this.finishingMinutes = finishing > 0 ? finishing : null;
     }
 
     /** Troca so a divisao (recebe + digitado), conferida contra o preco atual. */
