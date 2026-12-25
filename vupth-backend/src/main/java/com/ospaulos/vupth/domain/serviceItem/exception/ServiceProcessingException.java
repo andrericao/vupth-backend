@@ -23,6 +23,6 @@ public class ServiceProcessingException extends RuntimeException {
 
     public static ServiceProcessingException invalidTime() {
         return new ServiceProcessingException(HttpStatus.UNPROCESSABLE_ENTITY, "SERVICE_APPLICATION_TIME_INVALID",
-                "A aplicação precisa ser maior que zero e, somada à finalização, menor que o tempo total do serviço.");
+                "A aplicação precisa ser maior que zero e, somada ao acabamento, menor que o tempo total do serviço.");
     }
 }
