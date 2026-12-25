@@ -18,7 +18,7 @@ databaseChangeLog:
               - column: {name: application_minutes, type: integer, constraints: {nullable: true}}
               - column: {name: finishing_minutes, type: integer, constraints: {nullable: true}}
   # No atendimento: a aplicacao e a finalizacao combinadas (o servico pode mudar depois), quando comecou e quando termina de agir, os minutos agindo ja
-  # encerrados, quantas revisoes e quando a de agora comecou, e, em quem foi pausado por uma revisao, qual atendimento esta sendo revisado (para voltar sozinho).
+  # encerrados, quantas revisoes e o servico ja feito quando a ultima comecou, e, em quem foi pausado por uma revisao, qual atendimento esta sendo revisado (para voltar sozinho).
   - changeSet:
       id: 104-attendance-processing
       author: andrericao
@@ -38,7 +38,7 @@ databaseChangeLog:
               - column: {name: processing_ends_at, type: timestamp with time zone, constraints: {nullable: true}}
               - column: {name: processed_minutes, type: integer, constraints: {nullable: true}}
               - column: {name: review_count, type: integer, constraints: {nullable: true}}
-              - column: {name: review_started_at, type: timestamp with time zone, constraints: {nullable: true}}
+              - column: {name: service_minutes_before_review, type: integer, constraints: {nullable: true}}
               - column: {name: paused_by_review_of, type: uuid, constraints: {nullable: true}}
   # A chave 'deixar_agindo' do Recursos nasce desligada: desligada, nada muda.
   - changeSet:
