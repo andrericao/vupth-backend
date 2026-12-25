@@ -387,7 +387,9 @@ class ProcessingCycleIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         ok(a, "review");
-        assertThat(shownWait()).isBetween(58, 60); // agora e a propria finalizacao
+        assertThat(shownWait()).isBetween(59, 60); // a finalizacao inteira, seja qual for a demora da revisao
+        ok(a, "finishing");
+        assertThat(shownWait()).isBetween(58, 60); // agora ela vai sendo gasta
         ok(a, "finish");
         assertThat(shownWait()).isBetween(49, 50);
     }
@@ -402,5 +404,53 @@ class ProcessingCycleIntegrationTest {
         mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", pro)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": 20}")).andExpect(status().isOk());
         assertThat(java.time.Duration.between(read(b).getScheduledTime(), read(c).getScheduledTime()).toMinutes()).isEqualTo(40);
+    }
+
+    @Test
+    @DisplayName("DEC-555: comeca a finalizacao de quem age ou da revisao; o outro para e volta sozinho; nao conta como revisao")
+    void startsTheFinishing() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(haircut, 30);
+        ok(a, "start");
+        refused(act(a, "finishing"), 400, "ATTENDANCE_INVALID_STATUS"); // ainda aplicando
+        ok(a, "process");
+        ok(b, "start");
+        mvc.perform(patch("/attendances/{id}/finishing", a.attendance()).header("Authorization", a.token()))
+                .andExpect(status().isForbidden());
+
+        ok(a, "finishing");
+        assertStatus(a, AttendanceStatus.IN_PROGRESS);
+        assertThat(read(a).getReviewCount()).isNull();
+        assertThat(read(b).getPausedByReviewOf()).isEqualTo(a.attendance());
+        refused(act(b, "resume"), 409, "REVIEW_IN_PROGRESS");
+        refused(act(a, "finishing"), 400, "ATTENDANCE_INVALID_STATUS"); // toque repetido
+
+        ok(a, "process"); // ainda nao estava pronto
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+        assertThat(read(a).getFinishingStartedAt()).isNull();
+        ok(a, "review", "finishing");
+        assertThat(read(a).getReviewCount()).isEqualTo(1);
+        assertThat(read(b).getStatus()).isEqualTo(AttendanceStatus.PAUSED);
+        ok(a, "finish");
+        assertStatus(a, AttendanceStatus.FINISHED);
+        assertStatus(b, AttendanceStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("DEC-555: a fila diz a etapa: aplicando, agindo, revisando e finalizando; quem espera nao tem")
+    void queueShowsTheStage() throws Exception {
+        String current = "$.professionals[0].current_attendance.processing.stage";
+        Client a = enqueue(painting, 60);
+        enqueue(painting, 60);
+        ok(a, "start");
+        queue().andExpect(jsonPath(current).value("APPLYING"))
+                .andExpect(jsonPath("$.professionals[0].waiting_list[0].processing.application_minutes").value(15))
+                .andExpect(jsonPath("$.professionals[0].waiting_list[0].processing.stage").doesNotExist());
+        ok(a, "process");
+        queue().andExpect(jsonPath("$.professionals[0].processing_list[0].processing.stage").value("PROCESSING"));
+        ok(a, "review");
+        queue().andExpect(jsonPath(current).value("REVIEWING"));
+        ok(a, "finishing");
+        queue().andExpect(jsonPath(current).value("FINISHING"));
     }
 }

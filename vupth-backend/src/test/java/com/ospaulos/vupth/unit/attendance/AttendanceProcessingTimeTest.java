@@ -109,15 +109,20 @@ class AttendanceProcessingTimeTest {
 
         a.startReview(START.plusMinutes(47)); // segunda demao
         assertThat(a.getRemainingMinutes(START.plusMinutes(47))).isEqualTo(10);
-        assertThat(a.getRemainingMinutes(START.plusMinutes(51))).isEqualTo(6);
+        assertThat(a.getRemainingMinutes(START.plusMinutes(51))).isEqualTo(10);
         a.startProcessing(START.plusMinutes(55), 20);
 
-        a.startReview(START.plusMinutes(75)); // finalizacao
+        a.startFinishing(START.plusMinutes(75));
+        assertThat(a.isInReview()).isTrue();
+        assertThat(a.getReviewCount()).isEqualTo(1);
         assertThat(a.getRemainingMinutes(START.plusMinutes(75))).isEqualTo(10);
         a.setStatus(AttendanceStatus.PAUSED);
         a.setLastPauseTime(START.plusMinutes(78));
         assertThat(a.getRemainingMinutes(START.plusMinutes(95))).isEqualTo(7);
         assertThat(a.getRemainingMinutes(START.plusHours(3))).isEqualTo(7);
+        a.setLastPauseTime(null);
+        a.startProcessing(START.plusHours(3), 5); // voltou a agir: a finalizacao recomeca
+        assertThat(a.getFinishingStartedAt()).isNull();
     }
 
     @Test
