@@ -787,7 +787,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     }
 
     /**
-     * historico-relatorios-lento / SQL_SLOW da fila (09/11): o atendimento atual (IN_PROGRESS ou PAUSED) de TODOS os profissionais da
+     * historico-relatorios-lento / SQL_SLOW da fila (09/11): o atendimento atual (IN_PROGRESS ou PAUSED) e os que estao agindo (PROCESSING) de TODOS os profissionais da
      * loja numa consulta so. O snapshot da loja (broadcast de cada mudanca da fila, assinatura do WebSocket e detalhe) fazia duas
      * consultas por profissional.
      */
@@ -797,7 +797,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
         LEFT JOIN FETCH c.baseUser
         LEFT JOIN FETCH a.serviceItems
         WHERE a.establishment.id = :establishmentId
-          AND a.status IN ('IN_PROGRESS', 'PAUSED')
+          AND a.status IN ('IN_PROGRESS', 'PAUSED', 'PROCESSING')
     """)
     List<Attendance> findCurrentByEstablishment(@Param("establishmentId") UUID establishmentId);
 
