@@ -61,6 +61,23 @@ public class ProcessingService {
         return overview(professional, attendance);
     }
 
+    /** DEC-548: muda quanto falta para terminar de agir, contado de agora. So o relogio muda; segue agindo. */
+    @Transactional
+    public QueueResponse changeTime(UUID professionalId, UUID attendanceId, Integer minutes) {
+        Professional professional = lock(professionalId);
+        Attendance attendance = owned(professionalId, attendanceId);
+        if (attendance.getStatus() != AttendanceStatus.PROCESSING) {
+            throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.PROCESSING);
+        }
+        if (minutes == null || minutes < 1 || minutes > MAX_MINUTES) {
+            throw ProcessingException.invalidMinutes();
+        }
+        attendance.changeProcessingEnd(OffsetDateTime.now().plusMinutes(minutes));
+        attendances.save(attendance);
+        log.info("[Processing] attendance={} age por mais {} min", attendanceId, minutes);
+        return queueService.getQueueOverview(professional, attendance.getEstablishment());
+    }
+
     /** Deixando agir → em atendimento. Quem estava em atendimento para e volta sozinho quando a revisao acaba. */
     @Transactional
     public QueueResponse review(UUID professionalId, UUID attendanceId) {

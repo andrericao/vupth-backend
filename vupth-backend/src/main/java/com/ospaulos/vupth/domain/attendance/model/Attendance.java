@@ -751,6 +751,11 @@ public class Attendance implements Serializable {
         status = AttendanceStatus.PROCESSING;
     }
 
+    /** O profissional mudou o tempo de quem esta agindo (DEC-548); o inicio fica, para o tempo agindo gravado continuar certo. */
+    public void changeProcessingEnd(OffsetDateTime endsAt) {
+        processingEndsAt = endsAt;
+    }
+
     /** Volta para a mao do profissional. */
     public void startReview(OffsetDateTime now) {
         closeProcessing(now);

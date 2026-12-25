@@ -278,6 +278,39 @@ class ProcessingCycleIntegrationTest {
         assertThat(shownWait()).isBetween(33, 35);
     }
 
+    private ResultActions changeTime(Client c, String token, String minutes) throws Exception {
+        return mvc.perform(patch("/attendances/{id}/processing-time", c.attendance()).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": " + minutes + "}"));
+    }
+
+    @Test
+    @DisplayName("DEC-548: o profissional muda o tempo de quem age, e a lista reordena pelo menor tempo")
+    void changesTheActingTime() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(painting, 60);
+        ok(a, "start");
+        refused(changeTime(a, pro, "10"), 400, "ATTENDANCE_INVALID_STATUS");
+        ok(a, "process");
+        ok(b, "start", "process");
+        OffsetDateTime started = read(b).getProcessingStartedAt();
+        queue().andExpect(jsonPath("$.professionals[0].processing_list[0].id").value(a.attendance().toString()));
+
+        OffsetDateTime before = OffsetDateTime.now();
+        changeTime(b, pro, "10").andExpect(status().isOk());
+        Attendance changed = read(b);
+        assertThat(changed.getStatus()).isEqualTo(AttendanceStatus.PROCESSING);
+        assertThat(changed.getProcessingStartedAt()).isEqualTo(started);
+        assertThat(changed.getProcessingEndsAt()).isBetween(before.plusMinutes(10).minusSeconds(1), OffsetDateTime.now().plusMinutes(10));
+        queue().andExpect(jsonPath("$.professionals[0].processing_list[0].id").value(b.attendance().toString()));
+
+        for (String invalid : List.of("0", "1441", "null")) {
+            refused(changeTime(b, pro, invalid), 422, "PROCESSING_TIME_INVALID");
+        }
+        changeTime(b, b.token(), "10").andExpect(status().isForbidden());
+        setKey(false); // desligar no meio nao prende quem ja age
+        changeTime(b, pro, "20").andExpect(status().isOk());
+    }
+
     @Test
     @DisplayName("DEC-545: enquanto age, o cliente ve em atendimento, tambem pelo filtro")
     void clientSeesInProgressWhileItActs() throws Exception {

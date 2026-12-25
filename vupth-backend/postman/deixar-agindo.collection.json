@@ -1637,6 +1637,41 @@
      ]
     },
     {
+     "name": "alterar o tempo de quem esta agindo para 5 minutos -> 200",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/attendances/{{painting_attendance}}/processing-time",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"minutes\":5}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "o corte volta sozinho -> 200",
      "request": {
       "method": "GET",
