@@ -1,0 +1,53 @@
+databaseChangeLog:
+  # deixar-agindo (DEC-539, DEC-540): o servico tem dois tempos, o de aplicacao (ocupa o profissional) e o agindo (o resto do total).
+  # So acrescenta: colunas anulaveis. application_minutes nulo = servico comum, que ocupa o tempo total, como hoje.
+  - changeSet:
+      id: 104-service-item-application-minutes
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: service_item
+                columnName: application_minutes
+      changes:
+        - addColumn:
+            tableName: service_item
+            columns:
+              - column: {name: application_minutes, type: integer, constraints: {nullable: true}}
+  # No atendimento: a aplicacao combinada (o servico pode mudar depois), quando comecou e quando termina de agir, os minutos agindo ja
+  # encerrados, quantas revisoes, e, em quem foi pausado por uma revisao, qual atendimento esta sendo revisado (para voltar sozinho).
+  - changeSet:
+      id: 104-attendance-processing
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: attendance
+                columnName: processing_started_at
+      changes:
+        - addColumn:
+            tableName: attendance
+            columns:
+              - column: {name: application_minutes, type: integer, constraints: {nullable: true}}
+              - column: {name: processing_started_at, type: timestamp with time zone, constraints: {nullable: true}}
+              - column: {name: processing_ends_at, type: timestamp with time zone, constraints: {nullable: true}}
+              - column: {name: processed_minutes, type: integer, constraints: {nullable: true}}
+              - column: {name: review_count, type: integer, constraints: {nullable: true}}
+              - column: {name: paused_by_review_of, type: uuid, constraints: {nullable: true}}
+  # A chave 'deixar_agindo' do Recursos nasce desligada: desligada, nada muda.
+  - changeSet:
+      id: 104-deixar-agindo-feature-key
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT COUNT(*) FROM app_feature WHERE feature_key = 'deixar_agindo'
+      changes:
+        - insert:
+            tableName: app_feature
+            columns:
+              - column: {name: feature_key, value: deixar_agindo}
+              - column: {name: description, value: "Deixar agindo: o serviço tem tempo de aplicação e tempo agindo, e o profissional atende outro enquanto age"}
