@@ -6392,6 +6392,42 @@
      }
     },
     {
+     "name": "[ERRO] chave desligada: servico com tempo de aplicacao: PROCESSING_DISABLED -> 404",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/establishment/{{owner_establishment_id}}/service-items",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Pintura\",\"price\":30.0,\"estimatedMinutes\":60,\"client_price\":45.0,\"uses_platform_pricing\":true,\"application_minutes\":15}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"404\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(404));",
+         "pm.test(\"PROCESSING_DISABLED\", () => pm.expect(pm.response.json().code).to.eql(\"PROCESSING_DISABLED\"));"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "create disposable service item (#10 setup)",
      "event": [
       {
