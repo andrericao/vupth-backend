@@ -115,6 +115,16 @@ public class AdminTotpService {
         return plain;
     }
 
+    /** Mudanca sensivel no Painel: o codigo vai no corpo e e conferido a cada vez. Sem ele, 403 ADMIN_TOTP_CODE_REQUIRED. */
+    @Transactional(noRollbackFor = AdminTotpException.class)
+    public void requireCode(UUID userId, String code) {
+        if (code == null || code.isBlank()) {
+            throw new AdminTotpException(HttpStatus.FORBIDDEN, "ADMIN_TOTP_CODE_REQUIRED",
+                    "Esta mudança exige o código do segundo fator.");
+        }
+        verify(userId, code);
+    }
+
     /** Confere o codigo do app (6 digitos) ou um codigo de recuperacao (usa e queima). Erro: 401; travada: 429. */
     @Transactional(noRollbackFor = AdminTotpException.class)
     public void verify(UUID userId, String codeOrRecovery) {
