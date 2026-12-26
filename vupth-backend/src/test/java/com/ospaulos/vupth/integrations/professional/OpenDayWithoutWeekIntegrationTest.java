@@ -199,6 +199,61 @@ class OpenDayWithoutWeekIntegrationTest {
                 .andExpect(jsonPath("$.days[?(@.date=='" + today + "')].agenda_released").value(hasItem(false)));
     }
 
+    @Test
+    @DisplayName("DEC-577: semana montada com hoje fechado; ficou Trabalhando: hoje liberado com o horario da loja, marca direto e nao solicita; Fora: volta a folga")
+    void workingOnMyClosedDayReleasesToday() throws Exception {
+        OffsetDateTime when = OffsetDateTime.now().plusMinutes(10);
+        Assumptions.assumeTrue(BusinessClock.dateAt(when).equals(BusinessClock.today()), "perto da meia-noite");
+        LocalDate today = BusinessClock.today();
+        var owner = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String token = owner.token();
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, token).id();
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, token, establishmentId, "Prof Dia Fechado");
+        String itemId = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, token,
+                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
+        String clientToken = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        String allDay = "\"closed\":false,\"opens\":\"00:00\",\"closes\":\"00:00\"";
+        mvc.perform(put("/establishment/" + establishmentId + "/hours/weekly").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", token).content(week(allDay))).andExpect(status().isOk());
+        mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON).header("Authorization", token)
+                .content(week(allDay).replace("\"" + today.getDayOfWeek() + "\"," + allDay,
+                        "\"" + today.getDayOfWeek() + "\",\"closed\":true"))).andExpect(status().isOk());
+        String day = "$.days[?(@.date=='" + today + "')].";
+        String sameWeekday = "$.days[?(@.date=='" + today.plusDays(7) + "')].";
+
+        mvc.perform(get("/attendances/intentions/professional/{id}", owner.id()))
+                .andExpect(jsonPath(day + "agenda_released").value(hasItem(false)))
+                .andExpect(jsonPath(day + "day_off").value(hasItem(true)));
+
+        workStatus(token, "WORKING");
+        mvc.perform(get("/attendances/intentions/professional/{id}", owner.id()))
+                .andExpect(jsonPath(day + "store_open").value(hasItem(true)))
+                .andExpect(jsonPath(day + "agenda_released").value(hasItem(true)))
+                .andExpect(jsonPath(day + "day_off").value(hasItem(false)))
+                .andExpect(jsonPath(day + "closed").value(hasItem(false)))
+                .andExpect(jsonPath(day + "opens").value(hasItem("00:00")))
+                .andExpect(jsonPath(day + "closes").value(hasItem("00:00")))
+                .andExpect(jsonPath(sameWeekday + "agenda_released").value(hasItem(false)));
+        mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON).header("Authorization", clientToken)
+                        .content("{\"professionalId\":\"" + owner.id() + "\",\"establishmentId\":\"" + establishmentId
+                                + "\",\"serviceItemIds\":[\"" + itemId + "\"],\"desiredTime\":\"" + when + "\"}"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("CUT_REQUEST_DAY_RELEASED"));
+        String booked = mvc.perform(post("/attendances/intentions").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", clientToken).content(intention(owner.id(), itemId, when)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+
+        attendanceRepository.deleteById(UUID.fromString(new JSONObject(booked).getString("id")));
+        workStatus(token, "OFF");
+        mvc.perform(get("/attendances/intentions/professional/{id}", owner.id()))
+                .andExpect(jsonPath(day + "agenda_released").value(hasItem(false)))
+                .andExpect(jsonPath(day + "day_off").value(hasItem(true)));
+    }
+
+    private void workStatus(String token, String status) throws Exception {
+        mvc.perform(patch("/professional/me/status").contentType(MediaType.APPLICATION_JSON).header("Authorization", token)
+                .content("{\"status\":\"" + status + "\"}")).andExpect(status().isOk());
+    }
+
     private void setStore(String establishmentId, OpenStatus status) {
         Establishment e = establishmentRepository.findById(UUID.fromString(establishmentId)).orElseThrow();
         e.setOpenStatus(status);

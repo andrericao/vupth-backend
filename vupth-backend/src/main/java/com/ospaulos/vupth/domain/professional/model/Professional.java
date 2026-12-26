@@ -306,12 +306,38 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     /**
      * abrir-dia-sem-semana (Andre, 06/11): o cliente agenda direto nesta data? Com a semana montada e o dia aberto na agenda
      * dele. Abrir o dia nao e disponibilizar a agenda: sem semana, o cliente so solicita.
-     * DEC-456 (Andre, 22/12, altera a DEC-302): a loja aberta hoje libera a agenda de hoje de quem nao montou a semana. Quem
-     * montou e fechou hoje segue fechado: o encaixe recusa fora do horario dele, e o dia liberado seria falso.
+     * DEC-456 (Andre, 22/12, altera a DEC-302): a loja aberta hoje libera a agenda de hoje de quem nao montou a semana.
+     * DEC-577 (Andre, 26/12): quem montou a semana e abriu num dia fechado dela tambem libera o dia ({@link #openedOnClosedDay}).
      */
     public boolean isAgendaReleasedOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();
-        return own.isConfigured() ? !own.on(date).closed() : isStoreOpenOn(date);
+        return own.isConfigured() ? !own.on(date).closed() || openedOnClosedDay(own, date) : isStoreOpenOn(date);
+    }
+
+    /**
+     * DEC-577: hoje e dia fechado na semana dele, mas ele esta em expediente com a loja aberta. Vale o expediente DELE: a loja aberta
+     * por um colega nao tira a folga. Loja que tambem fecha hoje nao da horario: quem define e o "Horario de hoje" (DEC-476).
+     */
+    private boolean openedOnClosedDay(BusinessHours own, java.time.LocalDate date) {
+        return own.isConfigured() && own.on(date).closed() && workStatus != null && workStatus.countsAsOpen()
+                && isStoreOpenOn(date) && !storeClosesOn(date);
+    }
+
+    private boolean storeClosesOn(java.time.LocalDate date) {
+        DayHours store = establishment.getBusinessHours().on(date);
+        return store != null && store.closed();
+    }
+
+    /** A semana dele; no dia fechado que ele abriu (DEC-577), o horario de hoje e o da loja (o dia todo se ela nao configurou). */
+    public BusinessHours getBookableHours() {
+        BusinessHours own = getWorkingHours();
+        java.time.LocalDate today = com.ospaulos.vupth.domain.shared.BusinessClock.today(zone());
+        if (!openedOnClosedDay(own, today)) {
+            return own;
+        }
+        DayHours store = establishment.getBusinessHours().on(today);
+        return own.withException(today, store != null ? store
+                : DayHours.open(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.of(23, 59)), today);
     }
 
     /**
@@ -338,6 +364,6 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     public BusinessHours getEffectiveHours() {
         return BusinessHours.effective(
                 establishment != null ? establishment.getBusinessHours() : BusinessHours.notConfigured(),
-                getWorkingHours());
+                getBookableHours());
     }
 }
