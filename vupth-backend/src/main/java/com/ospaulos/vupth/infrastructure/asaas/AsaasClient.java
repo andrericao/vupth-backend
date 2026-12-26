@@ -306,7 +306,7 @@ public class AsaasClient {
     private void requireEnabled() {
         if (!properties.clientEnabled()) {
             throw new AsaasException(HttpStatus.SERVICE_UNAVAILABLE, "ASAAS_SANDBOX_DISABLED",
-                    "O sandbox do Asaas está desligado: falta a ASAAS_API_KEY, ou a ASAAS_BASE_URL não é de sandbox.");
+                    "O sandbox do Asaas está desligado: falta a ASAAS_API_KEY, ou a ASAAS_BASE_URL não é de sandbox.", true);
         }
     }
 
@@ -358,7 +358,7 @@ public class AsaasClient {
             String body = maskEmails(response.getResponseBodyAsString());
             log.warn("[Asaas] resposta {} do sandbox: {}", response.getStatusCode(), body);
             return new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_REJECTED",
-                    "O Asaas recusou o pedido (" + response.getStatusCode().value() + "): " + body);
+                    "O Asaas recusou o pedido (" + response.getStatusCode().value() + "): " + body, response.getStatusCode().is4xxClientError());
         }
         log.warn("[Asaas] sandbox fora do ar: {}", e.getMessage());
         return new AsaasException(HttpStatus.BAD_GATEWAY, "ASAAS_UNREACHABLE", "Não consegui falar com o Asaas.");

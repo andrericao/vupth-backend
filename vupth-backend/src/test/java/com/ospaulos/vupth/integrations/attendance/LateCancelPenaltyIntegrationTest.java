@@ -202,6 +202,36 @@ class LateCancelPenaltyIntegrationTest {
 
     @Test
     @Order(12)
+    @DisplayName("uma-multa-por-atendimento (DEC-498): quatro toques juntos em cancelar e sair geram uma multa so")
+    void simultaneousTaps_onePenalty() throws Exception {
+        Q q = createWalkin();
+        expireTolerance(q);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var taps = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < 4; i++) {
+                var request = i % 2 == 0 ? put("/attendances/{id}/cancel", q.id()) : delete("/attendances/{id}/leave-queue", q.id());
+                taps.add(pool.submit(() -> {
+                    start.await();
+                    return mvc.perform(request.param("acknowledgedPenalty", "5.00").header("Authorization", q.token()))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            var codes = new java.util.ArrayList<Integer>();
+            for (var tap : taps) {
+                codes.add(tap.get());
+            }
+            assertThat(codes).contains(200).allMatch(c -> c < 500);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(penaltyEventRepository.countByClientId(UUID.fromString(q.clientId()))).isEqualTo(1);
+    }
+
+    @Test
+    @Order(13)
     @DisplayName("Cancelamentos tardios reincidentes geram uma multa cada")
     void cancel_repeatedLate_onePenaltyEach() throws Exception {
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);

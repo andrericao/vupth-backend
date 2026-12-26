@@ -221,4 +221,22 @@ public class UserAddressIntegrationTest {
     void down() {
         userRepository.deleteAll();
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("endereco de outra pessoa: mudar, tornar principal e apagar dao 404, e ele continua como estava")
+    void anotherPersonsAddressIsRefused() throws Exception {
+        String mine = createAddressAndReturnId();
+        String stranger = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        UpdateAddressRequest change = new UpdateAddressRequest(
+                UUID.fromString(mine), null, null, null, null, null, null, null, null, null, null, null, null);
+
+        mvc.perform(patch("/users/me/addresses/{id}", mine).contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", stranger).content(mapper.writeValueAsString(change))).andExpect(status().isNotFound());
+        mvc.perform(patch("/users/me/addresses/{id}/main", mine).header("Authorization", stranger)).andExpect(status().isNotFound());
+        mvc.perform(delete("/users/me/addresses/{id}", mine).header("Authorization", stranger)).andExpect(status().isNotFound());
+
+        String list = mvc.perform(get("/users/me/addresses").header("Authorization", this.userToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertTrue(list.contains(mine));
+    }
 }

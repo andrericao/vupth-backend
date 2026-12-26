@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -251,5 +252,103 @@ class CutRequestAcceptRefuseIntegrationTest {
     void notFound() throws Exception {
         assertThat(decide(UUID.randomUUID().toString(), "accept", ownerProfToken)
                 .getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    @Order(90)
+    @DisplayName("aceitar quatro vezes ao mesmo tempo -> um 200, tres 409, um atendimento so")
+    void acceptTogether_onlyOneAttendance() throws Exception {
+        String id = createRequest();
+        java.util.concurrent.Callable<Integer> accept = () -> decide(id, "accept", ownerProfToken).getResponse().getStatus();
+
+        assertThat(together(List.of(accept, accept, accept, accept))).containsExactly(200, 409, 409, 409);
+        assertThat(attendanceRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @Order(91)
+    @DisplayName("aceitar e o cliente cancelar ao mesmo tempo, 5 vezes -> um vence, e o atendimento so existe se foi o aceite")
+    void acceptAndCancelTogether_oneWins() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            String id = createRequest();
+            assertThat(together(List.of(() -> decide(id, "accept", ownerProfToken).getResponse().getStatus(),
+                    () -> decide(id, "cancel", clientToken).getResponse().getStatus()))).containsExactly(200, 409);
+            boolean accepted = cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().getStatus()
+                    == com.ospaulos.vupth.domain.attendance.cut.CutRequestStatus.ACCEPTED;
+            assertThat(attendanceRepository.count()).isEqualTo(accepted ? 1 : 0);
+            clean();
+        }
+    }
+
+    /** Dispara todos juntos e devolve os status, em ordem crescente. */
+    private static List<Integer> together(List<java.util.concurrent.Callable<Integer>> calls) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(calls.size());
+        try {
+            List<Integer> statuses = new java.util.ArrayList<>();
+            for (var f : pool.invokeAll(calls)) {
+                statuses.add(f.get());
+            }
+            return statuses.stream().sorted().toList();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @Order(95)
+    @DisplayName("DEC-507: apagar servico vale dali para a frente: some da lista e da escolha, o pendente e recusado, o agendado continua")
+    void deleteServiceInARequest() throws Exception {
+        String item = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, ownerProfToken,
+                ServiceItemType.CORTE_MAQUINA, "Corte a apagar", BigDecimal.valueOf(30)).id();
+        String accepted = requestFor(clientToken, item);
+        decide(accepted, "accept", ownerProfToken);
+        assertThat(queueSize()).isEqualTo(1);
+        String other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        String pending = requestFor(other, item);
+        String untouched = createRequest(); // outro servico: segue pendente
+
+        assertThat(delete(item)).isEqualTo(204);
+        assertThat(delete(item)).as("ja apagado").isEqualTo(404);
+
+        assertThat(statusOf(pending)).isEqualTo("REFUSED");
+        assertThat(statusOf(untouched)).isEqualTo("PENDING");
+        assertThat(queueSize()).as("quem ja entrou continua").isEqualTo(1);
+        // o apagado nao volta em lista nem em escolha nenhuma
+        for (String list : List.of("/professional/" + professionalId + "/service-items",
+                "/establishment/id/" + establishmentId + "/professionals-with-queue")) {
+            var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(list)
+                    .header("Authorization", ownerProfToken)).andReturn().getResponse();
+            assertThat(response.getStatus()).as(list).isEqualTo(200);
+            // na loja, quem ja estava marcado segue com o servico dele na fila: so a escolha e conferida
+            List<String> choices = com.jayway.jsonpath.JsonPath.read(response.getContentAsString(),
+                    list.startsWith("/professional/") ? "$[*].id" : "$.professionals[*].service_items[*].id");
+            assertThat(choices).as(list).isNotEmpty().doesNotContain(item);
+        }
+        mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON).header("Authorization", other)
+                .content(requestBody(item))).andExpect(status().isNotFound());
+        // o nome volta a ficar livre
+        TestUserUtils.createServiceItem(mvc, mapper, establishmentId, ownerProfToken,
+                ServiceItemType.CORTE_MAQUINA, "Corte a apagar", BigDecimal.valueOf(30));
+    }
+
+    private String requestBody(String item) {
+        return "{\"professionalId\":\"" + professionalId + "\",\"establishmentId\":\"" + establishmentId
+                + "\",\"serviceItemIds\":[\"" + item + "\"]}";
+    }
+
+    private String requestFor(String token, String item) throws Exception {
+        return new JSONObject(mvc.perform(post("/attendances/cut-requests").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", token).content(requestBody(item))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).getString("id");
+    }
+
+    private int delete(String item) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/professional-queue/{profId}/service-items/{itemId}", professionalId, item)
+                .header("Authorization", ownerProfToken)).andReturn().getResponse().getStatus();
+    }
+
+    private String statusOf(String id) {
+        return cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().getStatus().name();
     }
 }

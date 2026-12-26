@@ -4,7 +4,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Corpo opcional do PATCH /attendances/{id}/finish (pagamento-pix, adendo 1): a resposta do modal
- * "o pagamento foi efetuado?". {@code true} termina e marca PAID; {@code false} ou sem corpo, so termina.
+ * "o pagamento foi efetuado?". {@code true} termina e marca PAID; {@code false} termina e guarda o "nao recebi"
+ * (DEC-531); sem corpo, so termina.
  */
 public record FinishAttendanceRequest(
         @JsonProperty("payment_received") Boolean paymentReceived,
@@ -15,5 +16,9 @@ public record FinishAttendanceRequest(
 ) {
     public boolean received() {
         return Boolean.TRUE.equals(paymentReceived);
+    }
+
+    public boolean notReceived() {
+        return Boolean.FALSE.equals(paymentReceived);
     }
 }

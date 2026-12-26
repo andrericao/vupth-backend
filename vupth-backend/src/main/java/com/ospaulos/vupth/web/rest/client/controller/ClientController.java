@@ -27,6 +27,7 @@ public class ClientController {
     private final PenaltyPaymentService penaltyPaymentService;
     private final com.ospaulos.vupth.domain.client.service.ClientAbsenceService clientAbsenceService;
     private final com.ospaulos.vupth.domain.client.service.PenaltyContestService penaltyContestService;
+    private final com.ospaulos.vupth.domain.client.service.ClientCpfService clientCpfService;
 
     @GetMapping("/{id}")
     //@PreAuthorize("hasRole('PROFESSIONAL')")
@@ -59,6 +60,30 @@ public class ClientController {
     public ResponseEntity<com.ospaulos.vupth.domain.client.service.ClientAbsenceService.Status> absences(
             @AuthenticationPrincipal UserDetailsImpl user) {
         return ResponseEntity.ok(clientAbsenceService.statusOf(user.getUserId()));
+    }
+
+    /** Sem o CPF no toString: o record imprime todos os campos, e o CPF nao pode ir a log. */
+    public record CpfRequest(
+            @jakarta.validation.constraints.Size(max = 20, message = "CPF must be at most 20 characters")
+            @com.fasterxml.jackson.annotation.JsonProperty("cpf") String cpf) {
+        @Override
+        public String toString() {
+            return "CpfRequest[cpf=" + (cpf == null ? "null" : "***") + "]";
+        }
+    }
+
+    /** cpf-do-cliente (DEC-522): se o CPF e exigido agora (a bolinha) e se ja foi informado. O numero nunca volta. */
+    @GetMapping("/me/cpf")
+    public ResponseEntity<com.ospaulos.vupth.domain.client.service.ClientCpfService.State> cpf(
+            @AuthenticationPrincipal UserDetailsImpl user) {
+        return ResponseEntity.ok(clientCpfService.stateOf(user.getUserId()));
+    }
+
+    /** Guarda ou troca o CPF do cliente logado (cifrado). 422 CPF_INVALID se os digitos nao fecham. */
+    @PutMapping("/me/cpf")
+    public ResponseEntity<com.ospaulos.vupth.domain.client.service.ClientCpfService.State> saveCpf(
+            @AuthenticationPrincipal UserDetailsImpl user, @RequestBody @jakarta.validation.Valid CpfRequest body) {
+        return ResponseEntity.ok(clientCpfService.save(user.getUserId(), body.cpf()));
     }
 
     /**

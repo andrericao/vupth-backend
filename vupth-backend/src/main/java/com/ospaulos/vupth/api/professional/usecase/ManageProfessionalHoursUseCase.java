@@ -41,14 +41,15 @@ public class ManageProfessionalHoursUseCase {
     public BusinessHoursResponse get(UUID professionalId) {
         Professional professional = load(professionalId);
         return BusinessHoursResponse.forProfessional(
-                professional.getWorkingHours(), professional.getEffectiveHours(), BusinessClock.today());
+                professional.getWorkingHours(), professional.getEffectiveHours(), BusinessClock.today(professional.zone()),
+                zoneNameOf(professional));
     }
 
     /** agenda-aberta-semana: os dias de {@code from} a {@code to} (hoje a 30 dias, no maximo 31) ja resolvidos, com os agendamentos. */
     @Transactional(readOnly = true)
     public com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse agenda(UUID professionalId, LocalDate from, LocalDate to) {
         Professional professional = load(professionalId);
-        LocalDate today = BusinessClock.today();
+        LocalDate today = BusinessClock.today(professional.zone());
         LocalDate start = from == null || from.isBefore(today) ? today : from;
         LocalDate end = to == null ? start.plusDays(30) : to;
         int max = com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse.MAX_DAYS;
@@ -66,9 +67,9 @@ public class ManageProfessionalHoursUseCase {
         attendanceRepository.findIntentionsByProfessional(professionalId).forEach(a -> {
             java.time.OffsetDateTime when = a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime();
             if (when != null) {
-                byDay.computeIfAbsent(BusinessClock.dateAt(when), d -> new java.util.ArrayList<>()).add(
+                byDay.computeIfAbsent(BusinessClock.dateAt(when, professional.zone()), d -> new java.util.ArrayList<>()).add(
                         new com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse.Appointment(
-                                a.getId(), when, a.getEstimatedTotalMinutes()));
+                                a.getId(), when, a.getOccupiedMinutes()));
             }
         });
         java.util.List<com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse.Day> days = new java.util.ArrayList<>();
@@ -83,7 +84,7 @@ public class ManageProfessionalHoursUseCase {
                     d, day != null && day.closed(), day == null ? null : day.opens(), day == null ? null : day.closes(),
                     storeOpen, own.hasExceptionOn(d), professional.isAgendaReleasedOn(d), appointments));
         }
-        return new com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse(days);
+        return new com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse(days, zoneNameOf(professional));
     }
 
     @Transactional
@@ -104,7 +105,7 @@ public class ManageProfessionalHoursUseCase {
     @Transactional
     public BusinessHoursResponse openDays(UUID professionalId, com.ospaulos.vupth.api.professional.dto.request.OpenDaysRequest request) {
         log.info("[ProfessionalHours] openDays — professional={}", professionalId);
-        LocalDate today = BusinessClock.today();
+        LocalDate today = BusinessClock.today(load(professionalId).zone());
         int max = OPEN_DAYS_MAX; // DEC-302: sem o limite de 1 mes da DEC-130
         java.util.Map<LocalDate, DayHours> toOpen = new java.util.TreeMap<>();
         if (request != null && request.dates() != null) {
@@ -152,13 +153,13 @@ public class ManageProfessionalHoursUseCase {
     @Transactional
     public BusinessHoursResponse putDate(UUID professionalId, LocalDate date, DateHoursRequest request) {
         log.info("[ProfessionalHours] putDate — professional={} date={}", professionalId, date);
-        return change(professionalId, hours -> hours.withException(date, request.toDayHours(), BusinessClock.today()));
+        return change(professionalId, hours -> hours.withException(date, request.toDayHours(), todayOf(professionalId)));
     }
 
     @Transactional
     public void deleteDate(UUID professionalId, LocalDate date) {
         log.info("[ProfessionalHours] deleteDate — professional={} date={}", professionalId, date);
-        change(professionalId, hours -> hours.withoutException(date, BusinessClock.today()));
+        change(professionalId, hours -> hours.withoutException(date, todayOf(professionalId)));
     }
 
     private BusinessHoursResponse change(UUID professionalId, UnaryOperator<BusinessHours> edit) {
@@ -169,7 +170,18 @@ public class ManageProfessionalHoursUseCase {
         repository.save(professional);
         // solicitar-agendamento: abriu um dia que alguem tinha pedido sem aceitar -> o pedido vence e o cliente agenda direto
         cutRequestService.expireRequestsForOpenedDays(professionalId);
-        return BusinessHoursResponse.forProfessional(next, professional.getEffectiveHours(), BusinessClock.today());
+        return BusinessHoursResponse.forProfessional(next, professional.getEffectiveHours(), BusinessClock.today(professional.zone()),
+                zoneNameOf(professional));
+    }
+
+    /** Hoje na loja dele. */
+    private LocalDate todayOf(UUID professionalId) {
+        return BusinessClock.today(load(professionalId).zone());
+    }
+
+    /** O fuso da loja dele (fuso-da-loja, DEC-519); nulo sem loja. */
+    private static String zoneNameOf(Professional professional) {
+        return professional.getEstablishment() == null ? null : professional.getEstablishment().getTimeZone();
     }
 
     /** Cada dia da semana dele cabe no mesmo dia da loja, e cada excecao de hoje em diante, na data da loja. */
@@ -186,7 +198,7 @@ public class ManageProfessionalHoursUseCase {
                 throw new ProfessionalHoursOutsideEstablishmentException(day.toString());
             }
         }
-        for (Map.Entry<LocalDate, DayHours> exception : mine.exceptionsFrom(BusinessClock.today()).entrySet()) {
+        for (Map.Entry<LocalDate, DayHours> exception : mine.exceptionsFrom(BusinessClock.today(professional.zone())).entrySet()) {
             if (!store.on(exception.getKey()).contains(exception.getValue())) {
                 throw new ProfessionalHoursOutsideEstablishmentException(exception.getKey().toString());
             }

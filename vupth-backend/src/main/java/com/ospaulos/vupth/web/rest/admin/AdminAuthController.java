@@ -164,7 +164,7 @@ public class AdminAuthController {
         } catch (RuntimeException e) {
             log.error("[AdminAuth] falha ao avisar o acesso por e-mail user={}: {}", user.getUserId(), e.getMessage());
         }
-        var session = sessions.open(user.getUserId());
+        var session = sessions.open(user.getUserId(), user.getSessionId());
         return new TokenResponse(token, TOKEN_SECONDS, recovery, session.refreshToken(), session.expiresIn());
     }
 }

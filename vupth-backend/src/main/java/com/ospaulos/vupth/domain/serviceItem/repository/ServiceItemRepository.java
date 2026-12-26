@@ -14,7 +14,7 @@ public interface ServiceItemRepository extends JpaRepository<ServiceItem, UUID> 
 
     @Query("""
         SELECT s FROM ServiceItem s
-        WHERE s.professional.establishment.id = :establishmentId
+        WHERE s.professional.establishment.id = :establishmentId AND s.removedAt IS NULL
         """)
     List<ServiceItem> findAllByEstablishmentId(@Param("establishmentId") UUID establishmentId);
 
@@ -22,7 +22,7 @@ public interface ServiceItemRepository extends JpaRepository<ServiceItem, UUID> 
         SELECT s FROM ServiceItem s
         JOIN FETCH s.professional p
         JOIN FETCH p.establishment
-        WHERE p.id = :professionalId
+        WHERE p.id = :professionalId AND s.removedAt IS NULL
         """)
     List<ServiceItem> findByProfessionalId(@Param("professionalId") UUID professionalId);
 }

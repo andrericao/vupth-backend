@@ -52,21 +52,23 @@ public record StoreAttendanceResponse(
         @com.fasterxml.jackson.annotation.JsonProperty("prepay_required") boolean prepayRequired,
         // campanha-no-corte (DEC-202): o nome da campanha do corte (nulo sem campanha) e se ela paga o profissional
         @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName,
-        @com.fasterxml.jackson.annotation.JsonProperty("campaign_pays_professional") boolean campaignPaysProfessional
+        @com.fasterxml.jackson.annotation.JsonProperty("campaign_pays_professional") boolean campaignPaysProfessional,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
 
     public StoreAttendanceResponse withCampaign(String name, boolean paysProfessional) {
         return new StoreAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, proReceives, intermediaryFee, platformFee, paymentStatus,
-                notRealizedReason, lateArrival, discount, amountDue, prepayRequired, name, paysProfessional);
+                notRealizedReason, lateArrival, discount, amountDue, prepayRequired, name, paysProfessional, timeZone);
     }
 
     public StoreAttendanceResponse withReason(String reason, boolean late) {
         return new StoreAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, proReceives, intermediaryFee, platformFee, paymentStatus,
-                reason, late, discount, amountDue, prepayRequired, campaignName, campaignPaysProfessional);
+                reason, late, discount, amountDue, prepayRequired, campaignName, campaignPaysProfessional, timeZone);
     }
 
     public static StoreAttendanceResponse fromEntity(Attendance attendance) {
@@ -103,7 +105,8 @@ public record StoreAttendanceResponse(
                 attendance.getAmountDue(),
                 attendance.isPrepayRequired(),
                 null,
-                false
+                false,
+                attendance.getEstablishment().getTimeZone()
         );
     }
 

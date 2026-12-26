@@ -45,7 +45,7 @@ public class UpdateProfessionalStatusUseCase {
     /** Atendimentos que impedem o profissional de ficar indisponivel (ativos + fila propria). */
     private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
             AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
-            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED);
+            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING);
 
     private final ProfessionalRepository professionalRepository;
     private final AttendanceRepository attendanceRepository;

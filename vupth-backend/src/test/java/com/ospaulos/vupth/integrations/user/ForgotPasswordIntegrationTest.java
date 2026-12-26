@@ -175,4 +175,26 @@ class ForgotPasswordIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
+
+    @Test
+    @DisplayName("reset-password — derruba a sessão aberta antes: o refresh antigo dá 401")
+    void resetPassword_endsTheOldSessions() throws Exception {
+        var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String body = mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new LoginRequest(user.email(), user.password()))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String refresh = new org.json.JSONObject(body).getJSONObject("tokens").getString("refresh_token");
+
+        mvc.perform(post("/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(
+                                new ResetPasswordRequest(user.email(), forgotAndCaptureCode(user.email()), "NovaSenha@789"))))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refresh_token\":\"" + refresh + "\"}"))
+                .andExpect(status().isUnauthorized());
+    }
 }

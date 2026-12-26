@@ -45,6 +45,10 @@ public class AdminSession {
     @Column(name = "last_used_at", nullable = false)
     private OffsetDateTime lastUsedAt;
 
+    /** A sessao do login com que a pessoa entrou (o sid do token de acesso); sair do painel encerra as duas. */
+    @Column(name = "login_session_id")
+    private UUID loginSessionId;
+
     @Column(name = "revoked_at")
     private OffsetDateTime revokedAt;
 }

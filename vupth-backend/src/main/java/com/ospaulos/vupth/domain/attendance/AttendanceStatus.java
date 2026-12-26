@@ -33,14 +33,20 @@ public enum AttendanceStatus {
      * {@code ClientPenaltyEvent}). Linhas anteriores a 24/09 <b>seguem {@code CANCELLED}</b>: nao da
      * para reconstruir quem retirou, e inventar seria pior que a ausencia.</p>
      */
-    REMOVED;
+    REMOVED,
+
+    /**
+     * deixar-agindo (DEC-539): o produto esta agindo e o profissional esta livre para outro cliente. Vai e volta de
+     * {@link #IN_PROGRESS} (deixar agir, revisar) e pode ser finalizado daqui. Segue as regras de quem esta em atendimento (DEC-541).
+     */
+    PROCESSING;
 
     /**
      * D12: finalizar aceita o atendimento em andamento E o pausado — da pausa, o profissional
      * retoma ou encerra ali. Sem isso, quem pausou retomava so para poder finalizar.
      */
     public boolean isFinishable() {
-        return this == IN_PROGRESS || this == PAUSED;
+        return this == IN_PROGRESS || this == PAUSED || this == PROCESSING;
     }
 
     /**

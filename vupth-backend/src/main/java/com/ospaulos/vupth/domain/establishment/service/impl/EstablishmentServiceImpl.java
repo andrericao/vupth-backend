@@ -63,11 +63,15 @@ public class EstablishmentServiceImpl implements EstablishmentService {
     private final com.ospaulos.vupth.domain.establishment.service.EstablishmentOpenStatusService openStatusService;
 
     @Override
-    public EstablishmentResponse registerEstablishment(EstablishmentRequest request){
+    public EstablishmentResponse registerEstablishment(EstablishmentRequest request, UUID ownerId){
 
         log.info("SERVICE CREATING ESTABLISHMENT " + request.name() );
 
-        Owner owner = ownerRepository.findById(request.ownerId()).orElseThrow();
+        Owner owner = ownerRepository.findById(ownerId).orElseThrow();
+        // DEC-513: a mesma regra do quick-create
+        professionalRepository.findStoreOfSomeoneElse(ownerId).ifPresent(store -> {
+            throw new com.ospaulos.vupth.domain.establishment.exception.LeaveEstablishmentFirstException(store);
+        });
 
         Establishment establishment = new Establishment();
 

@@ -149,7 +149,7 @@ public class CampaignService {
         if (!open) {
             throw CampaignException.notFound();
         }
-        var item = serviceItemRepository.findById(serviceItemId).orElseThrow(CampaignException::notFound);
+        var item = serviceItemRepository.findById(serviceItemId).filter(i -> !i.isRemoved()).orElseThrow(CampaignException::notFound);
         BigDecimal full = item.getClientPrice() != null ? item.getClientPrice() : item.getPrice();
         BigDecimal discount = CouponService.discountOf(c, full, item.getProReceives());
         boolean validRef = c.getCode() != null && ref != null && c.getCode().equalsIgnoreCase(ref.trim());

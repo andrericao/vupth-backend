@@ -403,6 +403,11 @@ class SwapOfferInQueueIntegrationTest {
                 .as("solicitante avisado").contains("SWAP_OFFER_ACCEPTED");
         assertThat(pushedTypesFor(UUID.fromString(a.clientId())))
                 .as("quem aceitou avisado").contains("SWAP_OFFER_ACCEPTED");
+        // texto-da-troca-com-acento: o que cada um le no aviso
+        Mockito.verify(pushPublisher).notifyUser(Mockito.eq(UUID.fromString(b.clientId())), Mockito.eq("Troca de posição"),
+                Mockito.eq("Sua oferta de troca de posição foi aceita."), Mockito.anyMap());
+        Mockito.verify(pushPublisher).notifyUser(Mockito.eq(UUID.fromString(a.clientId())), Mockito.eq("Troca de posição"),
+                Mockito.eq("Troca de posição confirmada. Sua posição na fila foi atualizada."), Mockito.anyMap());
     }
 
     @Test @Order(31)

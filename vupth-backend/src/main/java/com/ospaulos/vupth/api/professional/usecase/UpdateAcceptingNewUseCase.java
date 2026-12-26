@@ -47,7 +47,7 @@ public class UpdateAcceptingNewUseCase {
     /** Atendimentos que mantem a drenagem viva (mesma lista do gate de OFF da fatia 1). */
     private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
             AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
-            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED);
+            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING);
 
     /** Fila de espera propria (quem recebe o anuncio de fila fechada). */
     private static final List<AttendanceStatus> WAITING_STATUSES = List.of(

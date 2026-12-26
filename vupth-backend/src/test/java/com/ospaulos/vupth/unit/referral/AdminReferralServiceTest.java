@@ -111,8 +111,8 @@ class AdminReferralServiceTest {
     void markPaid() {
         UUID campaignId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        when(creditRepository.sumToPay(campaignId, userId)).thenReturn(new BigDecimal("12.50"));
-        when(couponCreditRepository.sumToPay(campaignId, userId)).thenReturn(BigDecimal.ZERO);
+        when(creditRepository.sumPaidAt(eq(campaignId), eq(userId), any())).thenReturn(new BigDecimal("12.50"));
+        when(couponCreditRepository.sumPaidAt(eq(campaignId), eq(userId), any())).thenReturn(BigDecimal.ZERO);
         when(creditRepository.markPaid(eq(campaignId), eq(userId), any())).thenReturn(2, 0);
 
         assertThat(service.markPaid(UUID.randomUUID(), campaignId, userId, null).paidCredits()).isEqualTo(2);
@@ -120,6 +120,47 @@ class AdminReferralServiceTest {
                 .isInstanceOfSatisfying(ReferralException.class,
                         e -> assertThat(e.getCode()).isEqualTo("REFERRAL_NOTHING_TO_PAY"));
     }
+
+    @Test
+    @DisplayName("DEC-479: o valor registrado volta na resposta; diferente do que a tela mostrou, 409 PAYOUT_AMOUNT_CHANGED; 12.5 e 12.50 sao iguais")
+    void expectedAmount() {
+        UUID campaignId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(creditRepository.markPaid(eq(campaignId), eq(userId), any())).thenReturn(1);
+        when(creditRepository.sumPaidAt(eq(campaignId), eq(userId), any())).thenReturn(new BigDecimal("10.00"));
+        when(couponCreditRepository.sumPaidAt(eq(campaignId), eq(userId), any())).thenReturn(new BigDecimal("2.50"));
+
+        assertThat(service.markPaid(UUID.randomUUID(), campaignId, userId, null, null, null).amount()).isEqualByComparingTo("12.50");
+        assertThat(service.markPaid(UUID.randomUUID(), campaignId, userId, null, null, new BigDecimal("12.5")).amount())
+                .isEqualByComparingTo("12.50");
+        assertThatThrownBy(() -> service.markPaid(UUID.randomUUID(), campaignId, userId, null, null, new BigDecimal("12.49")))
+                .isInstanceOfSatisfying(ReferralException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("PAYOUT_AMOUNT_CHANGED");
+                    assertThat(e.getStatus().value()).isEqualTo(409);
+                });
+    }
+
+    @Test
+    @DisplayName("DEC-479: totais do a pagar, a soma das linhas por pessoa e no geral, quem recebe mais primeiro; sem nada, zero")
+    void payoutTotals() {
+        UUID ana = UUID.randomUUID();
+        UUID bia = UUID.randomUUID();
+        UUID c1 = UUID.randomUUID();
+        when(creditRepository.findUnpaidPayouts()).thenReturn(List.of(new ReferralPayoutRow(c1, ana, new BigDecimal("5.10"), 1),
+                new ReferralPayoutRow(UUID.randomUUID(), bia, new BigDecimal("7.00"), 2)));
+        when(couponCreditRepository.findUnpaidPayouts()).thenReturn(List.of(new ReferralPayoutRow(UUID.randomUUID(), ana, new BigDecimal("3.20"), 1)));
+
+        var totals = service.payoutTotals(null);
+        assertThat(totals.total()).isEqualByComparingTo("15.30");
+        assertThat(totals.credits()).isEqualTo(4);
+        assertThat(totals.beneficiaries()).extracting(b -> b.beneficiaryId()).containsExactly(ana, bia);
+        assertThat(totals.beneficiaries().get(0).total()).isEqualByComparingTo("8.30");
+
+        java.time.OffsetDateTime before = java.time.OffsetDateTime.now();
+        assertThat(service.payoutTotals(before).total()).isEqualByComparingTo("0");
+        assertThat(service.payoutTotals(before).beneficiaries()).isEmpty();
+    }
+
     @Test
     @DisplayName("DEC-404: a semana fechada acaba na segunda 00:00 (hora da loja) da semana de agora; segunda conta a semana anterior inteira")
     void closedWeekEnd() {
@@ -140,8 +181,8 @@ class AdminReferralServiceTest {
         UUID campaignId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         java.time.OffsetDateTime before = java.time.OffsetDateTime.now().minusDays(2);
-        when(creditRepository.sumToPayBefore(campaignId, userId, before)).thenReturn(new BigDecimal("5.00"));
-        when(couponCreditRepository.sumToPayBefore(campaignId, userId, before)).thenReturn(BigDecimal.ZERO);
+        when(creditRepository.sumPaidAt(eq(campaignId), eq(userId), any())).thenReturn(new BigDecimal("5.00"));
+        when(couponCreditRepository.sumPaidAt(eq(campaignId), eq(userId), any())).thenReturn(BigDecimal.ZERO);
         when(creditRepository.markPaidBefore(eq(campaignId), eq(userId), any(), eq(before))).thenReturn(1);
 
         assertThat(service.markPaid(UUID.randomUUID(), campaignId, userId, "PIX", before).paidCredits()).isEqualTo(1);
@@ -155,46 +196,57 @@ class AdminReferralServiceTest {
     }
 
     @Test
-    @DisplayName("repasse automatico (DEC-132): desligado por padrao 409 e nada transferido; ligado, transfere pelo Pix do Asaas e registra o pago como no manual; sem chave Pix 422")
-    void payAuto() {
+    @DisplayName("repasse automatico (DEC-488): desligado 409; ligado, grava o pago da semana fechada antes do Pix; recusado volta ao a pagar; sem resposta fica pago")
+    void autoPayout() {
+        UUID admin = UUID.randomUUID();
         UUID campaignId = UUID.randomUUID();
         UUID beneficiary = UUID.randomUUID();
-        Campaign c = new Campaign();
-        c.setId(campaignId);
-        c.setName("Indique");
-        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(c));
         BaseUser user = new BaseUser();
         user.setId(beneficiary);
-        user.setFirstName("Beto");
         user.setPixKeyType(PixKeyType.RANDOM);
         user.setPixKey("123e4567-e89b-12d3-a456-426614174000");
         when(userRepository.findById(beneficiary)).thenReturn(Optional.of(user));
-        when(creditRepository.findUnpaidPayouts())
-                .thenReturn(List.of(new ReferralPayoutRow(campaignId, beneficiary, new BigDecimal("12.50"), 2)));
-        when(couponCreditRepository.findUnpaidPayouts()).thenReturn(List.of());
-        when(creditRepository.sumToPay(campaignId, beneficiary)).thenReturn(new BigDecimal("12.50"));
-        when(couponCreditRepository.sumToPay(campaignId, beneficiary)).thenReturn(BigDecimal.ZERO);
-        when(creditRepository.markPaid(eq(campaignId), eq(beneficiary), any())).thenReturn(2);
-        when(couponCreditRepository.markPaid(eq(campaignId), eq(beneficiary), any())).thenReturn(0);
+        when(creditRepository.sumPaidAt(eq(campaignId), eq(beneficiary), any())).thenReturn(new BigDecimal("12.50"));
+        when(couponCreditRepository.sumPaidAt(eq(campaignId), eq(beneficiary), any())).thenReturn(BigDecimal.ZERO);
+        when(creditRepository.markPaidBefore(eq(campaignId), eq(beneficiary), any(), any())).thenReturn(2);
         var client = mock(com.ospaulos.vupth.infrastructure.asaas.AsaasClient.class);
         when(client.transferPix(any(), any(), any(), any())).thenReturn("tra_1");
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "asaasClient", client);
+        var payments = mock(com.ospaulos.vupth.domain.referral.service.ProfessionalPaymentService.class);
+        var auto = new com.ospaulos.vupth.domain.referral.service.AutoPayoutService(service, payments);
+        org.springframework.test.util.ReflectionTestUtils.setField(auto, "asaasClient", client);
 
-        assertThatThrownBy(() -> service.payAuto(UUID.randomUUID(), campaignId, beneficiary))
-                .hasMessageContaining("desligado");
+        assertThatThrownBy(() -> auto.pay(admin, campaignId, beneficiary)).hasMessageContaining("desligado");
         verify(client, never()).transferPix(any(), any(), any(), any());
-        verify(creditRepository, never()).markPaid(any(), any(), any());
+        verify(paymentRepository, never()).save(any());
 
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "payoutAuto", true);
-        var paid = service.payAuto(UUID.randomUUID(), campaignId, beneficiary);
+        org.springframework.test.util.ReflectionTestUtils.setField(auto, "payoutAuto", true);
+        var paid = auto.pay(admin, campaignId, beneficiary);
         assertThat(paid.transferId()).isEqualTo("tra_1");
         assertThat(paid.amount()).isEqualByComparingTo("12.50");
         assertThat(paid.paid().paidCredits()).isEqualTo(2);
-        verify(client).transferPix(eq(new BigDecimal("12.50")), eq("123e4567-e89b-12d3-a456-426614174000"), eq("EVP"), any());
+        var order = org.mockito.Mockito.inOrder(paymentRepository, client);
+        order.verify(paymentRepository).save(any());
+        order.verify(client).transferPix(eq(new BigDecimal("12.50")), eq("123e4567-e89b-12d3-a456-426614174000"), eq("EVP"), any());
+        verify(creditRepository, never()).markPaid(any(), any(), any()); // so a semana fechada
+        verify(payments, never()).reverse(any(), any(), any());
+
+        // recusado pelo Asaas: o Pix nao saiu, volta ao "a pagar"
+        var refused = new com.ospaulos.vupth.infrastructure.asaas.AsaasException(org.springframework.http.HttpStatus.BAD_GATEWAY,
+                "ASAAS_REJECTED", "saldo", true);
+        org.mockito.Mockito.doThrow(refused).when(client).transferPix(any(), any(), any(), any());
+        assertThatThrownBy(() -> auto.pay(admin, campaignId, beneficiary)).isSameAs(refused);
+        verify(payments).reverse(eq(admin), any(), any());
+
+        // sem resposta: o Pix pode ter saido, entao segue pago
+        for (RuntimeException lost : List.of(new com.ospaulos.vupth.infrastructure.asaas.AsaasException(
+                org.springframework.http.HttpStatus.BAD_GATEWAY, "ASAAS_UNREACHABLE", "fora"), new IllegalStateException("x"))) {
+            org.mockito.Mockito.doThrow(lost).when(client).transferPix(any(), any(), any(), any());
+            assertThatThrownBy(() -> auto.pay(admin, campaignId, beneficiary)).hasMessageContaining("confira no Asaas");
+        }
+        verify(payments, org.mockito.Mockito.times(1)).reverse(any(), any(), any());
 
         user.setPixKey(null);
-        assertThatThrownBy(() -> service.payAuto(UUID.randomUUID(), campaignId, beneficiary)).hasMessageContaining("chave Pix");
-        assertThatThrownBy(() -> service.payAuto(UUID.randomUUID(), campaignId, UUID.randomUUID()))
-                .isInstanceOf(ReferralException.class);
+        assertThatThrownBy(() -> auto.pay(admin, campaignId, beneficiary)).hasMessageContaining("chave Pix");
+        assertThatThrownBy(() -> auto.pay(admin, campaignId, UUID.randomUUID())).isInstanceOf(ReferralException.class);
     }
 }

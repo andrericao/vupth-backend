@@ -104,12 +104,28 @@ public class PaymentGatewayService {
     }
 
     /**
+     * gatilho-conta-ativa (DEC-413): o Asaas vale para este profissional? So ligado e com a conta de recebimento ativa no mesmo modo.
+     * Sem ela, e como sem gateway (DEC-411): sem cobranca, tudo vai direto a ele, sem taxa nem divida.
+     */
+    public boolean activeFor(java.util.UUID professionalId) {
+        return professionalId != null && connected() && paymentAccounts.walletFor(professionalId, mode()).isPresent();
+    }
+
+    /**
      * Sem CPF nao abre nem recebe cliente (DEC-163/164, DEC-273): so com o Asaas REAL ligado, a partir da <b>meia-noite</b> (fuso da
      * loja) do dia em que o aviso de 7 dias acaba — no dia X a loja ou o profissional sem CPF ja nao abre.
      */
     public boolean cpfRequired() {
         java.time.OffsetDateTime starts = cpfLockStartsAt();
         return starts != null && !java.time.OffsetDateTime.now().isBefore(starts);
+    }
+
+    /**
+     * cpf-do-cliente (DEC-520, 522 e 523): o cliente precisa do CPF desde que o Asaas e ligado, sem esperar os 7 dias do aviso (que e
+     * de quem recebe) e sem depender da conta do profissional.
+     */
+    public boolean clientCpfRequired() {
+        return flagOn();
     }
 
     /** DEC-273: a meia-noite do dia X (o dia em que o aviso acaba); {@code null} sem o Asaas REAL ligado. */
@@ -167,15 +183,36 @@ public class PaymentGatewayService {
                 .map(com.ospaulos.vupth.domain.finance.model.FinanceAccount::getPixFee).orElse(DEFAULT_PIX_FEE);
     }
 
+    /** Este atendimento e para ser pago pelo Pix do app? As mesmas condicoes de {@link #ensureCharge}, sem chamar o Asaas (DEC-531). */
+    public boolean chargeable(Attendance attendance) {
+        BigDecimal amount = attendance.getAmountDue();
+        return attendance.getClient() != null && attendance.getProfessional() != null
+                && amount != null && amount.compareTo(MIN_CHARGE) >= 0
+                && activeFor(attendance.getProfessional().getId())
+                && (properties.sandbox() || realWithCpf(clientCpf(attendance)));
+    }
+
+    private static String clientCpf(Attendance attendance) {
+        return attendance.getClient().getBaseUser() == null ? null : attendance.getClient().getBaseUser().getCpf();
+    }
+
+    /** BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro. */
+    private boolean realWithCpf(String cpf) {
+        return properties.realTest() && cpf != null && !cpf.isBlank();
+    }
+
     public void ensureCharge(Attendance attendance, BigDecimal amount) {
         if (attendance.getAsaasPaymentId() != null || !connected() || attendance.getClient() == null
                 || amount == null || amount.compareTo(MIN_CHARGE) < 0) {
             return;
         }
-        // BAK-21: no teste real acompanhado (so fora da producao), o cliente do teste tem o CPF gravado no cadastro
-        String clientCpf = attendance.getClient().getBaseUser() == null ? null : attendance.getClient().getBaseUser().getCpf();
-        boolean realWithCpf = properties.realTest() && clientCpf != null && !clientCpf.isBlank();
-        if (!properties.sandbox() && !realWithCpf) {
+        if (attendance.getProfessional() == null || !activeFor(attendance.getProfessional().getId())) {
+            // DEC-413: sem conta ativa a cobranca iria inteira para o app; fica o Pix direto ao profissional
+            log.info("[Gateway] profissional sem conta ativa — fica o fluxo de sempre (attendance={})", attendance.getId());
+            return;
+        }
+        String clientCpf = clientCpf(attendance);
+        if (!properties.sandbox() && !realWithCpf(clientCpf)) {
             // o real precisa do CPF do cliente, que o app ainda nao guarda: segue o fluxo de sempre ate o Andre decidir (Solicitadas)
             log.info("[Gateway] modo real sem CPF do cliente — fica o fluxo de sempre (attendance={})", attendance.getId());
             return;
@@ -240,7 +277,11 @@ public class PaymentGatewayService {
      * estorna, se cancela ({@link #cancelCharge}). Falha do Asaas (saldo, prazo) volta como {@link AsaasException} para o ADMIN ver.
      */
     public void refundCharge(Attendance attendance) {
-        String status = client.refund(attendance.getAsaasPaymentId());
+        recordRefund(attendance, client.refund(attendance.getAsaasPaymentId()));
+    }
+
+    /** O estorno que o Asaas ja fez (a resposta dele ou o aviso): grava o status e desfaz o abatimento da divida. Nao chama o Asaas. */
+    public void recordRefund(Attendance attendance, String status) {
         attendance.setAsaasStatus(status == null || status.isBlank() ? "REFUNDED" : status);
         if (debtService != null) {
             debtService.cancelAbatement(attendance);

@@ -70,6 +70,7 @@ public class DeleteAccountUseCase {
             AttendanceStatus.SCHEDULED,
             AttendanceStatus.IN_PROGRESS,
             AttendanceStatus.PAUSED,
+            AttendanceStatus.PROCESSING,
             AttendanceStatus.LATE,
             AttendanceStatus.INTENTION);
 

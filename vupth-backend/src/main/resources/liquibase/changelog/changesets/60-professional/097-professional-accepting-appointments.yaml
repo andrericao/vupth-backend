@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # abrir-em-dia-fechado (DEC-473, DEC-458): o interruptor "Liberar agenda". Desligado, fecha a agenda so para clientes
+  # novos; quem ja agendou continua. So acrescenta: ligado por padrao, que e o comportamento de hoje.
+  - changeSet:
+      id: 097-professional-accepting-appointments
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: professional
+                columnName: accepting_appointments
+      changes:
+        - addColumn:
+            tableName: professional
+            columns:
+              - column: {name: accepting_appointments, type: boolean, defaultValueBoolean: true, constraints: {nullable: false}}

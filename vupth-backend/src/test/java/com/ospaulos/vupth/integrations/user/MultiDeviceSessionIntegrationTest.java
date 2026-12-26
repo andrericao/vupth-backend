@@ -48,6 +48,7 @@ class MultiDeviceSessionIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private final Faker faker = new Faker();
 
@@ -259,5 +260,20 @@ class MultiDeviceSessionIntegrationTest {
         assertThat(me(renovou.accessToken())).as("ate vencer, como antes da DEC-419").isEqualTo(200);
         assertThat(refresh(renovado).getResponse().getStatus()).as("a renovacao cai, como antes").isEqualTo(401);
         assertThat(me(saiu.accessToken())).as("quem saiu nao volta").isEqualTo(401);
+    }
+
+    @Test
+    @Order(95)
+    @DisplayName("refresh trocado e reapresentado depois da folga: 401, sinal de reuso; o sucessor segue valendo")
+    void reuseAfterTheGraceWindowIsRefused() throws Exception {
+        String old = loginAndGetRefreshToken();
+        MvcResult rotated = refresh(old);
+        assertThat(rotated.getResponse().getStatus()).isEqualTo(200);
+        String next = new JSONObject(rotated.getResponse().getContentAsString()).getString("refresh_token");
+
+        assertThat(jdbc.update("UPDATE refresh_token SET revoked_at = revoked_at - interval '1 hour' WHERE token = ?", old)).isEqualTo(1);
+
+        assertThat(refresh(old).getResponse().getStatus()).isEqualTo(401);
+        assertThat(refresh(next).getResponse().getStatus()).isEqualTo(200);
     }
 }

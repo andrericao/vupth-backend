@@ -53,6 +53,7 @@ class QuickCreateEstablishmentUseCaseTest {
     @Mock UserRepository          userRepository;
     @Mock OwnerRepository         ownerRepository;
     @Mock EstablishmentRepository establishmentRepository;
+    @Mock com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository professionalRepository;
 
     @InjectMocks QuickCreateEstablishmentUseCase useCase;
 

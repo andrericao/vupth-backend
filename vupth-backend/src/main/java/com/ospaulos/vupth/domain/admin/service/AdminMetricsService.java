@@ -91,7 +91,7 @@ public class AdminMetricsService {
     private Health health() {
         long stores = count("SELECT count(*) FROM establishment WHERE current_open_status = 'OPEN' AND status = 'ACTIVE'");
         long working = count("SELECT count(DISTINCT professional_id) FROM professional_shift WHERE ended_at IS NULL");
-        long active = count("SELECT count(*) FROM attendance WHERE status IN ('SCHEDULED','IN_PROGRESS','PAUSED','LATE')");
+        long active = count("SELECT count(*) FROM attendance WHERE status IN ('SCHEDULED','IN_PROGRESS','PAUSED','PROCESSING','LATE')");
         return new Health(stores, working, active);
     }
 

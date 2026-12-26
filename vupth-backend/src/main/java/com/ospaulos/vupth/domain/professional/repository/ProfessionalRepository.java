@@ -151,4 +151,10 @@ public interface ProfessionalRepository extends JpaRepository<Professional, UUID
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Professional p WHERE p.id = :id")
     Optional<Professional> lockById(@Param("id") UUID id);
+
+    /** A loja de outra pessoa em que ele atende (DEC-513); vazio sem vinculo ou se a loja e dele. */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT e.id FROM Professional p JOIN p.establishment e LEFT JOIN e.owner o
+            WHERE p.id = :userId AND (o.id IS NULL OR o.id <> :userId)""")
+    java.util.Optional<java.util.UUID> findStoreOfSomeoneElse(@org.springframework.data.repository.query.Param("userId") java.util.UUID userId);
 }

@@ -31,7 +31,8 @@ public record PaymentResponse(
         @JsonProperty("penalty_holder_name") String penaltyHolderName,
         // DEC-85: como o profissional disse que recebeu (PIX, CARTAO, DINHEIRO ou NOTA); nulo = nao informado ou ainda nao pago
         @JsonProperty("payment_method") com.ospaulos.vupth.domain.payment.PaymentMethod paymentMethod,
-        // pix-key-no-pagamento: a chave em texto, a MESMA do pix_copy_paste (de quem diz pix_owner); so o cliente a recebe, nulo sem Pix
+        // pix-key-no-pagamento: a chave em texto, a MESMA do pix_copy_paste (de quem diz pix_owner); so o cliente a recebe, nulo sem Pix.
+        // DEC-525: no cliente sem app, quem recebe (o profissional ou o dono) tambem a ve, para mostrar no proprio celular
         @JsonProperty("pix_key") String pixKey,
         // asaas-sandbox-no-fluxo (DEC-119): a cobranca Pix do Asaas, quando existe uma para o atendimento; nulo = vale o Pix do
         // profissional e o "Ja paguei". Cobranca aberta num modo termina nele, mesmo que a conexao mude depois.
@@ -43,6 +44,9 @@ public record PaymentResponse(
         // o cliente contestou (pendencia visivel ao ADMIN e ao relatorio). Ambos false no quitado pelo gateway
         @JsonProperty("declared") boolean declared,
         @JsonProperty("contested") boolean contested,
+        // contestar-some-ao-fechar (DEC-304): quando o profissional disse "Nao recebi"; so enquanto da para contestar (concluido e
+        // PENDING): some num novo "Ja paguei" e no "Recebi"
+        @JsonProperty("refused_at") OffsetDateTime refusedAt,
         // taxas-na-rota-do-recebi: as mesmas do relatorio; so o profissional e o dono as recebem, o cliente nunca. Fora do JSON em servico
         // legado. fees_active=false = riscadas, o profissional nao paga
         @JsonProperty("app_percent_fee") @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal appPercentFee,

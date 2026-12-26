@@ -8,7 +8,7 @@ import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
-import com.ospaulos.vupth.domain.professional.model.ProfessionalInterval;
+import com.ospaulos.vupth.domain.queue.service.FinishingTimeline;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.attendance.service.AttendanceService;
 import com.ospaulos.vupth.domain.queue.exception.ClientNotInQueueException;
@@ -65,14 +65,13 @@ public class QueueServiceImpl implements QueueService {
 
         // Get applicable intervals
         OffsetDateTime now = OffsetDateTime.now();
-        List<ProfessionalInterval> intervals = professional.getIntervals();
 
         int tempoRestanteAtendimentoAtual = attendanceInProgressResponse.remainingMinutes();
-        int tempoRestanteFila = QueueUtils.calculateWaitingTimeForPosition(queue, intervals, now, queue.size());
+        int tempoRestanteFila = QueueUtils.calculateWaitingTimeForPosition(queue, now, queue.size(), professional);
         int totalRemaining = tempoRestanteAtendimentoAtual + tempoRestanteFila;
 
-        int tempoEstimadoFila = QueueUtils.calculateWaitingTimeForPosition(queue, intervals, now, queue.size());
-        int totalEstimated = currentAttendance.get().getEstimatedTotalMinutes() + tempoEstimadoFila;
+        int tempoEstimadoFila = tempoRestanteFila;
+        int totalEstimated = currentAttendance.get().getOccupiedMinutes() + tempoEstimadoFila;
 
         int totalElapsed = attendanceInProgressResponse.elapsedMinutes()
                 + (totalEstimated - totalRemaining);
@@ -220,7 +219,7 @@ public class QueueServiceImpl implements QueueService {
         // mantendo a posicao relativa (senao seu horario antigo o jogaria pro fim).
         List<Attendance> queuedAttendances = professional.getWaitingAttendances();
 
-        updateQueueScheduledTimes(queuedAttendances, nextAvailableTime);
+        updateQueueScheduledTimes(queuedAttendances, nextAvailableTime, QueueUtils.finishings(professional, nextAvailableTime));
     }
 
     @Override
@@ -234,7 +233,7 @@ public class QueueServiceImpl implements QueueService {
     private OffsetDateTime calculateNextAvailableTime(Professional professional) {
         return professional.getCurrentAttendance()
                 .map(currentAttendance -> {
-                    int remainingTime = currentAttendance.getRemainingMinutes();
+                    int remainingTime = QueueUtils.busyMinutes(professional, OffsetDateTime.now());
 
                     log.info("Professional {} has is_active attendance - {} minutes remaining",
                             professional.getId(), remainingTime);
@@ -276,14 +275,16 @@ public class QueueServiceImpl implements QueueService {
                 attendance.getSuddenDropCount(), Attendance.SUDDEN_DROP_MAX);
     }
 
-    private void updateQueueScheduledTimes(List<Attendance> queuedAttendances, OffsetDateTime startTime) {
+    private void updateQueueScheduledTimes(List<Attendance> queuedAttendances, OffsetDateTime startTime,
+                                           FinishingTimeline finishings) {
 
         if(queuedAttendances.isEmpty()){
             log.info("No queued attendances to update!");
             return;
         }
 
-        OffsetDateTime currentTime = startTime;
+        // DEC-555: quem termina de agir e finalizado antes do proximo da fila
+        OffsetDateTime currentTime = finishings.drain(startTime);
 
         for (Attendance attendance : queuedAttendances) {
             // item #40 (intencao de fila): uma intencao reserva um slot FIXO (scheduledTime = horario-alvo/encaixe)
@@ -312,7 +313,7 @@ public class QueueServiceImpl implements QueueService {
 
             // chao duro (15/09, PR #143): o agendado nunca comeca antes do horario marcado; quem vem atras conta dali
             if (attendance.getDesiredTime() != null && currentTime.isBefore(attendance.getDesiredTime())) {
-                currentTime = attendance.getDesiredTime();
+                currentTime = finishings.drain(attendance.getDesiredTime());
             }
 
             OffsetDateTime oldTime = attendance.getScheduledTime();
@@ -320,7 +321,8 @@ public class QueueServiceImpl implements QueueService {
             registerSuddenDrop(attendance, oldTime, currentTime, OffsetDateTime.now());
 
             attendance.setScheduledTime(currentTime);
-            currentTime = currentTime.plusMinutes(attendance.getEstimatedMinutes());
+            finishings.serve(attendance, currentTime);
+            currentTime = finishings.drain(currentTime.plusMinutes(attendance.getOccupiedMinutes()));
 
             // queda-brusca-ao-ir-para-o-final: o recalculo roda em toda mutacao da fila; grava so quem mudou
             boolean moved = oldTime == null || !oldTime.isEqual(attendance.getScheduledTime());

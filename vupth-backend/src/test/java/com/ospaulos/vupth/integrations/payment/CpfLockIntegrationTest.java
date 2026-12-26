@@ -129,7 +129,8 @@ class CpfLockIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", s.owner().token())
                         .content("{\"openStatus\":\"OPEN\"}"))
-                .andExpect(status().is4xxClientError());
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_INCOMPLETE"));
 
         // cliente: nao recebe dinheiro, nunca fica pendente
         mvc.perform(get("/payment-gateway").header("Authorization", client.token()))
@@ -174,6 +175,24 @@ class CpfLockIntegrationTest {
         cutRequest(client.token(), pro.id(), s)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PROFESSIONAL_UNAVAILABLE"));
+    }
+
+    @Test
+    @DisplayName("sem CPF com o prazo vencido, ir para Trabalhando da 422 ACCOUNT_INCOMPLETE; com o CPF, o codigo some")
+    void withoutCpf_cannotStartWorking() throws Exception {
+        Store s = store(null);
+        startWorking(s).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_INCOMPLETE"));
+
+        setCpf(s.owner().id(), CPF);
+        assertThat(startWorking(s).andReturn().getResponse().getContentAsString()).doesNotContain("ACCOUNT_INCOMPLETE");
+    }
+
+    private ResultActions startWorking(Store s) throws Exception {
+        return mvc.perform(patch("/professional/me/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", s.owner().token())
+                .content("{\"status\":\"WORKING\"}"));
     }
 
     @Test

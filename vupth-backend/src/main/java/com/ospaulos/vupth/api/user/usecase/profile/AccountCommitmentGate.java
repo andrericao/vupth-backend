@@ -29,6 +29,7 @@ public class AccountCommitmentGate {
             AttendanceStatus.SCHEDULED,
             AttendanceStatus.IN_PROGRESS,
             AttendanceStatus.PAUSED,
+            AttendanceStatus.PROCESSING,
             AttendanceStatus.LATE,
             AttendanceStatus.INTENTION);
 

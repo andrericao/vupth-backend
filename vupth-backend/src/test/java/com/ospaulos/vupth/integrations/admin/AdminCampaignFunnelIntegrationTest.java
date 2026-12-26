@@ -41,6 +41,8 @@ class AdminCampaignFunnelIntegrationTest {
     @Autowired CampaignRepository campaignRepository;
     @Autowired UserRepository userRepository;
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     private final Faker faker = new Faker();
 
     private Campaign campaign(CampaignType type) {
@@ -104,5 +106,54 @@ class AdminCampaignFunnelIntegrationTest {
 
         mvc.perform(get("/admin/campaigns/{id}/funnel", UUID.randomUUID()).header("Authorization", admin.token()))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("funil-por-bairro (DEC-113): 5 no Centro e 4 na Mooca, so outros com 9; mais um sem endereco, o Centro aparece; sem depender do periodo")
+    void byNeighborhood() throws Exception {
+        var admin = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        BaseUser adminBase = userRepository.findById(UUID.fromString(admin.id())).orElseThrow();
+        adminBase.addRole(RoleType.ADMIN);
+        userRepository.save(adminBase);
+        Campaign cupom = campaign(CampaignType.DISCOUNT);
+        for (int i = 0; i < 9; i++) {
+            redeem(cupom, i < 5 ? (i % 2 == 0 ? "Centro" : " centro") : "Mooca");
+        }
+
+        mvc.perform(get("/admin/campaigns/{id}/funnel", cupom.getId()).header("Authorization", admin.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.by_neighborhood.items", hasSize(0)))
+                .andExpect(jsonPath("$.by_neighborhood.others").value(9));
+
+        redeem(cupom, null);
+        mvc.perform(get("/admin/campaigns/{id}/funnel", cupom.getId())
+                        .param("from", "2020-01-01T00:00:00Z").param("to", "2020-02-01T00:00:00Z")
+                        .header("Authorization", admin.token()))
+                .andExpect(jsonPath("$.redeemed").value(0))
+                .andExpect(jsonPath("$.by_neighborhood.items", hasSize(1)))
+                .andExpect(jsonPath("$.by_neighborhood.items[0].neighborhood").value(org.hamcrest.Matchers.equalToIgnoringCase("Centro")))
+                .andExpect(jsonPath("$.by_neighborhood.items[0].people").value(5))
+                .andExpect(jsonPath("$.by_neighborhood.others").value(5));
+    }
+
+    /** Resgata o cupom; com bairro, a pessoa tem dois enderecos, e vale o principal. */
+    private void redeem(Campaign campaign, String neighborhood) throws Exception {
+        var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        if (neighborhood != null) {
+            address(user.token(), "Outro Bairro");
+            address(user.token(), neighborhood);
+            jdbc.update("UPDATE user_addresses ua SET is_main = (a.neighborhood <> 'Outro Bairro') FROM addresses a"
+                    + " WHERE a.id = ua.address_id AND ua.user_id = ?", UUID.fromString(user.id()));
+        }
+        mvc.perform(post("/campaigns/redeem").header("Authorization", user.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + campaign.getCode() + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    private void address(String token, String neighborhood) throws Exception {
+        mvc.perform(post("/users/me/addresses").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"street\":\"Rua A\",\"number\":\"1\",\"neighborhood\":\"" + neighborhood
+                                + "\",\"city\":\"Sao Paulo\",\"state\":\"SP\",\"zipCode\":\"01310100\"}"))
+                .andExpect(status().isCreated());
     }
 }

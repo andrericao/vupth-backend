@@ -54,6 +54,16 @@ public class AdminCampaignController {
         return ResponseEntity.ok(balanceService.balance(campaignId, from, to));
     }
 
+    /** Os totais do balanco, com os mesmos filtros (DEC-479). */
+    @GetMapping("/balance/totals")
+    public ResponseEntity<AdminCampaignBalanceService.Totals> balanceTotals(
+            @RequestParam(name = "campaign_id", required = false) UUID campaignId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
+        return ResponseEntity.ok(balanceService.totals(campaignId, from, to));
+    }
+
     /** admin-funil-da-campanha: link aberto (nao medido ainda), conta criada, corte concluido e quem resgatou o cupom. */
     @GetMapping("/{id}/funnel")
     public ResponseEntity<AdminCampaignFunnel> funnel(

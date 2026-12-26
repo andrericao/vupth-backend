@@ -57,6 +57,9 @@ public class AttendanceCutRequestController {
         if (termsReading != null) {
             termsReading.assertRead(principal.getUserId()); // DEC-362: 409 TERMS_NOT_READ
         }
+        if (clientCpf != null) {
+            clientCpf.assertInformed(principal.getUserId()); // DEC-522: 409 CPF_REQUIRED
+        }
         paymentService.assertNoPendingPayment(principal.getUserId());
         // limite-de-duas-multas (DEC-83): com 2 multas devidas, so marca depois de quitar (409 PENALTY_LIMIT_REACHED)
         clientPenaltyService.assertWithinLimit(principal.getUserId());
@@ -157,6 +160,10 @@ public class AttendanceCutRequestController {
         expiryScheduler.reschedule(); // a cabeca pode ter mudado (este saiu de PENDING) -> reaponta o timer
         return ResponseEntity.ok(response);
     }
+
+    /** cpf-do-cliente (DEC-522): com o Asaas ligado, sem o CPF nao entra (409 CPF_REQUIRED). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.client.service.ClientCpfService clientCpf;
 
     /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)

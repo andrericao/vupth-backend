@@ -37,13 +37,6 @@ public interface CouponCreditRepository extends JpaRepository<CouponCredit, UUID
         """)
     List<ReferralPayoutRow> findUnpaidPayoutsBefore(@Param("before") OffsetDateTime before);
 
-    @Query("""
-        SELECT COALESCE(SUM(c.amount), 0) FROM CouponCredit c
-        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.createdAt < :before
-        """)
-    java.math.BigDecimal sumToPayBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId,
-                                        @Param("before") OffsetDateTime before);
-
     @Modifying
     @Query("""
         UPDATE CouponCredit c SET c.paidAt = :now
@@ -51,13 +44,6 @@ public interface CouponCreditRepository extends JpaRepository<CouponCredit, UUID
         """)
     int markPaidBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("now") OffsetDateTime now,
                        @Param("before") OffsetDateTime before);
-
-    /** O que esta a pagar da pessoa na campanha (pagamento-ao-profissional). */
-    @Query("""
-        SELECT COALESCE(SUM(c.amount), 0) FROM CouponCredit c
-        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL
-        """)
-    java.math.BigDecimal sumToPay(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId);
 
     /** O estorno devolve ao "a pagar" os creditos daquele pagamento; devolve quantos. */
     @Modifying
@@ -70,4 +56,11 @@ public interface CouponCreditRepository extends JpaRepository<CouponCredit, UUID
         WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL
         """)
     int markPaid(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("now") OffsetDateTime now);
+
+    /** O valor exato do pagamento: a soma do que ficou marcado como pago nesta data (DEC-479). */
+    @Query("""
+        SELECT COALESCE(SUM(c.amount), 0) FROM CouponCredit c
+        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt = :paidAt
+        """)
+    java.math.BigDecimal sumPaidAt(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("paidAt") OffsetDateTime paidAt);
 }

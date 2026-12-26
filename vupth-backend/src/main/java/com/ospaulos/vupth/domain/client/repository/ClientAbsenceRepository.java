@@ -11,6 +11,8 @@ public interface ClientAbsenceRepository extends JpaRepository<ClientAbsence, UU
 
     boolean existsByAttendanceIdAndType(UUID attendanceId, ClientAbsenceType type);
 
+    void deleteByAttendanceIdAndType(UUID attendanceId, ClientAbsenceType type);
+
     /** As ocorrencias do cliente desde {@code since}. */
     long countByClientIdAndCreatedAtAfter(UUID clientId, OffsetDateTime since);
 }

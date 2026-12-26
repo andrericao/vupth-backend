@@ -45,7 +45,9 @@ public record IntentionResponse(
         // DEC-314: cancelar e de graca ate toleranceUntil; exitPenaltyValue e quanto custa cancelar agora
         // (0.00 sem multa), as mesmas regras e nomes da saida da fila
         OffsetDateTime toleranceUntil,
-        BigDecimal exitPenaltyValue
+        BigDecimal exitPenaltyValue,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     public static IntentionResponse fromEntity(Attendance attendance, OffsetDateTime estimatedStartTime) {
         return fromEntity(attendance, estimatedStartTime, false);
@@ -82,7 +84,8 @@ public record IntentionResponse(
                 attendance.effectiveWaitToleranceMinutes(),
                 IntentionCancelPenalty.toleranceUntil(attendance),
                 penaltyExempt ? new BigDecimal("0.00")
-                        : IntentionCancelPenalty.amount(attendance, OffsetDateTime.now())
+                        : IntentionCancelPenalty.amount(attendance, OffsetDateTime.now()),
+                attendance.getEstablishment().getTimeZone()
         );
     }
 }

@@ -951,6 +951,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (ca_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ca_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "ca.3 cliente A, sem cupom: completa o perfil",
      "event": [
       {
@@ -1349,6 +1388,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (cb_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cb_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "cb.3 cliente B, com cupom: completa o perfil",
@@ -1763,6 +1841,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (cc_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cc_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "cc.3 cliente C, indicado pelo link: completa o perfil",

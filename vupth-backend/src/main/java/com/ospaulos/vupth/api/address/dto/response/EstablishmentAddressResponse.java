@@ -51,7 +51,9 @@ public record EstablishmentAddressResponse(
         LocationStatus locationStatus,
 
         /** GPS (do aparelho) ou GEOCODER (achada pelo texto); nulo = sem coordenada ou desconhecida (Partner S39). */
-        LocationSource locationSource
+        LocationSource locationSource,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 
 ) {
         public static EstablishmentAddressResponse fromEntity(EstablishmentAddress address) {
@@ -69,7 +71,8 @@ public record EstablishmentAddressResponse(
                         address.getAddress().getLatitude(),
                         address.getAddress().getLongitude(),
                         LocationStatus.of(address.getAddress()),
-                        address.getAddress().getLocationSource()
+                        address.getAddress().getLocationSource(),
+                        address.getEstablishment().getTimeZone()
                 );
         }
 }

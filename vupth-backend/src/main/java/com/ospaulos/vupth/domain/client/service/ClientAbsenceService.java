@@ -44,6 +44,12 @@ public class ClientAbsenceService {
         record(event.clientId(), event.attendanceId(), event.type());
     }
 
+    /** Desfazer o "Nao chegou" tira tambem a ocorrencia: sem isto, um toque errado contava para o pagamento adiantado (DEC-115). */
+    @EventListener
+    public void onNoShowUndone(com.ospaulos.vupth.domain.client.event.ClientNoShowUndoneEvent event) {
+        repository.deleteByAttendanceIdAndType(event.attendanceId(), com.ospaulos.vupth.domain.client.model.ClientAbsenceType.NO_SHOW);
+    }
+
     private void record(UUID clientId, UUID attendanceId, com.ospaulos.vupth.domain.client.model.ClientAbsenceType type) {
         if (clientId == null || repository.existsByAttendanceIdAndType(attendanceId, type)) {
             return;

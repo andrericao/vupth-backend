@@ -15,6 +15,10 @@ import java.time.ZoneId;
  * Hibernate era obrigado a descartar o dele normalizando para UTC (gravava 12:00-03:00 como 15:00 e
  * devolvia "15:00Z" — o bug que o front-partner reportou).</p>
  *
+ * <p><b>Fuso da loja (DEC-519):</b> cada loja tem o seu. Toda conta de uma loja usa a versao com {@link ZoneId}, com
+ * {@code Establishment.zone()} ou {@code Professional.zone()}. A versao sem fuso e o relogio da OPERACAO (Brasilia): Painel,
+ * campanhas, cobranca do app, termos e lembretes do app.</p>
+ *
  * <p>Como o dado deixou de carregar offset, toda comparacao com "agora" (e todo recorte de "hoje")
  * precisa de um fuso explicito: e este. O produto e single-timezone; o fuso vem de
  * {@code vupth.timezone} (default {@code America/Sao_Paulo}) e e injetado no boot por
@@ -28,6 +32,9 @@ public final class BusinessClock {
 
     private static volatile ZoneId zone = DEFAULT_ZONE;
 
+    /** So os testes trocam: a virada da meia-noite se testa com o relogio parado. */
+    private static volatile java.time.Clock clock = java.time.Clock.systemUTC();
+
     private BusinessClock() {
     }
 
@@ -36,18 +43,78 @@ public final class BusinessClock {
         zone = newZone != null ? newZone : DEFAULT_ZONE;
     }
 
+    /** Para o teste parar o relogio; {@code null} volta ao do sistema. */
+    public static void useClock(java.time.Clock testClock) {
+        clock = testClock != null ? testClock : java.time.Clock.systemUTC();
+    }
+
     public static ZoneId zone() {
         return zone;
     }
 
-    /** Hora de parede AGORA no fuso da loja — o que comparar com opening/closing/fixedStart. */
+    /** O fuso informado, ou o da operacao quando nao ha (profissional sem loja). */
+    public static ZoneId orDefault(ZoneId storeZone) {
+        return storeZone != null ? storeZone : zone;
+    }
+
+    /** O fuso de nome {@code id} (ex.: America/Manaus); o da operacao se o nome for nulo ou desconhecido. */
+    public static ZoneId zoneOf(String id) {
+        if (id == null || id.isBlank()) {
+            return zone;
+        }
+        try {
+            return ZoneId.of(id);
+        } catch (java.time.DateTimeException e) {
+            return zone;
+        }
+    }
+
+    public static LocalTime nowTime(ZoneId storeZone) {
+        return LocalTime.now(clock.withZone(orDefault(storeZone)));
+    }
+
+    /** O dia de hoje no fuso {@code storeZone}: vira a meia-noite de la. */
+    public static LocalDate today(ZoneId storeZone) {
+        return LocalDate.now(clock.withZone(orDefault(storeZone)));
+    }
+
+    public static LocalTime timeAt(OffsetDateTime at, ZoneId storeZone) {
+        return at.atZoneSameInstant(orDefault(storeZone)).toLocalTime();
+    }
+
+    public static LocalDate dateAt(OffsetDateTime at, ZoneId storeZone) {
+        return at.atZoneSameInstant(orDefault(storeZone)).toLocalDate();
+    }
+
+    public static OffsetDateTime at(LocalDate date, LocalTime time, ZoneId storeZone) {
+        return date.atTime(time).atZone(orDefault(storeZone)).toOffsetDateTime();
+    }
+
+    public static OffsetDateTime startOfDay(LocalDate date, ZoneId storeZone) {
+        return at(date, LocalTime.MIDNIGHT, storeZone);
+    }
+
+    public static OffsetDateTime endOfDayExclusive(LocalDate date, ZoneId storeZone) {
+        return at(date.plusDays(1), LocalTime.MIDNIGHT, storeZone);
+    }
+
+    /** O instante escrito para uma pessoa ("14:30"), na hora da loja. */
+    public static String format(OffsetDateTime at, java.time.format.DateTimeFormatter formatter, ZoneId storeZone) {
+        return at.atZoneSameInstant(orDefault(storeZone)).format(formatter);
+    }
+
+    /** Os fusos do Brasil em que o dia comeca primeiro e acaba por ultimo: a folga de uma busca que junta lojas de fusos diferentes. */
+    public static final ZoneId FIRST_DAY_ZONE = ZoneId.of("America/Noronha");
+    public static final ZoneId LAST_DAY_ZONE = ZoneId.of("America/Rio_Branco");
+
+    /** Hora de parede AGORA no fuso da operacao. */
     public static LocalTime nowTime() {
-        return LocalTime.now(zone);
+        return LocalTime.now(clock.withZone(zone));
     }
 
     /** Dia corrente no fuso da loja (o "hoje" das refeicoes: vira a meia-noite LOCAL, nao a UTC). */
     public static LocalDate today() {
-        return LocalDate.now(zone);
+        return LocalDate.now(clock.withZone(zone));
     }
 
     /** Hora de parede que o instante {@code at} representa no fuso da loja. */

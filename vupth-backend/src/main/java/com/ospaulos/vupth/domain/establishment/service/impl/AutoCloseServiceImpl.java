@@ -49,7 +49,7 @@ public class AutoCloseServiceImpl implements AutoCloseService {
     /** Atendimentos que mantem a drenagem viva (mesma lista das fatias 1/3). */
     private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
             AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
-            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED);
+            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING);
 
     /** Fila de espera propria (quem recebe o anuncio de fila fechada). */
     private static final List<AttendanceStatus> WAITING_STATUSES = List.of(
@@ -121,7 +121,7 @@ public class AutoCloseServiceImpl implements AutoCloseService {
 
             boolean autoOff = false;
             if (professional.getWorkStatus().countsAsOpen() && establishment != null) {
-                if (ClosingTimeMath.isWithin(scheduleOf(professional, establishment), now)) {
+                if (ClosingTimeMath.isWithin(scheduleOf(professional, establishment), now, establishment.zone())) {
                     // Expediente foi ESTENDIDO (closing_time mudou) — auto-correcao, nada a fechar.
                     log.info("[AutoClose] grace — professional={} de volta DENTRO do expediente; carencia limpa",
                             professional.getId());
@@ -171,7 +171,7 @@ public class AutoCloseServiceImpl implements AutoCloseService {
             // "ja" — senao o timer ficaria em busy-loop reagendando para "agora".
             OffsetDateTime candidate = isPromptDue(professional, establishment, now, horizon)
                     ? now
-                    : ClosingTimeMath.nextClosingInstant(scheduleOf(professional, establishment), now);
+                    : ClosingTimeMath.nextClosingInstant(scheduleOf(professional, establishment), now, establishment.zone());
             // Loja sem fechamento FUTURO (o de hoje ja passou e o resto da semana e 24h, fechado ou sem
             // horario): nao ha evento dela. Sem isto, o candidato nulo derrubava o laco de TODAS as lojas —
             // e com ele a troca de status de qualquer profissional (500 NPE no app, 26/09).
@@ -203,10 +203,10 @@ public class AutoCloseServiceImpl implements AutoCloseService {
             return false;
         }
         Function<LocalDate, DayHours> schedule = scheduleOf(professional, establishment);
-        if (ClosingTimeMath.isWithin(schedule, now)) {
+        if (ClosingTimeMath.isWithin(schedule, now, establishment.zone())) {
             return false;
         }
-        OffsetDateTime lastClosing = ClosingTimeMath.mostRecentClosingInstant(schedule, now);
+        OffsetDateTime lastClosing = ClosingTimeMath.mostRecentClosingInstant(schedule, now, establishment.zone());
         if (lastClosing == null) {
             return false; // sem hora de fechar na ultima semana: regra em aberto com o Andre (DEC-474)
         }

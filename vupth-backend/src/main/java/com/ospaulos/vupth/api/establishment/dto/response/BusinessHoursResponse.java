@@ -19,7 +19,9 @@ public record BusinessHoursResponse(
         boolean configured,
         List<Weekday> weekly,
         List<DateHours> exceptions,
-        List<Upcoming> upcoming
+        List<Upcoming> upcoming,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
 
     public static final int UPCOMING_DAYS = 14;
@@ -34,7 +36,7 @@ public record BusinessHoursResponse(
     public record Upcoming(LocalDate date, DayOfWeek day, boolean closed, LocalTime opens, LocalTime closes,
                            boolean exception) {}
 
-    public static BusinessHoursResponse from(BusinessHours hours, LocalDate today) {
+    public static BusinessHoursResponse from(BusinessHours hours, LocalDate today, String timeZone) {
         List<Weekday> weekly = hours.week().stream()
                 .map(w -> new Weekday(w.day(), w.hours().closed(), w.hours().opens(), w.hours().closes()))
                 .toList();
@@ -52,16 +54,17 @@ public record BusinessHoursResponse(
                         hours.hasExceptionOn(date)));
             }
         }
-        return new BusinessHoursResponse(hours.isConfigured(), weekly, exceptions, upcoming);
+        return new BusinessHoursResponse(hours.isConfigured(), weekly, exceptions, upcoming, timeZone);
     }
 
     /**
      * Agenda do profissional (agenda-do-profissional): {@code configured}, {@code weekly} e {@code exceptions}
      * sao os DELE; {@code upcoming} ja vem efetivo — a intersecao com o horario da loja, o que vale de fato.
      */
-    public static BusinessHoursResponse forProfessional(BusinessHours own, BusinessHours effective, LocalDate today) {
-        BusinessHoursResponse mine = from(own, today);
+    public static BusinessHoursResponse forProfessional(BusinessHours own, BusinessHours effective, LocalDate today,
+                                                        String timeZone) {
+        BusinessHoursResponse mine = from(own, today, timeZone);
         return new BusinessHoursResponse(mine.configured(), mine.weekly(), mine.exceptions(),
-                from(effective, today).upcoming());
+                from(effective, today, timeZone).upcoming(), timeZone);
     }
 }

@@ -100,7 +100,7 @@ public class TestAccountService {
     private static final BigDecimal DEBT = new BigDecimal("2.90");
 
     private static final List<AttendanceStatus> LIVE = List.of(AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS,
-            AttendanceStatus.PAUSED, AttendanceStatus.LATE, AttendanceStatus.INTENTION);
+            AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING, AttendanceStatus.LATE, AttendanceStatus.INTENTION);
 
     /** Uma linha esperada do Extrato, na ordem da tela (a mais nova primeiro). */
     @JsonInclude(JsonInclude.Include.NON_NULL)

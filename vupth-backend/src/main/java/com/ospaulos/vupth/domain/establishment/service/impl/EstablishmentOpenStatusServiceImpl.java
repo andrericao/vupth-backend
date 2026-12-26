@@ -109,7 +109,7 @@ public class EstablishmentOpenStatusServiceImpl implements EstablishmentOpenStat
         if (!hours.isConfigured()) {
             return;
         }
-        LocalDate today = BusinessClock.today();
+        LocalDate today = BusinessClock.today(establishment.zone());
         if (hours.hasExceptionOn(today)) {
             return;
         }
@@ -117,7 +117,7 @@ public class EstablishmentOpenStatusServiceImpl implements EstablishmentOpenStat
         if (plano == null || plano.closed() || plano.isAllDay()) {
             return;
         }
-        LocalTime agora = BusinessClock.nowTime().withSecond(0).withNano(0);
+        LocalTime agora = BusinessClock.nowTime(establishment.zone()).withSecond(0).withNano(0);
         if (!agora.isBefore(plano.closes())) {
             return;
         }

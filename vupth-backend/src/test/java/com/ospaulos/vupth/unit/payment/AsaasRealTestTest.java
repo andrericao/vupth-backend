@@ -147,6 +147,9 @@ class AsaasRealTestTest {
         user.setFirstName("Ana");
         user.setCpf(clientCpf);
         a.setClient(new Client(user));
+        BaseUser pro = new BaseUser();
+        pro.setId(UUID.randomUUID());
+        a.setProfessional(new com.ospaulos.vupth.domain.professional.model.Professional(pro));
         return a;
     }
 
@@ -161,6 +164,7 @@ class AsaasRealTestTest {
                 .thenReturn(new AsaasClient.Charge("pay_r", "PENDING", new BigDecimal("5.00"), "PIX", "https://asaas/i/r", "ref"));
         when(client.pixQrCode("pay_r")).thenReturn(new AsaasClient.PixQr("000201PIX", "img"));
         var accountsService = mock(PaymentAccountService.class);
+        when(accountsService.walletFor(any(), eq("REAL"))).thenReturn(Optional.of("wallet_r")); // DEC-413: so com a conta ativa
 
         // o REAL so vale depois dos 7 dias do aviso: o dia da conexao fica la atras
         when(settings.text(PaymentGatewayService.CONNECTED_AT)).thenReturn(java.time.OffsetDateTime.now().minusDays(10).toString());

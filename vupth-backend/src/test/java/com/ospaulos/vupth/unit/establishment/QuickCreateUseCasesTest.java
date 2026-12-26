@@ -95,6 +95,7 @@ class QuickCreateUseCasesTest {
         @Mock UserRepository userRepository;
         @Mock OwnerRepository ownerRepository;
         @Mock EstablishmentRepository establishmentRepository;
+        @Mock ProfessionalRepository professionalRepository;
 
         @InjectMocks QuickCreateEstablishmentUseCase useCase;
 

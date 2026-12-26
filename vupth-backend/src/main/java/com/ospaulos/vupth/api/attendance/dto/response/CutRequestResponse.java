@@ -52,7 +52,9 @@ public record CutRequestResponse(
 
         /** O cupom pedido junto (cupom-no-pedido-de-corte); null = sem cupom. */
         @JsonProperty("coupon_campaign_id")
-        UUID couponCampaignId
+        UUID couponCampaignId,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     public static CutRequestResponse fromEntity(CutRequest c) {
         return new CutRequestResponse(
@@ -69,7 +71,8 @@ public record CutRequestResponse(
                 c.getResultingAttendance() != null ? c.getResultingAttendance().getId() : null,
                 c.getDesiredTime(),
                 c.isAgendaRequested(),
-                c.getCouponCampaignId()
+                c.getCouponCampaignId(),
+                c.getEstablishment() != null ? c.getEstablishment().getTimeZone() : null
         );
     }
 }

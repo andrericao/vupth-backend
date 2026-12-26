@@ -15,6 +15,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.UUID;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,6 +73,21 @@ class AuthErrorCodesIntegrationTest {
                 422, "PASSWORD_TOO_LONG");
         postJson("/auth/register", "{\"email\":\"nao-e-email\",\"password\":\"SenhaBoa123\"}", 422, "VALIDATION_ERROR");
         postJson("/auth/register", "{}", 422, "VALIDATION_ERROR");
+    }
+
+    @Test
+    @DisplayName("renovar a sessao com um token desconhecido: 401 REFRESH_TOKEN_INVALID (o app manda entrar de novo)")
+    void unknownRefreshToken() throws Exception {
+        postJson("/auth/refresh", "{\"refresh_token\":\"" + UUID.randomUUID() + "\"}", 401, "REFRESH_TOKEN_INVALID");
+    }
+
+    @Test
+    @DisplayName("cliente que nao existe: 404 USER_NOT_FOUND")
+    void unknownClient() throws Exception {
+        var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(get("/clients/{id}", UUID.randomUUID()).header("Authorization", user.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
     }
 
     @Test

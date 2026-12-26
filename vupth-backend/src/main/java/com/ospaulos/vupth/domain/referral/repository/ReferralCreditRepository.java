@@ -104,14 +104,6 @@ public interface ReferralCreditRepository extends JpaRepository<ReferralCredit, 
     int markPaidBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("now") OffsetDateTime now,
                        @Param("before") OffsetDateTime before);
 
-    @Query("""
-        SELECT COALESCE(SUM(c.amount), 0) FROM ReferralCredit c
-        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.releasedAt IS NOT NULL
-          AND c.test = false AND c.createdAt < :before
-        """)
-    BigDecimal sumToPayBefore(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId,
-                              @Param("before") OffsetDateTime before);
-
     /** Os premios travados, por campanha e por pessoa, para o Andre decidir o que liberar. */
     @Query("""
         SELECT new com.ospaulos.vupth.domain.referral.repository.ReferralPayoutRow(
@@ -142,13 +134,6 @@ public interface ReferralCreditRepository extends JpaRepository<ReferralCredit, 
         """)
     int markPaid(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("now") OffsetDateTime now);
 
-    /** O que esta a pagar da pessoa na campanha (pagamento-ao-profissional). */
-    @Query("""
-        SELECT COALESCE(SUM(c.amount), 0) FROM ReferralCredit c
-        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt IS NULL AND c.releasedAt IS NOT NULL AND c.test = false
-        """)
-    BigDecimal sumToPay(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId);
-
     /** O estorno devolve ao "a pagar" os premios daquele pagamento; devolve quantos. */
     @Modifying
     @Query("UPDATE ReferralCredit c SET c.paidAt = NULL WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt = :paidAt")
@@ -161,4 +146,11 @@ public interface ReferralCreditRepository extends JpaRepository<ReferralCredit, 
     /** A bonificacao por link gerada por estes atendimentos (para os totais por conta); a lista nao pode ser vazia. */
     @Query("SELECT COALESCE(SUM(c.amount), 0) FROM ReferralCredit c WHERE c.attendanceId IN :attendanceIds AND c.test = false")
     BigDecimal sumByAttendances(@Param("attendanceIds") java.util.Collection<UUID> attendanceIds);
+
+    /** O valor exato do pagamento: a soma do que ficou marcado como pago nesta data (DEC-479). */
+    @Query("""
+        SELECT COALESCE(SUM(c.amount), 0) FROM ReferralCredit c
+        WHERE c.campaignId = :campaignId AND c.beneficiaryId = :userId AND c.paidAt = :paidAt
+        """)
+    java.math.BigDecimal sumPaidAt(@Param("campaignId") UUID campaignId, @Param("userId") UUID userId, @Param("paidAt") OffsetDateTime paidAt);
 }

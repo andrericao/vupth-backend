@@ -23,8 +23,27 @@ public record AdminCampaignFunnel(
         @JsonProperty("accounts_created") long accountsCreated,
         @JsonProperty("first_cut_done") long firstCutDone,
         @JsonProperty("redeemed") long redeemed,
-        @JsonProperty("redeemers") List<Redeemer> redeemers
+        @JsonProperty("redeemers") List<Redeemer> redeemers,
+        @JsonProperty("by_neighborhood") ByNeighborhood byNeighborhood
 ) {
+    /**
+     * funil-por-bairro (DEC-113): pessoas por bairro do endereco delas, na campanha inteira (nao segue {@code from}/{@code to}: variar o
+     * periodo isolaria uma pessoa). {@code others} soma os bairros com menos de 5 e quem nao tem endereco; nulo = nada a mostrar.
+     */
+    public record ByNeighborhood(
+            @JsonProperty("items") List<Neighborhood> items,
+            @JsonProperty("others") Long others
+    ) {
+    }
+
+    public record Neighborhood(
+            @JsonProperty("neighborhood") String neighborhood,
+            @JsonProperty("city") String city,
+            @JsonProperty("uf") String uf,
+            @JsonProperty("people") long people
+    ) {
+    }
+
     public record Redeemer(
             @JsonProperty("name") String name,
             @JsonProperty("redeemed_at") OffsetDateTime redeemedAt

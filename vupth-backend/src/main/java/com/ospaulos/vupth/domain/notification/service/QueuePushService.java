@@ -56,8 +56,9 @@ public class QueuePushService {
                 continue;
             }
             OffsetDateTime newTime = a.getScheduledTime();
-            String hhmm = newTime == null ? "" : newTime.atZoneSameInstant(com.ospaulos.vupth.domain.shared.BusinessClock.zone())
-                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+            String hhmm = newTime == null ? "" : com.ospaulos.vupth.domain.shared.BusinessClock.format(newTime,
+                    java.time.format.DateTimeFormatter.ofPattern("HH:mm"),
+                    a.getEstablishment() == null ? null : a.getEstablishment().zone());
             Map<String, Object> data = new HashMap<>();
             data.put("type", "SUDDEN_DROP");
             data.put("attendanceId", a.getId().toString());

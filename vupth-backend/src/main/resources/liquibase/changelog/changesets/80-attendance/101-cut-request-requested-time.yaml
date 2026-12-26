@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # horario-ocupado-avisa-o-cliente (DEC-515): o horario que o cliente pediu, antes de qualquer ajuste. Os ajustes somados nao passam
+  # de 10 min dele. So acrescenta: coluna anulavel; nulo nas solicitacoes de antes (vale o desired_time delas).
+  - changeSet:
+      id: 101-cut-request-requested-time
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: cut_request
+                columnName: requested_time
+      changes:
+        - addColumn:
+            tableName: cut_request
+            columns:
+              - column: {name: requested_time, type: timestamp with time zone, constraints: {nullable: true}}

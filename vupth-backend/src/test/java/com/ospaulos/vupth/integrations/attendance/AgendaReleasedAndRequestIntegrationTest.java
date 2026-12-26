@@ -102,7 +102,7 @@ class AgendaReleasedAndRequestIntegrationTest {
 
     @Test
     @Order(1)
-    @DisplayName("o pedido segura o horario: cruzou ate 10 min, ajusta o de quem pediu depois; acima disso, 409 AGENDA_SLOT_REQUESTED")
+    @DisplayName("o pedido segura o horario: cruzou ate 10 min, ajusta para depois o de quem pediu depois; acima disso, 409 AGENDA_SLOT_REQUESTED")
     void requestHoldsTheSlot() throws Exception {
         String first = id(ask(a, LocalTime.of(10, 0)));
         String second = id(ask(b, LocalTime.of(10, 20))); // cruza 10 min: vai para 10:30
@@ -110,8 +110,8 @@ class AgendaReleasedAndRequestIntegrationTest {
         assertThat(desired(first)).isEqualTo(BusinessClock.at(target, LocalTime.of(10, 0)));
         ask(c, LocalTime.of(10, 5)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AGENDA_SLOT_REQUESTED"));
-        String early = id(ask(c, LocalTime.of(9, 35))); // cruza 5 min com o das 10:00: vai para 09:30
-        assertThat(desired(early)).isEqualTo(BusinessClock.at(target, LocalTime.of(9, 30)));
+        ask(c, LocalTime.of(9, 35)).andExpect(status().isConflict()) // so caberia as 09:30: o app nunca adianta (DEC-515)
+                .andExpect(jsonPath("$.code").value("AGENDA_SLOT_REQUESTED"));
     }
 
     @Test

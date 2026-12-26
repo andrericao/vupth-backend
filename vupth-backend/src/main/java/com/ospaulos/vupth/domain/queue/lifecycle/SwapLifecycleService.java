@@ -153,7 +153,8 @@ public class SwapLifecycleService {
         if (offer.getExpiresAt() != null && !now.isBefore(offer.getExpiresAt())) {
             return Reason.TIME_UP;
         }
-        if (offer.getCreatedAt() != null && dayClosed(offer.getCreatedAt(), now)) {
+        if (offer.getCreatedAt() != null && dayClosed(offer.getCreatedAt(), now,
+                offer.getEstablishment() == null ? null : offer.getEstablishment().zone())) {
             return Reason.DAY_CLOSED;
         }
         return null;
@@ -173,8 +174,8 @@ public class SwapLifecycleService {
     }
 
     /** O pedido de fora da fila morre no fechamento do dia: a data dele, no fuso da loja, ja passou. */
-    static boolean dayClosed(OffsetDateTime createdAt, OffsetDateTime now) {
-        return BusinessClock.dateAt(createdAt).isBefore(BusinessClock.dateAt(now));
+    static boolean dayClosed(OffsetDateTime createdAt, OffsetDateTime now, java.time.ZoneId zone) {
+        return BusinessClock.dateAt(createdAt, zone).isBefore(BusinessClock.dateAt(now, zone));
     }
 
     // ─────────────────────────────────────────────────────────────

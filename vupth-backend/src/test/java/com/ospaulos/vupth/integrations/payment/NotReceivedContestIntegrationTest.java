@@ -114,6 +114,14 @@ class NotReceivedContestIntegrationTest {
                 .andExpect(status().isOk());
         mvc.perform(patch("/attendances/{id}/finish", attendanceId).header("Authorization", profToken))
                 .andExpect(status().isOk());
+        // DEC-531: o "nao recebi" vale sem o "ja paguei"; de novo, 409
+        mvc.perform(post("/attendances/{id}/payment/refuse", attendanceId).header("Authorization", profToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        // contestar-some-ao-fechar: quem abre o pagamento depois ainda ve que houve recusa
+        mvc.perform(get("/attendances/{id}/payment", attendanceId).header("Authorization", clientToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refused_at").isNotEmpty()).andExpect(jsonPath("$.claimed_at").isEmpty());
+        mvc.perform(post("/attendances/{id}/payment/refuse", attendanceId).header("Authorization", profToken))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_INVALID_STATUS"));
         intention().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_PENDING"));
 
         contest(clientToken, new MockMultipartFile("file", "comprovante.exe", "application/octet-stream", "MZ\u0090\u0000".getBytes()))
@@ -153,6 +161,7 @@ class NotReceivedContestIntegrationTest {
         mvc.perform(post("/attendances/{id}/payment/confirm", attendanceId).header("Authorization", profToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.refused_at").isEmpty())
                 .andExpect(jsonPath("$.contested").value(false));
         verify(emailSender, never()).send(anyString(), anyString(), any());
     }

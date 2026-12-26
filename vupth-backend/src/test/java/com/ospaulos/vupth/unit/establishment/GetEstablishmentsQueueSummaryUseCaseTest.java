@@ -131,7 +131,7 @@ class GetEstablishmentsQueueSummaryUseCaseTest {
         @DisplayName("uma loja quebrada sai com (null, 0) e as outras continuam na lista")
         void brokenEstablishmentDoesNotBreakTheList() {
             Attendance corrompido = mock(Attendance.class);
-            when(corrompido.getEstimatedTotalMinutes())
+            when(corrompido.getOccupiedMinutes())
                     .thenThrow(new IllegalStateException("linha corrompida"));
 
             when(professionalRepository.findWithServiceByEstablishmentIds(anyCollection()))

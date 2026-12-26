@@ -39,13 +39,15 @@ public record EstablishmentWithProfessionalsResponse(
         @JsonProperty("available_professionals")
         int availableProfessionals,
 
-        List<ProfessionalWithQueueResponse> professionals
+        List<ProfessionalWithQueueResponse> professionals,
 
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     /** A mesma loja com os profissionais trocados (foto-do-cliente). */
     public EstablishmentWithProfessionalsResponse withProfessionals(List<ProfessionalWithQueueResponse> list) {
         return new EstablishmentWithProfessionalsResponse(id, name, urlImage, services, ownerId, openStatus, isOpen,
-                totalInQueue, availableProfessionals, list);
+                totalInQueue, availableProfessionals, list, timeZone);
     }
 
     public static EstablishmentWithProfessionalsResponse fromEntity(
@@ -71,7 +73,8 @@ public record EstablishmentWithProfessionalsResponse(
                 establishment.isOpenNow(),
                 totalInQueue,
                 available,
-                professionals
+                professionals,
+                establishment.getTimeZone()
         );
     }
 }
