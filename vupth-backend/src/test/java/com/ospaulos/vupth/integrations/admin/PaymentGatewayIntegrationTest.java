@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,7 +35,10 @@ class PaymentGatewayIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired UserRepository userRepository;
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     private final Faker faker = new Faker();
+    private String secret;
 
     private String adminToken() throws Exception {
         var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
@@ -42,6 +46,45 @@ class PaymentGatewayIntegrationTest {
         base.addRole(RoleType.ADMIN);
         userRepository.save(base);
         return user.token();
+    }
+
+    /** O dono do painel com o segundo fator; {@link #secret} gera o codigo de cada mudanca. */
+    private String ownerWithTotp() throws Exception {
+        String token = adminToken();
+        secret = mapper.readTree(mvc.perform(post("/admin/auth/totp/setup").header("Authorization", token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("secret").asText();
+        return "Bearer " + mapper.readTree(mvc.perform(post("/admin/auth/totp/confirm").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + code() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("access_token").asText();
+    }
+
+    private String code() throws Exception {
+        var generator = new com.eatthepath.otp.TimeBasedOneTimePasswordGenerator();
+        return String.format("%06d", generator.generateOneTimePassword(new javax.crypto.spec.SecretKeySpec(
+                com.ospaulos.vupth.domain.admin.service.AdminTotpService.fromBase32(secret), generator.getAlgorithm()), java.time.Instant.now()));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions change(String path, String token, String body) throws Exception {
+        return mvc.perform(put(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"/admin/settings/asaas-connection,connected", "/admin/settings/debt,real"})
+    @DisplayName("so o dono muda, com o codigo no corpo: convidado do financeiro so le; sem codigo 403, errado 401, certo 200")
+    void onlyTheOwnerWithTheCode(String path, String field) throws Exception {
+        String guest = adminToken();
+        String guestId = new org.json.JSONObject(new String(java.util.Base64.getUrlDecoder().decode(guest.split("\\.")[1]))).getString("sub");
+        jdbc.update("INSERT INTO admin_permission (id, user_id, permission) VALUES (?, ?, 'FINANCE')", UUID.randomUUID(), UUID.fromString(guestId));
+        mvc.perform(get(path).header("Authorization", guest)).andExpect(status().isOk());
+        change(path, guest, "{\"" + field + "\":false}").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ADMIN_PERMISSION_DENIED"));
+
+        String owner = ownerWithTotp();
+        change(path, owner, "{\"" + field + "\":false}").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ADMIN_TOTP_CODE_REQUIRED"));
+        change(path, owner, "{\"" + field + "\":false,\"totp\":\"ERRADO\"}").andExpect(status().isUnauthorized());
+        change(path, owner, "{\"" + field + "\":false,\"totp\":\"" + code() + "\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$." + field).value(false));
     }
 
     @Test
@@ -61,17 +104,17 @@ class PaymentGatewayIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"connected\":true}"))
                 .andExpect(status().isForbidden());
 
-        String admin = adminToken();
+        String admin = ownerWithTotp();
         mvc.perform(get("/admin/settings/asaas-connection").header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.connected").value(false))
                 .andExpect(jsonPath("$.configured").value(false));
         mvc.perform(put("/admin/settings/asaas-connection").header("Authorization", admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"connected\":true}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"connected\":true,\"totp\":\"" + code() + "\"}"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ASAAS_NOT_CONFIGURED"));
         mvc.perform(put("/admin/settings/asaas-connection").header("Authorization", admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"connected\":false}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"connected\":false,\"totp\":\"" + code() + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.connected").value(false));
     }

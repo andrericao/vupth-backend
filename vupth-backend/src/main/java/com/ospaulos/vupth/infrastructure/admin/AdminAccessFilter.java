@@ -96,7 +96,7 @@ public class AdminAccessFilter extends OncePerRequestFilter {
             }
             return;
         }
-        AdminPermission required = AdminPermission.forPath(request.getRequestURI());
+        AdminPermission required = AdminPermission.forRequest(request.getMethod(), request.getRequestURI());
         Set<AdminPermission> granted = permissions.permissionsOf(adminId);
         boolean owner = granted.isEmpty();
         if (!owner && (required == null || !granted.contains(required))) {
