@@ -695,7 +695,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
         // agenda-do-profissional: dentro da loja, mas tambem dentro da agenda dele (sem agenda = a da loja).
         BusinessHours effectiveHours = BusinessHours.effective(
-                establishment.getBusinessHours(), professional.getWorkingHours());
+                establishment.getBusinessHours(), professional.getBookableHours());
         if (!effectiveHours.isWithin(BusinessClock.dateAt(desiredTime, establishment.zone()),
                 BusinessClock.timeAt(desiredTime, establishment.zone()))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
