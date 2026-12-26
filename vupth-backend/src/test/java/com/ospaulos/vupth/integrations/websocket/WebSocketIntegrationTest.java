@@ -8,6 +8,7 @@ import com.ospaulos.vupth.api.websocket.dto.QueueNotification;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.notification.service.QueuePushService;
+import com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType;
 import com.ospaulos.vupth.infrastructure.websocket.QueueWebSocketPublisher;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -31,12 +33,16 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -68,6 +74,7 @@ class WebSocketIntegrationTest {
     @SpyBean QueuePushService queuePushService;
     @Autowired EstablishmentRepository establishmentRepository;
     @Autowired ProfessionalRepository professionalRepository;
+    @Autowired JdbcTemplate jdbc;
 
     private final Faker faker = new Faker();
 
@@ -126,6 +133,20 @@ class WebSocketIntegrationTest {
         TestUserUtils.openEstablishment(establishmentRepository, establishmentId);
         TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), establishmentId, "Beto");
         TestUserUtils.startShift(professionalRepository, establishmentId);
+        String item = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, pro.token(),
+                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
+        for (int i = 0; i < 2; i++) { // dois clientes ja na fila, antes do convidado
+            var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+            mvc.perform(post("/attendances").contentType(MediaType.APPLICATION_JSON).header("Authorization", client.token())
+                            .content(mapper.writeValueAsString(Map.of("professionalId", pro.id(), "establishmentId", establishmentId,
+                                    "serviceItemIds", List.of(item), "scheduledTime", OffsetDateTime.now().toString()))))
+                    .andExpect(status().isCreated());
+        }
+        String ahead = "SELECT id, status, scheduled_time, promised_time FROM attendance WHERE professional_id = ? AND client_id IS NOT NULL"
+                + " ORDER BY scheduled_time";
+        List<Map<String, Object>> before = jdbc.queryForList(ahead, UUID.fromString(pro.id()));
+        assertThat(before).hasSize(2);
+        clearInvocations(queuePushService);
 
         StompSession session = newStompClient()
                 .connectAsync("ws://localhost:" + port + "/ws", new StompSessionHandlerAdapter() {})
@@ -155,6 +176,11 @@ class WebSocketIntegrationTest {
 
         seen.get(5, TimeUnit.SECONDS);
         verify(queuePushService, never()).notifyNextInLine(UUID.fromString(establishmentId)); // DEC-597: so a tela muda
+        // quem entrou antes segue com a mesma ordem e o mesmo horario; o convidado fica atras dos dois
+        assertThat(jdbc.queryForList(ahead, UUID.fromString(pro.id()))).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM attendance g WHERE g.professional_id = ? AND g.client_id IS NULL"
+                + " AND g.scheduled_time > ALL (SELECT c.scheduled_time FROM attendance c WHERE c.professional_id = g.professional_id"
+                + " AND c.client_id IS NOT NULL)", Integer.class, UUID.fromString(pro.id()))).isEqualTo(1);
         session.disconnect();
     }
 

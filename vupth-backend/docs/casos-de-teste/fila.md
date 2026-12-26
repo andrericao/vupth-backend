@@ -19,7 +19,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 2 | Quem entra vai para o fim, na ordem de chegada; a resposta traz a previsão do fim da fila | — | ✅ `EnqueueAtEndIntegrationTest` | — |
 | 3 | O cliente vê a fila (tamanho e espera) e o seu tempo de espera; sem token 401; inexistente 404 | — | ✅ `ClientQueueIntegrationTest` | ✅ pastas `07` e `error tests` |
 | 4 | Sem serviço: recusado; sem token: 401 | — | ✅ `AttendanceIntegrationTest` | ✅ pasta `07` |
-| 4b | O profissional põe na fila um cliente sem app: quem está com a fila aberta vê na hora, sem aviso nem push (DEC-597) | — | ✅ `WebSocketIntegrationTest` | — |
+| 4b | O profissional põe na fila um cliente sem app: quem está com a fila aberta vê na hora, sem aviso nem push; quem entrou antes segue com o mesmo lugar e horário (DEC-597) | — | ✅ `WebSocketIntegrationTest` | — |
 
 ## Duplo ingresso (#38)
 
