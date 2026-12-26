@@ -162,7 +162,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         CutRequest saved = cutRequestRepository.save(cut);
 
         notifyProfessional(saved);
-        if (firstAgendaRequest) {
+        // fechou o dia de proposito (DEC-583/585): nao pedir que ele libere a agenda
+        if (firstAgendaRequest && !professional.hasClosedAgendaOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
             notifyAgendaRelease(saved);
         }
 

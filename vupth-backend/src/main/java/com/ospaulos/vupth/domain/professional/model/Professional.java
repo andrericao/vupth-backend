@@ -317,9 +317,19 @@ public class Professional extends AbstractAggregateRoot<Professional> {
         return !hasClosedAgendaOn(date) && isAgendaOpenOn(date);
     }
 
-    /** DEC-583: ele desligou "Agenda liberada" neste dia. Ganha da loja aberta e da semana; agendar vira solicitar. */
+    /**
+     * Ele fechou este dia para clientes novos: agendar vira solicitar. Ganha da loja aberta e da semana. So agenda: o toggle "Agenda
+     * liberada" (DEC-583). Fila e agenda: o toggle da fila (DEC-585), e vale o resto do dia mesmo que ele va embora.
+     */
     public boolean hasClosedAgendaOn(java.time.LocalDate date) {
-        return date.equals(agendaClosedOn);
+        return date.equals(agendaClosedOn) || isInWithQueueClosedOn(date);
+    }
+
+    /** DEC-585: hoje, na loja, com a fila fechada. Fora nao conta: quem ainda nao chegou segue agendando pela semana dele. */
+    private boolean isInWithQueueClosedOn(java.time.LocalDate date) {
+        return operationMode != com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY
+                && Boolean.FALSE.equals(acceptingNew) && workStatus != null && workStatus.countsAsOpen()
+                && date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today(zone()));
     }
 
     /** O dia esta aberto na agenda, sem olhar o toggle: vale para quem ja agendou e muda o horario. */

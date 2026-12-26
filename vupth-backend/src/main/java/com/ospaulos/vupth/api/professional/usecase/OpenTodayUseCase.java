@@ -98,12 +98,15 @@ public class OpenTodayUseCase {
     }
 
     /**
-     * O toggle "Agenda liberada" de hoje (DEC-583). Desligar fecha so hoje e so para clientes novos: o dia passa a "solicitar" e
+     * O toggle "Agenda liberada" de hoje (DEC-583), de quem so usa agenda (DEC-585). Desligar fecha so hoje e so para clientes novos: o dia passa a "solicitar" e
      * quem ja agendou continua. Ligar desfaz isso; nao abre dia fechado (para isso, {@link #open}).
      */
     @Transactional
     public OpenTodayResponse releaseAgenda(UUID professionalId, boolean released) {
         Professional professional = load(professionalId);
+        if (professional.getOperationMode() != OperationMode.AGENDA_ONLY) {
+            throw new com.ospaulos.vupth.domain.professional.exception.AgendaToggleWithQueueException();
+        }
         professional.setAgendaClosedOn(released ? null : BusinessClock.today(professional.zone()));
         professionalRepository.save(professional);
         if (released) {

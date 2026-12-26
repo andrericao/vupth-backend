@@ -267,6 +267,14 @@ public interface EstablishmentErrors extends ErrorHandling {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_NOT_ACCEPTING_NEW");
     }
 
+    // DEC-585 — o toggle "Agenda liberada" e so de quem so usa agenda.
+    @ExceptionHandler(com.ospaulos.vupth.domain.professional.exception.AgendaToggleWithQueueException.class)
+    default ResponseEntity<ErrorResponse> handleAgendaToggleWithQueue(
+            com.ospaulos.vupth.domain.professional.exception.AgendaToggleWithQueueException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaToggleWithQueue | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_TOGGLE_WITH_QUEUE");
+    }
+
     // S1 fatia 3 — fila fechada (accepting_new=false): cliente novo nao entra na fila viva.
     @ExceptionHandler(ProfessionalNotAcceptingNewException.class)
     default ResponseEntity<ErrorResponse> handleProfessionalNotAcceptingNew(

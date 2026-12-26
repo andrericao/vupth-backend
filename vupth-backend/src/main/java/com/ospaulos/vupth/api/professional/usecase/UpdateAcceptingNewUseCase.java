@@ -56,6 +56,7 @@ public class UpdateAcceptingNewUseCase {
     private final ProfessionalRepository professionalRepository;
     private final AttendanceRepository attendanceRepository;
     private final EstablishmentOpenStatusService openStatusService;
+    private final com.ospaulos.vupth.domain.attendance.cut.service.CutRequestService cutRequestService;
 
     /** Cliente na fila no momento do fechamento (capturado na transacao, p/ o anuncio pos-commit). */
     public record WaitingClient(UUID attendanceId, UUID clientId) {}
@@ -78,7 +79,16 @@ public class UpdateAcceptingNewUseCase {
                 .orElseThrow(() -> new ProfessionalNotFoundException(userId));
 
         professional.setAcceptingNew(value);
+        boolean withQueue = professional.getOperationMode() != com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY;
+        if (withQueue) { // DEC-585: fila e agenda tem um toggle so; fechou a fila, a agenda de hoje tambem fecha para clientes novos
+            professional.setAgendaClosedOn(value ? null
+                    : com.ospaulos.vupth.domain.shared.BusinessClock.today(professional.zone()));
+        }
         professionalRepository.save(professional);
+
+        if (withQueue && value) {
+            cutRequestService.expireRequestsForOpenedDays(userId); // quem solicitou agora agenda direto
+        }
 
         boolean autoOff = false;
         List<WaitingClient> waitingClients = List.of();

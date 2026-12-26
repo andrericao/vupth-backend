@@ -226,6 +226,36 @@ class OpenTodayIntegrationTest {
         return mvc.perform(patch(TODAY).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
+    private void agendaOnly() throws Exception {
+        mvc.perform(patch("/professional/me/operation-mode").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"AGENDA_ONLY\"}")).andExpect(status().isOk());
+    }
+
+    private ResultActions queue(boolean value) throws Exception {
+        return mvc.perform(patch("/professional/me/accepting-new").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"value\":" + value + "}")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("fila e agenda (DEC-585): fechar a fila fecha a agenda de hoje para clientes novos; reabrir libera; o toggle da agenda da 409")
+    void queueToggleClosesTodaysAgenda() throws Exception {
+        open(owner, HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.agenda_released").value(true));
+        toggle(owner, "{\"agenda_released\":false}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_TOGGLE_WITH_QUEUE"));
+
+        queue(false);
+        mvc.perform(get(TODAY).header("Authorization", owner)).andExpect(jsonPath("$.agenda_released").value(false))
+                .andExpect(jsonPath("$.agenda_closed_today").value(true));
+        mvc.perform(get("/attendances/intentions/professional/{id}", ownerId))
+                .andExpect(jsonPath("$.days[0].agenda_released").value(false))
+                .andExpect(jsonPath("$.days[1].agenda_released").value(true));
+
+        mvc.perform(patch("/professional/me/status").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"WORKING\"}")).andExpect(status().isOk());
+        queue(true);
+        mvc.perform(get(TODAY).header("Authorization", owner)).andExpect(jsonPath("$.agenda_released").value(true));
+    }
+
     private ResultActions book(String client, String service, java.time.OffsetDateTime when) throws Exception {
         return mvc.perform(post("/attendances/intentions").header("Authorization", client).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"professionalId\":\"" + ownerId + "\",\"serviceItemIds\":[\"" + service + "\"],\"desiredTime\":\"" + when + "\"}"));
@@ -243,13 +273,14 @@ class OpenTodayIntegrationTest {
     @Test
     @DisplayName("toggle Agenda liberada: fecha so hoje, sem mudar o horario; ligar ou abrir hoje de novo libera (DEC-583)")
     void toggleClosesOnlyToday() throws Exception {
+        agendaOnly();
         open(owner, HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.agenda_released").value(true));
 
         toggle(owner, "{\"agenda_released\":false}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.agenda_released").value(false))
                 .andExpect(jsonPath("$.agenda_closed_today").value(true))
                 .andExpect(jsonPath("$.work_status").value("WORKING"))
-                .andExpect(jsonPath("$.accepting_new").value(true)); // a fila nao muda
+                .andExpect(jsonPath("$.accepting_new").value(false)); // o campo da fila nao muda
         mvc.perform(get("/attendances/intentions/professional/{id}", ownerId))
                 .andExpect(jsonPath("$.days[0].agenda_released").value(false))
                 .andExpect(jsonPath("$.days[0].closed").value(false))
@@ -269,6 +300,7 @@ class OpenTodayIntegrationTest {
     @Test
     @DisplayName("ligar o toggle num dia fechado nao abre o dia: para isso existe abrir hoje")
     void toggleDoesNotOpenClosedDay() throws Exception {
+        agendaOnly();
         toggle(owner, "{\"agenda_released\":true}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.agenda_released").value(false)).andExpect(jsonPath("$.closed_today").value(true));
     }

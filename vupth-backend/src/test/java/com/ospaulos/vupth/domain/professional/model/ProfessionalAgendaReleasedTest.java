@@ -102,4 +102,25 @@ class ProfessionalAgendaReleasedTest {
         assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(1)));
         assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(7)));
     }
+
+    /** DEC-585: na loja com a fila fechada, hoje vira solicitar; Fora, de manha, segue agendando pela semana; so agenda ignora a fila. */
+    @Test
+    void filaFechadaNaLojaFechaHojeParaNovos() {
+        Professional p = professional(OpenStatus.OPEN);
+        week(p, false);
+        p.setAcceptingNew(false);
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertFalse(p.isAgendaReleasedOn(TODAY));
+        assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(1)));
+
+        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY);
+        assertTrue(p.isAgendaReleasedOn(TODAY));
+
+        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.QUEUE);
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
+        assertTrue(p.isAgendaReleasedOn(TODAY));
+        p.setAcceptingNew(true);
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertTrue(p.isAgendaReleasedOn(TODAY));
+    }
 }
