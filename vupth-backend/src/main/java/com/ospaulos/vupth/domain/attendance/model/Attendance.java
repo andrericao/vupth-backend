@@ -350,6 +350,47 @@ public class Attendance implements Serializable {
     @Column(name = "last_pause_time")
     private OffsetDateTime lastPauseTime;
 
+    /** deixar-agindo (DEC-539/540): a aplicacao, que ocupa o profissional no comeco, congelada na criacao; nulo = o total. */
+    @Column(name = "application_minutes")
+    private Integer applicationMinutes;
+
+    /** A finalizacao, que ocupa o profissional no fim (DEC-555), congelada na criacao; nulo = nao tem. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "finishing_minutes")
+    private Integer finishingMinutes;
+
+    /** Preenchidos so enquanto age; o fim e lembrete, nada acontece sozinho. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "processing_started_at")
+    private OffsetDateTime processingStartedAt;
+
+    @Setter(AccessLevel.NONE)
+    @Column(name = "processing_ends_at")
+    private OffsetDateTime processingEndsAt;
+
+    /** Minutos agindo ja encerrados: nao contam como servico. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "processed_minutes")
+    private Integer processedMinutes;
+
+    @Setter(AccessLevel.NONE)
+    @Column(name = "review_count")
+    private Integer reviewCount;
+
+    /** Os minutos de servico que ja havia quando a ultima revisao, ou a finalizacao, comecou. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "service_minutes_before_review")
+    private Integer serviceMinutesBeforeReview;
+
+    /** Preenchido so durante a finalizacao (DEC-555); voltar a agir limpa. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "finishing_started_at")
+    private OffsetDateTime finishingStartedAt;
+
+    /** Em quem foi pausado por uma revisao: o atendimento revisado. */
+    @Column(name = "paused_by_review_of")
+    private java.util.UUID pausedByReviewOf;
+
     /**
      * pagamento-pix (10/10): a flag do pagamento, ao lado do {@link #status} — o cliente paga antes ou
      * depois do atendimento. Nasce {@code PENDING} na criacao ({@link #onCreate}); {@code null} nos
@@ -567,6 +608,10 @@ public class Attendance implements Serializable {
      */
     public int addServiceItems(List<ServiceItem> items) {
         int addedMinutes = 0;
+        if (this.applicationMinutes != null || hasApplication(items)) {
+            this.applicationMinutes = getOccupiedMinutes() + occupiedMinutes(items);
+            this.finishingMinutes = noneIfZero(getFinishingTotalMinutes() + finishingMinutes(items));
+        }
         BigDecimal addedValue = BigDecimal.ZERO;
         boolean splitKept = this.proReceives != null;
         BigDecimal pro = splitKept ? this.proReceives : null;
@@ -597,6 +642,8 @@ public class Attendance implements Serializable {
 
     protected void calculateEstimatedMinutes() {
         if (this.estimatedMinutes == null) {
+            this.applicationMinutes = hasApplication(this.serviceItems) ? occupiedMinutes(this.serviceItems) : null;
+            this.finishingMinutes = noneIfZero(finishingMinutes(this.serviceItems));
             this.estimatedMinutes = this.serviceItems == null ? 0 :
                     this.serviceItems.stream()
                             .filter(Objects::nonNull)
@@ -604,6 +651,27 @@ public class Attendance implements Serializable {
                                     item.getEstimatedMinutes() : 0)
                             .sum();
         }
+    }
+
+    private static Integer noneIfZero(int minutes) {
+        return minutes > 0 ? minutes : null;
+    }
+
+    public static int finishingMinutes(List<ServiceItem> items) {
+        return items == null ? 0 : items.stream().filter(Objects::nonNull)
+                .mapToInt(i -> i.getFinishingMinutes() != null ? i.getFinishingMinutes() : 0)
+                .sum();
+    }
+
+    private static boolean hasApplication(List<ServiceItem> items) {
+        return items != null && items.stream().filter(Objects::nonNull).anyMatch(i -> i.getApplicationMinutes() != null);
+    }
+
+    /** A aplicacao dos que agem mais o total dos comuns. */
+    public static int occupiedMinutes(List<ServiceItem> items) {
+        return items == null ? 0 : items.stream().filter(Objects::nonNull)
+                .mapToInt(ServiceItem::getOccupiedMinutes)
+                .sum();
     }
 
     protected void calculateTotalValue() {
@@ -626,6 +694,32 @@ public class Attendance implements Serializable {
     @Transient
     public int getEstimatedTotalMinutes() {
         return this.estimatedMinutes != null ? this.estimatedMinutes : 0;
+    }
+
+    @Transient
+    public int getFinishingTotalMinutes() {
+        return this.finishingMinutes != null ? this.finishingMinutes : 0;
+    }
+
+    /** Tudo o que toma do profissional: a aplicacao (ou o total no servico comum) mais a finalizacao. */
+    @Transient
+    public int getHandsOnMinutes() {
+        return getOccupiedMinutes() + getFinishingTotalMinutes();
+    }
+
+    /** O tempo agindo combinado: o total menos a aplicacao e a finalizacao; zero no servico comum. */
+    @Transient
+    public int getActingMinutes() {
+        return Math.max(0, getEstimatedTotalMinutes() - getOccupiedMinutes() - getFinishingTotalMinutes());
+    }
+
+    /**
+     * Quanto ocupa o profissional ao iniciar: a aplicacao, ou o total no servico comum (DEC-540). A finalizacao ocupa depois, quando o
+     * tempo agindo acaba (DEC-555).
+     */
+    @Transient
+    public int getOccupiedMinutes() {
+        return this.applicationMinutes != null ? this.applicationMinutes : getEstimatedTotalMinutes();
     }
 
     /** O que o cliente paga pelo corte: o preco cheio menos o desconto do cupom, mais o adicional do encaixe. */
@@ -665,15 +759,17 @@ public class Attendance implements Serializable {
      * Tempo de SERVICO ate {@code referenceTime}: do inicio ao fim, menos as pausas encerradas.
      * Com uma pausa em curso o servico para no instante da pausa ({@code lastPauseTime}) — o
      * tempo parado nao e servico, e o que falta nao pode diminuir enquanto ninguem e atendido.
+     * O tempo agindo (DEC-539) sai do mesmo jeito: nele o profissional esta livre.
      */
     @Transient
     public int getServiceDurationInMinutes(OffsetDateTime referenceTime) {
         if (startTime == null) return 0;
         OffsetDateTime end = endTime != null ? endTime
                 : lastPauseTime != null ? lastPauseTime
+                : processingStartedAt != null ? processingStartedAt
                 : referenceTime;
         long totalMinutes = Duration.between(startTime, end).toMinutes();
-        return (int) Math.max(totalMinutes - accumulatedPausedMinutes(), 0);
+        return (int) Math.max(totalMinutes - accumulatedPausedMinutes() - getClosedProcessedMinutes(), 0);
     }
 
     /** Pausas encerradas mais a pausa em curso, ate {@code referenceTime}. */
@@ -687,6 +783,59 @@ public class Attendance implements Serializable {
 
     private int accumulatedPausedMinutes() {
         return pausedDurationInMinutes != null ? pausedDurationInMinutes : 0;
+    }
+
+    @Transient
+    public int getClosedProcessedMinutes() {
+        return processedMinutes != null ? processedMinutes : 0;
+    }
+
+    /** Deixa agir: o tempo de servico para aqui. */
+    public void startProcessing(OffsetDateTime now, int minutes) {
+        finishingStartedAt = null;
+        processingStartedAt = now;
+        processingEndsAt = now.plusMinutes(minutes);
+        isTimerActive = false;
+        status = AttendanceStatus.PROCESSING;
+    }
+
+    /** O profissional mudou o tempo de quem esta agindo (DEC-548); o inicio fica, para o tempo agindo gravado continuar certo. */
+    public void changeProcessingEnd(OffsetDateTime endsAt) {
+        processingEndsAt = endsAt;
+    }
+
+    /** Volta para a mao do profissional. */
+    public void startReview(OffsetDateTime now) {
+        closeProcessing(now);
+        serviceMinutesBeforeReview = getServiceDurationInMinutes(now);
+        reviewCount = (reviewCount != null ? reviewCount : 0) + 1;
+        isTimerActive = true;
+        status = AttendanceStatus.IN_PROGRESS;
+    }
+
+    /** Comeca a finalizacao, de quem age ou de quem esta em revisao. Nao conta como revisao. */
+    public void startFinishing(OffsetDateTime now) {
+        closeProcessing(now);
+        serviceMinutesBeforeReview = getServiceDurationInMinutes(now);
+        finishingStartedAt = now;
+        isTimerActive = true;
+        status = AttendanceStatus.IN_PROGRESS;
+    }
+
+    /** Soma o tempo agindo em curso, se houver. */
+    public void closeProcessing(OffsetDateTime now) {
+        if (processingStartedAt != null) {
+            processedMinutes = getClosedProcessedMinutes()
+                    + (int) Math.max(Duration.between(processingStartedAt, now).toMinutes(), 0);
+            processingStartedAt = null;
+            processingEndsAt = null;
+        }
+    }
+
+    /** Em atendimento depois de ter agido: revisao ou finalizacao. As regras de uma por vez e do paralelo que volta valem nas duas. */
+    @Transient
+    public boolean isInReview() {
+        return status == AttendanceStatus.IN_PROGRESS && serviceMinutesBeforeReview != null;
     }
 
     public void pauseTimer() {
@@ -719,17 +868,23 @@ public class Attendance implements Serializable {
     @Transient
     public int getRemainingMinutes(OffsetDateTime referenceTime) {
         if (!hasStarted()) {
-            return getEstimatedTotalMinutes();
+            return getOccupiedMinutes();
         }
 
         int serviceMinutes = getServiceDurationInMinutes(referenceTime);
-        int estimated = getEstimatedTotalMinutes(); // With intervals / pause
+        if (serviceMinutesBeforeReview != null && status != AttendanceStatus.PROCESSING) {
+            // DEC-555: na revisao falta a finalizacao inteira (a segunda demao nao e reservada); so a propria finalizacao a gasta
+            int done = finishingStartedAt == null ? 0 : Math.max(0, serviceMinutes - serviceMinutesBeforeReview);
+            return Math.max(0, getFinishingTotalMinutes() - done);
+        }
+        int estimated = getOccupiedMinutes(); // With intervals / pause
 
         return Math.max(0, estimated - serviceMinutes);
     }
 
     @Transient
     public boolean hasStarted() {
-        return startTime != null && (status == AttendanceStatus.IN_PROGRESS || status == AttendanceStatus.PAUSED);
+        return startTime != null && (status == AttendanceStatus.IN_PROGRESS || status == AttendanceStatus.PAUSED
+                || status == AttendanceStatus.PROCESSING);
     }
 }

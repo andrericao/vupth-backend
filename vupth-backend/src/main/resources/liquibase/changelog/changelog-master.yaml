@@ -734,3 +734,6 @@ databaseChangeLog:
   - include:
       file: changesets/80-attendance/103-attendance-payment-not-received.yaml
       relativeToChangeLogFile: true
+  - include:
+      file: changesets/80-attendance/104-deixar-agindo.yaml
+      relativeToChangeLogFile: true

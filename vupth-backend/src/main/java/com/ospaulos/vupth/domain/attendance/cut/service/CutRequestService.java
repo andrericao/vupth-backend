@@ -33,7 +33,8 @@ public interface CutRequestService {
      * total do que o cliente pediu; se nao couber, ou so couber antes, se encerra e o cliente e avisado. Os do proprio {@code clientId} ficam. Devolve
      * quantos se encerraram.
      */
-    int closeForTakenSlot(UUID professionalId, UUID clientId, java.time.OffsetDateTime start, int minutes);
+    int closeForTakenSlot(UUID professionalId, UUID clientId, java.time.OffsetDateTime start,
+                           com.ospaulos.vupth.domain.queue.service.HandsOn handsOn);
 
     /** O servico foi apagado (DEC-507): recusa, com aviso, os pedidos pendentes com ele. Devolve quantos. */
     int refuseForRemovedService(UUID serviceItemId);

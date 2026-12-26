@@ -153,7 +153,7 @@ public class VacancyService {
                 behind = true;
                 continue;
             }
-            if (!behind || a.getClient() == null || a.isIntent() || a.getEstimatedTotalMinutes() > free
+            if (!behind || a.getClient() == null || a.isIntent() || a.getOccupiedMinutes() > free
                     || !told.add(a.getClient().getId())) {
                 continue;
             }
@@ -177,8 +177,9 @@ public class VacancyService {
         return offered.stream().anyMatch(i -> i.getServiceItemType() == type && minutes(i) <= free);
     }
 
+    /** Quanto da vaga o servico usa: so a aplicacao, no que age (DEC-540). */
     private static int minutes(ServiceItem i) {
-        return i.getEstimatedMinutes() == null ? 0 : i.getEstimatedMinutes();
+        return i.getOccupiedMinutes();
     }
 
     private int shortestService(UUID professionalId) {
@@ -289,9 +290,9 @@ public class VacancyService {
             }
             watch = watches.findByClientIdAndStatusOrderByCreatedAtDesc(clientId, VacancyWatchStatus.ACTIVE).stream()
                     .filter(w -> w.getServiceType() == item.getServiceItemType()).findFirst().orElse(null);
-            assertNoTimeConflict(clientId, v.getStartsAt(), v.getStartsAt().plusMinutes(minutes(item)));
+            assertNoTimeConflict(clientId, v.getStartsAt(), v.getStartsAt().plusMinutes(item.getEstimatedMinutes() == null ? 0 : item.getEstimatedMinutes()));
             items = List.of(item);
-        } else if (!isSource && mine.getEstimatedTotalMinutes() > free) {
+        } else if (!isSource && mine.getOccupiedMinutes() > free) {
             throw VacancyException.doesNotFit();
         }
 
@@ -338,7 +339,7 @@ public class VacancyService {
         vacancies.save(filled);
         tellLosers(filled, clientId);
         if (!isSource) {
-            int used = mine != null ? mine.getEstimatedTotalMinutes() : minutes(items.get(0));
+            int used = mine != null ? mine.getOccupiedMinutes() : minutes(items.get(0));
             reopenRemainder(filled, source, used, now);
         }
         log.info("[Vacancy] preenchida — id={} client={} attendance={} origem={}", vacancyId, clientId, attendanceId, isSource);
@@ -405,7 +406,7 @@ public class VacancyService {
     /** Tipos diferentes valem os dois, mas nao no mesmo horario: o cliente nao pode estar em dois atendimentos ao mesmo tempo. */
     private void assertNoTimeConflict(UUID clientId, OffsetDateTime from, OffsetDateTime to) {
         boolean clash = attendanceRepository.findByClient_IdAndStatusIn(clientId, List.of(AttendanceStatus.SCHEDULED,
-                        AttendanceStatus.LATE, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED)).stream()
+                        AttendanceStatus.LATE, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING)).stream()
                 .anyMatch(a -> {
                     OffsetDateTime start = a.getScheduledTime();
                     OffsetDateTime end = start == null ? null : start.plusMinutes(a.getEstimatedTotalMinutes());

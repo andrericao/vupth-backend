@@ -47,6 +47,7 @@ import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotAffiliate
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
+import com.ospaulos.vupth.domain.queue.service.HandsOn;
 import com.ospaulos.vupth.domain.queue.service.QueueUtils;
 import com.ospaulos.vupth.domain.attendance.exception.ServiceItemNotOfProfessionalException;
 import com.ospaulos.vupth.domain.serviceItem.exception.ServiceItemNotFoundException;
@@ -137,7 +138,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             AttendanceStatus.SCHEDULED,
             AttendanceStatus.LATE,
             AttendanceStatus.IN_PROGRESS,
-            AttendanceStatus.PAUSED);
+            AttendanceStatus.PAUSED,
+            AttendanceStatus.PROCESSING);
 
     // ─────────────────────────────────────────────────────────────
     // CREATE
@@ -281,11 +283,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new IllegalArgumentException("targetTime deve estar no futuro: " + targetTime);
         }
 
-        int duration = attendance.getServiceItems() == null ? 0 :
-                attendance.getServiceItems().stream()
-                        .filter(java.util.Objects::nonNull)
-                        .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0)
-                        .sum();
+        var handsOn = HandsOn.of(attendance.getServiceItems()); // DEC-540 e DEC-555
+        int duration = handsOn.application();
 
         List<Attendance> waiting = attendanceRepository
                 .findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishment.getId());
@@ -296,8 +295,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                     .filter(a -> !a.getId().equals(attendance.getId()))
                     .collect(Collectors.toList());
         }
-        int eta = QueueUtils.calculateWaitingTimeForPosition(
-                waiting, professional.getIntervals(), now, waiting.size());
+        int eta = QueueUtils.calculateWaitingTimeForPosition(waiting, now, waiting.size(), professional);
 
         if (!QueueUtils.isTargetFeasible(now, eta, targetTime)) {
             throw new TargetTimeNotFeasibleException(targetTime);
@@ -305,7 +303,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         List<QueueUtils.AgendaSlot> reserved = waiting.stream()
                 .filter(Attendance::isIntent)
-                .map(a -> new QueueUtils.AgendaSlot(a.getScheduledTime(), a.getEstimatedTotalMinutes()))
+                .flatMap(a -> HandsOn.of(a).at(a.getScheduledTime()).stream())
                 .collect(Collectors.toList());
         // Encaixe cronologico entre os ja reservados E fora das refeicoes/pausas (Client 03/07): agendar
         // 12:30 com almoco 12:00-13:00 vira 13:00 — "pos-almoco + o tempo de quem pediu antes". Repete
@@ -315,7 +313,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         boolean afterBreak = false;
         do {
             previous = slot;
-            slot = QueueUtils.assignAgendaSlot(slot, duration, reserved);
+            slot = QueueUtils.assignAgendaSlot(slot, handsOn, reserved);
             OffsetDateTime pastBreaks = QueueUtils.pushPastBreaks(slot, duration, professional.getIntervals());
             if (!pastBreaks.equals(slot)) {
                 afterBreak = true;
@@ -532,10 +530,10 @@ public class AttendanceServiceImpl implements AttendanceService {
         List<PublicAgendaResponse.Block> blocks = new java.util.ArrayList<>(
                 attendanceRepository.findIntentionsByProfessional(professionalId)
                         .stream()
-                        .map(a -> new PublicAgendaResponse.Block(
-                                a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(),
-                                a.getEstimatedTotalMinutes(), PublicAgendaResponse.INTENTION))
-                        .filter(b -> b.start() != null)
+                        .filter(a -> a.getScheduledTime() != null || a.getDesiredTime() != null)
+                        .flatMap(a -> HandsOn.of(a)
+                                .at(a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime()).stream())
+                        .map(s -> new PublicAgendaResponse.Block(s.start(), s.durationMinutes(), PublicAgendaResponse.INTENTION))
                         .toList());
         // Refeicoes e pausas (agenda-publica-com-expediente): as mesmas janelas que o encaixe pula, de hoje
         // ate o horizonte — o app deixa de oferecer o horario do almoco.
@@ -639,16 +637,18 @@ public class AttendanceServiceImpl implements AttendanceService {
         Professional professional = booked.getProfessional();
         List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 professional.getId(), booked.getEstablishment().getId());
-        OffsetDateTime cursor = now.plusMinutes(
-                professional.getCurrentAttendance().map(Attendance::getRemainingMinutes).orElse(0));
+        OffsetDateTime freeAt = now.plusMinutes(QueueUtils.busyMinutes(professional, now));
+        var finishings = QueueUtils.finishings(professional, freeAt); // DEC-555
+        OffsetDateTime cursor = finishings.drain(freeAt);
         int index = 0;
         for (Attendance ahead : waiting) {
-            OffsetDateTime end = cursor.plusMinutes(ahead.getEstimatedTotalMinutes());
+            OffsetDateTime end = cursor.plusMinutes(ahead.getOccupiedMinutes());
             boolean earlierBooking = ahead.getDesiredTime() != null && !ahead.getDesiredTime().isAfter(booked.getDesiredTime());
             if (!earlierBooking && end.isAfter(booked.getDesiredTime().plusMinutes(booked.effectiveWaitToleranceMinutes()))) {
                 break;
             }
-            cursor = end;
+            finishings.serve(ahead, cursor);
+            cursor = finishings.drain(end);
             index++;
         }
         if (index == waiting.size()) {
@@ -709,7 +709,10 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new IntentionBeforeQueueEndException(desiredTime, projectedEnd);
         }
 
-        int duration = serviceItems.stream()
+        // DEC-540 e 555: o horario reserva a aplicacao e a finalizacao; o total so vale para caber antes do fechamento
+        var handsOn = HandsOn.of(serviceItems);
+        int duration = handsOn.application();
+        int total = serviceItems.stream()
                 .filter(java.util.Objects::nonNull)
                 .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0)
                 .sum();
@@ -719,18 +722,16 @@ public class AttendanceServiceImpl implements AttendanceService {
         // SEQUENCIAIS (17:00 e 17:30) — SEM reservar posicao na fila viva (walk-ins seguem livres).
         List<Attendance> otherIntentions = attendanceRepository.findIntentionsByProfessional(professional.getId());
         // agenda-pelo-profissional (DEC-299): o horario marcado pelo profissional bloqueia o mesmo horario no app do cliente
-        OffsetDateTime desiredEnd = desiredTime.plusMinutes(duration);
         if (otherIntentions.stream()
                 .filter(a -> a.isBookedByProfessional() && !a.getId().equals(excludeIntentionId))
-                .anyMatch(a -> a.getScheduledTime().isBefore(desiredEnd)
-                        && desiredTime.isBefore(a.getScheduledTime().plusMinutes(a.getEstimatedTotalMinutes())))) {
+                .anyMatch(a -> handsOn.collides(desiredTime,
+                        HandsOn.of(a).at(a.getScheduledTime())))) {
             throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException();
         }
         List<QueueUtils.AgendaSlot> reserved = otherIntentions.stream()
                 .filter(a -> excludeIntentionId == null || !a.getId().equals(excludeIntentionId))
-                .map(a -> new QueueUtils.AgendaSlot(
-                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(),
-                        a.getEstimatedTotalMinutes()))
+                .flatMap(a -> HandsOn.of(a)
+                        .at(a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime()).stream())
                 .collect(Collectors.toList());
         // Fora das refeicoes/pausas tambem (agenda-publica-com-expediente), como a intencao de fila: agendar
         // 12:30 com almoco 12:00-13:00 estima 13:00. Repete ate estabilizar — sair da refeicao pode cair
@@ -739,12 +740,12 @@ public class AttendanceServiceImpl implements AttendanceService {
         OffsetDateTime previous;
         do {
             previous = estimatedStart;
-            estimatedStart = QueueUtils.assignAgendaSlot(estimatedStart, duration, reserved);
+            estimatedStart = QueueUtils.assignAgendaSlot(estimatedStart, handsOn, reserved);
             estimatedStart = QueueUtils.pushPastBreaks(estimatedStart, duration, professional.getIntervals());
         } while (!estimatedStart.equals(previous));
 
         // CHEIO/FULL: o fim projetado do encaixe ultrapassa o fechamento do dia pretendido? (definicao Andre)
-        if (!fitsBeforeClosing(effectiveHours, estimatedStart, duration, establishment.zone())) {
+        if (!fitsBeforeClosing(effectiveHours, estimatedStart, total, establishment.zone())) {
             throw new ProfessionalAgendaFullException(desiredTime);
         }
         return estimatedStart;
@@ -755,15 +756,15 @@ public class AttendanceServiceImpl implements AttendanceService {
         eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AgendaSlotTakenEvent(
                 attendance.getProfessional().getId(),
                 attendance.getClient() != null ? attendance.getClient().getId() : null,
-                attendance.getScheduledTime(), attendance.getEstimatedTotalMinutes()));
+                attendance.getScheduledTime(), HandsOn.of(attendance)));
     }
 
     @Override
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public List<QueueUtils.AgendaSlot> agendaSlots(UUID professionalId) {
         return attendanceRepository.findIntentionsByProfessional(professionalId).stream()
-                .map(a -> new QueueUtils.AgendaSlot(
-                        a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime(), a.getEstimatedTotalMinutes()))
+                .flatMap(a -> HandsOn.of(a)
+                        .at(a.getScheduledTime() != null ? a.getScheduledTime() : a.getDesiredTime()).stream())
                 .collect(Collectors.toList());
     }
 
@@ -780,12 +781,9 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     private OffsetDateTime projectedQueueEnd(Professional professional) {
         OffsetDateTime now = OffsetDateTime.now();
-        int currentRemaining = professional.getCurrentAttendance()
-                .map(Attendance::getRemainingMinutes)
-                .orElse(0);
+        int currentRemaining = QueueUtils.busyMinutes(professional, now);
         List<Attendance> queue = professional.getScheduledAttendances();
-        List<ProfessionalInterval> intervals = professional.getIntervals();
-        int waitMinutes = QueueUtils.calculateWaitingTimeForPosition(queue, intervals, now, queue.size());
+        int waitMinutes = QueueUtils.calculateWaitingTimeForPosition(queue, now, queue.size(), professional);
         return now.plusMinutes((long) currentRemaining + waitMinutes);
     }
 
@@ -952,14 +950,19 @@ public class AttendanceServiceImpl implements AttendanceService {
                                    UUID establishmentId) {
         OffsetDateTime now = OffsetDateTime.now();
         // previsao: fim do ultimo em espera (intencao nao consome a linha do tempo); sem ninguem, o fim do atendimento atual
-        OffsetDateTime slot = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)
-                .stream()
-                .filter(a -> !a.isIntent() && a.getScheduledTime() != null)
-                .map(a -> a.getScheduledTime().plusMinutes(a.getEstimatedMinutes()))
-                .max(java.util.Comparator.naturalOrder())
-                .orElseGet(() -> professional.getCurrentAttendance()
-                        .map(current -> now.plusMinutes(current.getRemainingMinutes()))
-                        .orElse(now));
+        OffsetDateTime freeAt = now.plusMinutes(QueueUtils.busyMinutes(professional, now));
+        var finishings = QueueUtils.finishings(professional, freeAt);
+        OffsetDateTime slot = null;
+        for (Attendance ahead : attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(professional.getId(), establishmentId)) {
+            if (ahead.isIntent() || ahead.getScheduledTime() == null) {
+                continue;
+            }
+            finishings.drain(ahead.getScheduledTime()); // as que ja cabiam antes dele estao na previsao dele
+            finishings.serve(ahead, ahead.getScheduledTime());
+            OffsetDateTime end = ahead.getScheduledTime().plusMinutes(ahead.getOccupiedMinutes());
+            slot = slot == null || end.isAfter(slot) ? end : slot;
+        }
+        slot = finishings.drain(slot != null ? slot : freeAt); // DEC-555: as que vencem ate la vem antes dele
         if (slot.isBefore(now)) {
             slot = now;
         }
@@ -1071,6 +1074,7 @@ public class AttendanceServiceImpl implements AttendanceService {
             attendance.resumeTimer();
         }
 
+        attendance.closeProcessing(OffsetDateTime.now()); // DEC-539: finalizar sem revisar
         attendance.setEndTime(OffsetDateTime.now());
         attendance.setIsTimerActive(false);
         attendance.setStatus(AttendanceStatus.FINISHED);
@@ -1079,6 +1083,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setDurationInMinutes(attendance.getServiceDurationInMinutes());
 
         com.ospaulos.vupth.domain.attendance.model.Attendance saved = attendanceRepository.save(attendance);
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.release(attendanceRepository, saved.getId());
         // Bonificacao por link (BAK-9): o credito do cliente indicado sai depois do commit, sem atrasar o "Finalizar"
         eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AttendanceFinishedEvent(saved.getId()));
 
@@ -1441,9 +1446,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         // ...e nenhuma intencao (agenda) pode comecar antes do novo fim da fila.
-        int addedMinutes = added.stream()
-                .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0)
-                .sum();
+        int addedMinutes = Attendance.occupiedMinutes(added);
         OffsetDateTime newEnd = projectedQueueEnd(professional).plusMinutes(addedMinutes);
         boolean intentionAhead = attendanceRepository.findIntentionsByProfessional(professional.getId()).stream()
                 .anyMatch(i -> i.getDesiredTime() != null && i.getDesiredTime().isBefore(newEnd));
@@ -1599,15 +1602,18 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (status != AttendanceStatus.SCHEDULED
                 && status != AttendanceStatus.LATE
                 && status != AttendanceStatus.IN_PROGRESS
-                && status != AttendanceStatus.PAUSED) {
+                && status != AttendanceStatus.PAUSED
+                && status != AttendanceStatus.PROCESSING) {
             throw new AttendanceInvalidStatusException(status, AttendanceStatus.SCHEDULED);
         }
 
         // Quem tirou foi o PROFISSIONAL: REMOVED, nao CANCELLED (18/09). O cliente desistindo
         // continua CANCELLED — e a distincao que o app precisa para contar a historia certa.
         attendance.setLeftPosition(attendanceRepository.waitingPositionOf(attendance)); // guardar-dados-do-painel
+        attendance.closeProcessing(OffsetDateTime.now());
         attendance.setStatus(AttendanceStatus.REMOVED);
         Attendance saved = attendanceRepository.save(attendance);
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.release(attendanceRepository, saved.getId());
 
         String clientName = attendance.getClient() != null
                 ? attendance.getClient().getFirstName()
@@ -1713,7 +1719,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     public Object buildAttendanceResponse(com.ospaulos.vupth.domain.attendance.model.Attendance attendance) {
         if (attendance.getStatus() == AttendanceStatus.IN_PROGRESS ||
-                attendance.getStatus() == AttendanceStatus.PAUSED) {
+                attendance.getStatus() == AttendanceStatus.PAUSED ||
+                attendance.getStatus() == AttendanceStatus.PROCESSING) {
             return buildAttendanceInProgressResponse(attendance);
         }
         return buildAttendanceInQueueResponse(attendance);
@@ -1784,7 +1791,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         int totalElapsedMinutes = (int) Duration.between(startTime, endTime).toMinutes();
         int pausedMinutes = attendance.getPausedDurationInMinutes() != null
                 ? attendance.getPausedDurationInMinutes() : 0;
-        int elapsedOnlyServiceMinutes = Math.max(0, totalElapsedMinutes - pausedMinutes);
+        int elapsedOnlyServiceMinutes = Math.max(0, totalElapsedMinutes - pausedMinutes - attendance.getClosedProcessedMinutes());
         int estimatedMinutes = attendance.getEstimatedTotalMinutes();
         int remainingMinutes = 0; // finished — no time remaining
 
@@ -2043,7 +2050,11 @@ public class AttendanceServiceImpl implements AttendanceService {
                 : OffsetDateTime.of(2100, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
 
         List<Attendance> attendances = attendanceRepository.findByClientFilters(
-                clientId, status, from, to).stream().filter(a -> isInStoreDays(a, dateFrom, dateTo)).toList();
+                clientId, status == AttendanceStatus.IN_PROGRESS ? null : status, from, to).stream()
+                // DEC-545: para o cliente, quem esta com o produto agindo esta em atendimento
+                .filter(a -> status != AttendanceStatus.IN_PROGRESS || a.getStatus() == AttendanceStatus.IN_PROGRESS
+                        || a.getStatus() == AttendanceStatus.PROCESSING)
+                .filter(a -> isInStoreDays(a, dateFrom, dateTo)).toList();
 
         // D4: o relatorio mostra as multas que cada atendimento carrega, com a origem de cada uma.
         Map<UUID, List<com.ospaulos.vupth.api.client.dto.response.PenaltyChargeResponse>> penalties =

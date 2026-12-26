@@ -183,7 +183,7 @@ public class QueueSwapServiceImpl implements QueueSwapService {
                 .stream()
                 // DEC-282: mudar o servico nao encerra o pedido; quem o recebe so o ve com duracao compativel (D14)
                 .filter(s -> isProposer(s, clientId) || SwapDurationRule.compatible(
-                        s.getProposer().getEstimatedTotalMinutes(), s.getTarget().getEstimatedTotalMinutes()))
+                        s.getProposer().getHandsOnMinutes(), s.getTarget().getHandsOnMinutes()))
                 .map(SwapRequestResponse::from)
                 .toList();
     }
@@ -226,8 +226,8 @@ public class QueueSwapServiceImpl implements QueueSwapService {
 
     /** D14: ate 10 min de diferenca entre as duracoes estimadas dos dois atendimentos. */
     private void assertDurationCompatible(Attendance a, Attendance b) {
-        int minutesA = a.getEstimatedTotalMinutes();
-        int minutesB = b.getEstimatedTotalMinutes();
+        int minutesA = a.getHandsOnMinutes();
+        int minutesB = b.getHandsOnMinutes();
         if (!SwapDurationRule.compatible(minutesA, minutesB)) {
             throw new SwapDurationIncompatibleException(minutesA, minutesB);
         }

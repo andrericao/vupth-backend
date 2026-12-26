@@ -250,7 +250,7 @@ class FitInRequestServiceTest {
         stored(created);
         item.setEstimatedMinutes(30);
         Attendance a = mock(Attendance.class);
-        when(a.getEstimatedTotalMinutes()).thenReturn(30);
+        when(a.getOccupiedMinutes()).thenReturn(30);
         when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any()))
                 .thenReturn(List.of(a, a, a, a, a, a));
 
@@ -278,12 +278,12 @@ class FitInRequestServiceTest {
         item.setEstimatedMinutes(30);
         client.getBaseUser().setFirstName("Rafa");
         Attendance ahead = mock(Attendance.class);
-        when(ahead.getEstimatedTotalMinutes()).thenReturn(20);
+        when(ahead.getOccupiedMinutes()).thenReturn(20);
         Attendance edu = mock(Attendance.class);
-        when(edu.getEstimatedTotalMinutes()).thenReturn(30);
+        when(edu.getOccupiedMinutes()).thenReturn(30);
         when(edu.getClient()).thenReturn(client);
         Attendance guest = mock(Attendance.class);
-        when(guest.getEstimatedTotalMinutes()).thenReturn(30);
+        when(guest.getOccupiedMinutes()).thenReturn(30);
         when(guest.getGuestName()).thenReturn("Edu");
         when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any()))
                 .thenReturn(List.of(ahead, ahead, ahead, ahead, edu, guest));
@@ -350,7 +350,7 @@ class FitInRequestServiceTest {
         assertThat(inTime.passesClosing()).isFalse();
 
         Attendance long1 = mock(Attendance.class);
-        when(long1.getEstimatedTotalMinutes()).thenReturn(60);
+        when(long1.getOccupiedMinutes()).thenReturn(60);
         when(attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(any(), any())).thenReturn(List.of(long1));
         assertThat(service.support(created.id(), professionalId).passesClosing()).as("10:00 + 60 + 30 = 11:30").isTrue();
     }

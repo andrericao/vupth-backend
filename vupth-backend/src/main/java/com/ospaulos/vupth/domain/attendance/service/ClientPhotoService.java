@@ -49,8 +49,10 @@ public class ClientPhotoService {
         }
         Map<UUID, String> photos = photosOf(professionals.stream()
                 .filter(p -> owner || viewerId.equals(p.id()))
-                .flatMap(p -> Stream.concat(Stream.ofNullable(p.currentAttendance()),
-                        p.waitingList() == null ? Stream.<AttendanceInQueueResponse>empty() : p.waitingList().stream()))
+                .flatMap(p -> Stream.of(Stream.ofNullable(p.currentAttendance()), Stream.ofNullable(p.pausedAttendance()),
+                        p.processingList().stream(),
+                        p.waitingList() == null ? Stream.<AttendanceInQueueResponse>empty() : p.waitingList().stream())
+                        .flatMap(java.util.function.Function.identity()))
                 .toList());
         List<ProfessionalWithQueueResponse> result = new ArrayList<>();
         for (ProfessionalWithQueueResponse p : professionals) {
@@ -58,7 +60,8 @@ public class ClientPhotoService {
                 result.add(p);
                 continue;
             }
-            result.add(p.withAttendances(fill(p.currentAttendance(), photos), fill(p.waitingList(), photos)));
+            result.add(p.withAttendances(fill(p.currentAttendance(), photos), fill(p.waitingList(), photos))
+                    .withProcessing(fill(p.processingList(), photos), fill(p.pausedAttendance(), photos)));
         }
         return snapshot.withProfessionals(result);
     }

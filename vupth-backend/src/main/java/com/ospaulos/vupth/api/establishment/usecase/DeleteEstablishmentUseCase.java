@@ -44,7 +44,7 @@ public class DeleteEstablishmentUseCase {
     static final String REMOVED_TYPE = "ESTABLISHMENT_REMOVED";
 
     private static final List<AttendanceStatus> LIVE = List.of(
-            AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED,
+            AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING,
             AttendanceStatus.LATE, AttendanceStatus.INTENTION);
 
     private final EstablishmentRepository establishmentRepository;

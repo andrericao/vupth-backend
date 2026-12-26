@@ -286,7 +286,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         // D14: ate 10 min de diferenca de duracao — senao a troca empurra todo mundo de tras.
         // DEC-294: o vizinho (indice ±1) troca com qualquer duracao — so os dois se movem, ninguem mais e afetado.
         int requesterMinutes = requesterMinutes(offer);
-        int callerMinutes = callerAttendance.getEstimatedTotalMinutes();
+        int callerMinutes = callerAttendance.getHandsOnMinutes();
         if (!isNeighbor(offer, callerPos, queue) && !SwapDurationRule.compatible(requesterMinutes, callerMinutes)) {
             throw new SwapDurationIncompatibleException(requesterMinutes, callerMinutes);
         }
@@ -533,7 +533,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
         }
         Attendance last = queue.waiting().get(queue.waiting().size() - 1);
         return last.getScheduledTime() == null ? null
-                : last.getScheduledTime().plusMinutes(last.getEstimatedTotalMinutes());
+                : last.getScheduledTime().plusMinutes(last.getOccupiedMinutes());
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -574,7 +574,7 @@ public class SwapOfferServiceImpl implements SwapOfferService {
     private boolean canSee(SwapOffer offer, Attendance caller, int callerPos, QueueSnapshot queue) {
         return isEligible(offer, callerPos, queue)
                 && (isNeighbor(offer, callerPos, queue)
-                    || SwapDurationRule.compatible(requesterMinutes(offer), caller.getEstimatedTotalMinutes()));
+                    || SwapDurationRule.compatible(requesterMinutes(offer), caller.getHandsOnMinutes()));
     }
 
     /** Lugares sequenciais: quem pediu esta na fila e o caller esta logo antes ou logo depois dele. */
@@ -609,11 +609,9 @@ public class SwapOfferServiceImpl implements SwapOfferService {
      */
     private static int requesterMinutes(SwapOffer offer) {
         if (offer.isFromQueue()) {
-            return offer.getRequesterAttendance().getEstimatedTotalMinutes();
+            return offer.getRequesterAttendance().getHandsOnMinutes();
         }
-        return offer.getServiceItems() == null ? 0 : offer.getServiceItems().stream()
-                .mapToInt(item -> item.getEstimatedMinutes() != null ? item.getEstimatedMinutes() : 0)
-                .sum();
+        return Attendance.occupiedMinutes(offer.getServiceItems()) + Attendance.finishingMinutes(offer.getServiceItems());
     }
 
     /**

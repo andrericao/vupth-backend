@@ -49,7 +49,7 @@ public class AutoCloseServiceImpl implements AutoCloseService {
     /** Atendimentos que mantem a drenagem viva (mesma lista das fatias 1/3). */
     private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
             AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
-            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED);
+            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING);
 
     /** Fila de espera propria (quem recebe o anuncio de fila fechada). */
     private static final List<AttendanceStatus> WAITING_STATUSES = List.of(

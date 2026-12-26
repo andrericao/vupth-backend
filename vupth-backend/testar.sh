@@ -8,6 +8,7 @@
 #   bash testar.sh --so-contas          # so as contas (DEC-408): sobe o backend e roda postman/contas.collection.json
 #   bash testar.sh --so-essencial       # so o teste de fumaca (DEC-157): sobe o backend e roda postman/essencial.collection.json
 #   bash testar.sh --so-codigo          # so o codigo de inicio com a chave ligada (DEC-434): postman/codigo-de-inicio.collection.json
+#   bash testar.sh --so-agindo          # so o deixar agindo com a chave ligada (DEC-539): postman/deixar-agindo.collection.json
 #
 # Falhou: o log vai para .logs-teste/<AAAA-MM-DD_HHMMSS>_<mvn|newman>_FALHA.txt — o hook do vupth-docs
 # le essa pasta e acorda a sessao do Backend. Verde: apaga as falhas antigas do mesmo tipo.
@@ -20,8 +21,8 @@ cd "$(dirname "$0")"
 # Os logs voltam para a pasta de origem. VUPTH_TESTAR_PASTA=1 testa a pasta como esta.
 if [[ -z "${VUPTH_TESTAR_COPIA:-}" && "${VUPTH_TESTAR_PASTA:-0}" != 1 ]]; then
   ORIGEM=$(pwd)
-  COPIA=$(mktemp -d /tmp/vupth-copia-limpa.XXXXXX)
-  git checkout-index -a --prefix="$COPIA/" || { echo "nao deu para copiar o indice do Git"; exit 1; }
+  COPIA=$(mktemp -d "${TMPDIR:-/tmp}/vupth-copia-limpa.XXXXXX") || exit 1 # o /tmp tem cota e enche com o cache dos fronts
+  git checkout-index -a --prefix="$COPIA/" || { echo "nao deu para copiar o indice do Git"; rm -rf "$COPIA"; exit 1; }
   RAIZ=$(git rev-parse --show-prefix)
   # as chaves JWT nao vao ao Git (o CI as restaura de secrets): so elas entram na copia, nada mais
   mkdir -p "$COPIA/${RAIZ}src/main/resources/keys"
@@ -49,14 +50,18 @@ mkdir -p "$LOGS"
 # falhando — a memoria volta para a proxima equipe. Os que ja estavam de pe antes ficam.
 # Volumes e imagem (31/10, ajuste do Andre): nada novo por rodada. O Postgres de teste usa o volume fixo
 # vupth_pg_teste e o compose da copia limpa usa o projeto fixo vupth-teste (reaproveita imagem, cache e volume).
-# Os conteineres saem sem -v (o volume fixo fica de proposito); nunca docker volume prune.
+# Os conteineres saem com -v, que so leva o volume anonimo deles: os volumes com nome (teste e dev) ficam; nunca docker volume prune.
+# Cache de build (25/12, pedido do Andre): ele crescia a cada rodada e encheu o disco do PC (48 GB). Sai no fim, com a imagem velha
+# que a rodada substituiu; o proximo build baixa as dependencias de novo e demora mais.
 export COMPOSE_PROJECT_NAME=vupth-teste
 CONTEINERES=(vupth_postgres_test vupth_postgres_dev vupth_backend_dev)
 JA_DE_PE=$(docker ps --format '{{.Names}}' 2>/dev/null)
 derrubar() {
   for c in "${CONTEINERES[@]}"; do
-    grep -qx "$c" <<<"$JA_DE_PE" || docker rm -f "$c" >/dev/null 2>&1
+    grep -qx "$c" <<<"$JA_DE_PE" || docker rm -fv "$c" >/dev/null 2>&1
   done
+  docker builder prune -af >/dev/null 2>&1
+  docker image prune -f --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" >/dev/null 2>&1
 }
 trap derrubar EXIT
 trap 'exit 130' INT TERM
@@ -65,12 +70,14 @@ NEWMAN=1
 ESSENCIAL=0
 CONTAS=0
 CODIGO=0
+AGINDO=0
 MVN_ARGS=()
 for a in "$@"; do
   if [[ "$a" == "--sem-newman" ]]; then NEWMAN=0
   elif [[ "$a" == "--so-essencial" ]]; then ESSENCIAL=1   # so a fumaca (DEC-157): sem mvn, sem a colecao completa
   elif [[ "$a" == "--so-contas" ]]; then CONTAS=1
   elif [[ "$a" == "--so-codigo" ]]; then CODIGO=1
+  elif [[ "$a" == "--so-agindo" ]]; then AGINDO=1
   else MVN_ARGS+=("$a"); fi
 done
 
@@ -94,7 +101,7 @@ passou() {
   echo "✅ $1 verde"
 }
 
-if (( ! ESSENCIAL && ! CONTAS && ! CODIGO )); then
+if (( ! ESSENCIAL && ! CONTAS && ! CODIGO && ! AGINDO )); then
 # --- 1. mvn test (o banco de teste e o container vupth_postgres_test, na 5432) ---
 # testar-sem-banco (10/10): o container pode nao existir no PC (so o vupth_postgres_dev, na 5433). Sem ele,
 # o mvn caia em "Connection to localhost:5432 refused" e o log parecia falha de codigo. Agora o script cria o
@@ -174,7 +181,7 @@ fi
 
 (( NEWMAN )) || exit 0
 
-(( CONTAS || CODIGO )) || banco_vivo || caiu mvn newman
+(( CONTAS || CODIGO || AGINDO )) || banco_vivo || caiu mvn newman
 # --- 2. newman local: refaz a imagem do backend_dev com o codigo da pasta e espera o readiness ---
 docker compose -f docker-compose.dev.yml -f docker-compose.contas.yml up -d --build backend || { echo "❌ docker compose nao subiu o backend_dev"; exit 1; }
 
@@ -219,6 +226,20 @@ contas() {
 }
 (( CONTAS )) && { contas; exit 0; }
 
+# --- 5b. deixar agindo com a chave ligada no banco do testar.sh (DEC-539); a regressao roda com ela desligada.
+agindo() {
+  local tmp ok chave=(docker exec -i vupth_postgres_dev psql -q -v ON_ERROR_STOP=1 -U postgres -d vupth_db_dev)
+  tmp=$(mktemp)
+  "${chave[@]}" -v ligada=true < scripts/deixar-agindo-chave.sql >"$tmp" 2>&1 || falhou agindo "$tmp"
+  newman run postman/deixar-agindo.collection.json --env-var "base_url=http://localhost:8080" --reporters cli 2>&1 | tee "$tmp"
+  ok=${PIPESTATUS[0]}
+  "${chave[@]}" -v ligada=false < scripts/deixar-agindo-chave.sql
+  [[ $ok -eq 0 ]] || falhou agindo "$tmp"
+  rm -f "$tmp"
+  passou agindo
+}
+(( AGINDO )) && { agindo; exit 0; }
+
 # --- 6. codigo de inicio com a chave ligada (DEC-434/435): reinicia o backend_dev com VUPTH_STARTCODE_REQUIRED=true.
 # Roda por ultimo: a regressao acima prova a chave desligada, e o conteiner sai no fim (derrubar).
 codigo() {
@@ -261,4 +282,5 @@ newman run postman/collection.json --env-var "base_url=http://localhost:8080" --
 rm -f "$tmp"
 passou newman
 contas
+agindo
 codigo
