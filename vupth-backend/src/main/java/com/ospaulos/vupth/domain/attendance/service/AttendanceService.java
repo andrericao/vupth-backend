@@ -276,4 +276,10 @@ public interface AttendanceService {
             LocalDate dateFrom,
             LocalDate dateTo,
             com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage page);
+
+    /** Os horarios ja ocupados na agenda deste profissional (DEC-515). */
+    List<com.ospaulos.vupth.domain.queue.service.QueueUtils.AgendaSlot> agendaSlots(UUID professionalId);
+
+    /** O horario comeca com a loja aberta e termina antes de ela fechar? */
+    boolean fitsStoreHours(Establishment establishment, java.time.OffsetDateTime start, int minutes);
 }

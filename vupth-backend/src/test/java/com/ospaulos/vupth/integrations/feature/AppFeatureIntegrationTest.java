@@ -253,7 +253,18 @@ class AppFeatureIntegrationTest {
                 .andExpect(jsonPath("$.breakdown.net_to_professional").value(7.10));
         mvc.perform(get("/professional/me/reports").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.netRevenue").value(30.00))
-                .andExpect(jsonPath("$.cuts[0].receives").value(30.00));
+                .andExpect(jsonPath("$.cuts[0].receives").value(30.00))
+                // DEC-479: 22,90 = 30,00 + 1,99 + 0,66 + 0,25 - 10,00
+                .andExpect(jsonPath("$.cuts[0].parcels.client_total").value(22.90))
+                .andExpect(jsonPath("$.cuts[0].parcels.receives").value(30.00))
+                .andExpect(jsonPath("$.cuts[0].parcels.gateway_fee").value(1.99))
+                .andExpect(jsonPath("$.cuts[0].parcels.app_fee").value(0.66))
+                .andExpect(jsonPath("$.cuts[0].parcels.rounding_fee").value(0.25))
+                .andExpect(jsonPath("$.cuts[0].parcels.discount").value(10.00))
+                .andExpect(jsonPath("$.parcels_total.client_total").value(22.90))
+                .andExpect(jsonPath("$.parcels_paid_total.client_total").isNumber())
+                .andExpect(jsonPath("$.debt_total").isNumber())
+                .andExpect(jsonPath("$.abated_total").value(0));
 
         // desligou: depois do proximo corte o modal volta
         org.mockito.Mockito.doReturn(false).when(gateway).connected();
@@ -268,7 +279,9 @@ class AppFeatureIntegrationTest {
         mvc.perform(get("/professional/me/reports").header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.netRevenue").value(32.90))
                 .andExpect(jsonPath("$.cuts[0].receives").value(32.90))
-                .andExpect(jsonPath("$.cuts[0].breakdown.app_pays").value(10.00));
+                .andExpect(jsonPath("$.cuts[0].breakdown.app_pays").value(10.00))
+                .andExpect(jsonPath("$.parcels_total.receives").value(32.90))
+                .andExpect(jsonPath("$.parcels_total.app_fee").value(0));
         mvc.perform(get("/establishment/{id}/reports", establishmentId).header("Authorization", pro.token()))
                 .andExpect(jsonPath("$.netRevenue").value(32.90))
                 .andExpect(jsonPath("$.professionals[0].netRevenue").value(32.90));

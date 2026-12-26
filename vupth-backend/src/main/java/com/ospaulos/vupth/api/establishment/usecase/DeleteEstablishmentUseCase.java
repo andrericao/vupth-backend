@@ -44,7 +44,7 @@ public class DeleteEstablishmentUseCase {
     static final String REMOVED_TYPE = "ESTABLISHMENT_REMOVED";
 
     private static final List<AttendanceStatus> LIVE = List.of(
-            AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED,
+            AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING,
             AttendanceStatus.LATE, AttendanceStatus.INTENTION);
 
     private final EstablishmentRepository establishmentRepository;
@@ -68,7 +68,7 @@ public class DeleteEstablishmentUseCase {
         if (!passwordEncoder.matches(currentPassword, owner.getPassword())) {
             throw new InvalidCurrentPasswordException();
         }
-        assertNothingBlocks(establishmentId, ownerId);
+        assertNothingBlocks(establishmentId, ownerId, establishment.zone());
 
         // so o dono pode estar vinculado agora (DEC-173): ele sai da loja e segue como profissional sem loja
         for (Professional professional : professionalRepository.findByEstablishmentId(establishmentId)) {
@@ -86,7 +86,7 @@ public class DeleteEstablishmentUseCase {
      * DEC-173: 409 com a lista de tudo que impede, em vez de desvincular os profissionais sozinho. Profissionais alem do dono; fila
      * ativa (em curso, pausado, atrasado ou na fila de hoje); agendamento futuro (marcado para depois de hoje).
      */
-    private void assertNothingBlocks(UUID establishmentId, UUID ownerId) {
+    private void assertNothingBlocks(UUID establishmentId, UUID ownerId, java.time.ZoneId zone) {
         List<EstablishmentDeleteBlockedException.Blocker> blockers = new java.util.ArrayList<>();
 
         List<EstablishmentDeleteBlockedException.Item> others = professionalRepository.findByEstablishmentId(establishmentId).stream()
@@ -99,7 +99,7 @@ public class DeleteEstablishmentUseCase {
         }
 
         java.time.OffsetDateTime endOfToday = com.ospaulos.vupth.domain.shared.BusinessClock.endOfDayExclusive(
-                com.ospaulos.vupth.domain.shared.BusinessClock.today());
+                com.ospaulos.vupth.domain.shared.BusinessClock.today(zone), zone);
         List<EstablishmentDeleteBlockedException.Item> active = new java.util.ArrayList<>();
         List<EstablishmentDeleteBlockedException.Item> future = new java.util.ArrayList<>();
         for (var a : attendanceRepository.findByEstablishment_IdAndStatusIn(establishmentId, LIVE)) {

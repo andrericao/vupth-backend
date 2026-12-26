@@ -35,7 +35,9 @@ public record SwapOfferResponse(
         OffsetDateTime offeredTime,
         OffsetDateTime expiresAt,
         boolean mine,
-        Integer arrivalNoticeMinutes
+        Integer arrivalNoticeMinutes,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     /** Sem fila em maos: dentro da fila, a previsao do solicitante; de fora, sem horario. */
     public static SwapOfferResponse from(SwapOffer o) {
@@ -68,7 +70,8 @@ public record SwapOfferResponse(
                 offeredTime,
                 o.getExpiresAt(),
                 mine,
-                mine ? null : arrivalNoticeMinutes
+                mine ? null : arrivalNoticeMinutes,
+                o.getEstablishment() != null ? o.getEstablishment().getTimeZone() : null
         );
     }
 }

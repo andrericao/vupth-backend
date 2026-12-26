@@ -67,6 +67,7 @@ public class ProfessionalBookingService {
     private final ClientRepository clientRepository;
     private final TestRunService testRunService;
     private final ClientAbsenceService clientAbsenceService;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @Autowired(required = false)
     private CpfLock cpfLock;
@@ -119,12 +120,11 @@ public class ProfessionalBookingService {
             }
         }
         ServiceItemNotFoundException.rejectRemoved(serviceItems);
-        int duration = serviceItems.stream()
-                .mapToInt(i -> i.getEstimatedMinutes() != null ? i.getEstimatedMinutes() : 0).sum();
+        var handsOn = com.ospaulos.vupth.domain.queue.service.HandsOn.of(serviceItems); // DEC-540 e DEC-555
 
         professionalRepository.lockById(professionalId); // a checagem do conflito e a gravacao viram uma coisa so
         if (!request.confirmConflict()) {
-            List<Conflict> conflicts = conflicts(professional, establishment, desired, duration);
+            List<Conflict> conflicts = conflicts(professional, establishment, desired, handsOn);
             if (!conflicts.isEmpty()) {
                 throw new AgendaConflictException(conflicts);
             }
@@ -146,6 +146,9 @@ public class ProfessionalBookingService {
         attendance.setPrepayRequired(client != null && !attendance.isTest()
                 && clientAbsenceService.prepayRequired(client.getId()));
         Attendance saved = attendanceRepository.save(attendance);
+        // DEC-515: as solicitacoes de outras pessoas para este horario se ajustam (ate 10 min) ou se encerram com aviso
+        eventPublisher.publishEvent(new com.ospaulos.vupth.domain.attendance.event.AgendaSlotTakenEvent(
+                professionalId, client != null ? client.getId() : null, desired, handsOn));
         log.info("[Booking] profissional={} agendou id={} para {}", professionalId, saved.getId(), desired);
         return IntentionResponse.fromEntity(saved, desired);
     }
@@ -189,23 +192,21 @@ public class ProfessionalBookingService {
     }
 
     private List<Conflict> conflicts(Professional professional, Establishment establishment,
-                                     OffsetDateTime start, int duration) {
+                                     OffsetDateTime start, com.ospaulos.vupth.domain.queue.service.HandsOn handsOn) {
         List<Conflict> found = new ArrayList<>();
-        OffsetDateTime end = start.plusMinutes(duration);
         for (Attendance other : attendanceRepository.findIntentionsByProfessional(professional.getId())) {
             OffsetDateTime otherStart = other.getScheduledTime();
-            int otherDuration = other.getEstimatedTotalMinutes();
-            if (otherStart.isBefore(end) && start.isBefore(otherStart.plusMinutes(otherDuration))) {
-                found.add(new Conflict(AgendaConflictException.Type.APPOINTMENT, otherStart, otherDuration,
+            if (handsOn.collides(start, com.ospaulos.vupth.domain.queue.service.HandsOn.of(other).at(otherStart))) {
+                found.add(new Conflict(AgendaConflictException.Type.APPOINTMENT, otherStart, other.getOccupiedMinutes(),
                         other.getClient() != null ? other.getClient().getFirstName() : other.getGuestName()));
             }
         }
-        if (!QueueUtils.pushPastBreaks(start, duration, professional.getIntervals()).equals(start)) {
+        if (!QueueUtils.pushPastBreaks(start, handsOn.application(), professional.getIntervals()).equals(start)) {
             found.add(new Conflict(AgendaConflictException.Type.BREAK, null, null, null));
         }
         BusinessHours hours = BusinessHours.effective(establishment.getBusinessHours(), professional.getWorkingHours());
         if (!establishment.isWithinBusinessHours(start)
-                || !hours.isWithin(BusinessClock.dateAt(start), BusinessClock.timeAt(start))) {
+                || !hours.isWithin(BusinessClock.dateAt(start, establishment.zone()), BusinessClock.timeAt(start, establishment.zone()))) {
             found.add(new Conflict(AgendaConflictException.Type.OUTSIDE_HOURS, null, null, null));
         }
         return found;

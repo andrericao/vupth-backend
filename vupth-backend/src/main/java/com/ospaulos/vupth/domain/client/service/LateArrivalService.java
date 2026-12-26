@@ -100,12 +100,12 @@ public class LateArrivalService {
      * o ultimo atendimento concluido ou a ultima refeicao encerrada hoje pelo profissional.
      */
     OffsetDateTime communicatedTime(Attendance attendance, Professional professional, OffsetDateTime now) {
-        LocalDate today = BusinessClock.dateAt(now);
+        LocalDate today = BusinessClock.dateAt(now, professional.zone());
         Stream<OffsetDateTime> finished = professional.getAttendances().stream()
                 .filter(a -> a.getStatus() == AttendanceStatus.FINISHED)
                 .map(Attendance::getEndTime)
                 .filter(Objects::nonNull)
-                .filter(end -> BusinessClock.dateAt(end).equals(today));
+                .filter(end -> BusinessClock.dateAt(end, professional.zone()).equals(today));
         Stream<OffsetDateTime> mealsEnded = professional.getIntervals().stream()
                 .filter(iv -> iv.isDoneOn(today))
                 .map(ProfessionalInterval::getActualEndTime);
@@ -149,7 +149,7 @@ public class LateArrivalService {
             // limite de duas multas pendentes (DEC-83): com duas, a multa nova nao acumula
             boolean atLimit = clientPenaltyService != null
                     && clientPenaltyService.pendingFor(client.getId()).size() >= MAX_PENDING_PENALTIES;
-            if (!atLimit) {
+            if (!atLimit && !penaltyEventRepository.alreadyFined(attendance.getId())) { // uma multa por atendimento (DEC-498)
                 penaltyEventRepository.save(new ClientPenaltyEvent(
                         client, PenaltyType.LATE_ARRIVAL, attendance.getId(), 0, LATE_PENALTY));
                 penalized = true;
@@ -230,11 +230,11 @@ public class LateArrivalService {
         if (desired == null || professional == null || professional.getAttendances() == null) {
             return null;
         }
-        LocalDate day = BusinessClock.dateAt(desired);
+        LocalDate day = BusinessClock.dateAt(desired, professional.zone());
         boolean someoneEarlier = professional.getAttendances().stream()
                 .filter(a -> a != attendance && (a.getId() == null || !a.getId().equals(attendance.getId())))
                 .filter(a -> a.getDesiredTime() != null && !NOT_HOLDING_SLOT.contains(a.getStatus()))
-                .filter(a -> BusinessClock.dateAt(a.getDesiredTime()).equals(day))
+                .filter(a -> BusinessClock.dateAt(a.getDesiredTime(), professional.zone()).equals(day))
                 .anyMatch(a -> a.getDesiredTime().isBefore(desired));
         return someoneEarlier ? null : desired.plusMinutes(FIRST_OF_DAY_TOLERANCE_MINUTES);
     }

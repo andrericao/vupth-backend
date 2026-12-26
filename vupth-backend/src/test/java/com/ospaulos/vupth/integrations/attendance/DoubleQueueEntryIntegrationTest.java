@@ -304,12 +304,13 @@ class DoubleQueueEntryIntegrationTest {
 
     @Test
     @Order(7)
-    @DisplayName("pagamento-pix: depois de FINISHED sem pagar, a fila nova da 409 PAYMENT_PENDING com a pendencia")
+    @DisplayName("pagamento-pix: depois de FINISHED e do \"nao recebi\", a fila nova da 409 PAYMENT_PENDING com a pendencia")
     void aposFinalizarSemPagar_barradoPeloPagamento() throws Exception {
         var cliente = novoCliente();
         String id = entrarNaFilaDoDono(cliente);
         patchOk("/attendances/{id}/start", id, ownerToken);
         patchOk("/attendances/{id}/finish", id, ownerToken);
+        mvc.perform(post("/attendances/{id}/payment/refuse", id).header("Authorization", ownerToken)).andExpect(status().isOk());
 
         MvcResult r = entrarNaFila(cliente, ownerProfessionalId, ownerServiceItemIds);
 

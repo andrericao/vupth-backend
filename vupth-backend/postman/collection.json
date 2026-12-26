@@ -2179,7 +2179,8 @@
          "});",
          "pm.test('o horario unico do general-infos esta nos 7 dias', () => {",
          "  b.weekly.forEach(d => { pm.expect(d.opens).to.eql('08:30'); pm.expect(d.closes).to.eql('19:00'); });",
-         "});"
+         "});",
+         "pm.test('DEC-519: a resposta diz o fuso da loja', () => pm.expect((pm.response.json().data || pm.response.json()).time_zone).to.eql('America/Sao_Paulo'));"
         ]
        }
       }
@@ -3735,6 +3736,9 @@
          "    pm.expect(r).to.have.property('attendancesWithoutSplit');",
          "  });",
          "  pm.test('liquido nunca passa do total', () => pm.expect(Number(r.netRevenue)).to.be.at.most(Number(r.totalRevenue)));",
+         "  // DEC-479: as parcelas fecham ao centavo, por corte e no periodo.",
+         "  const fecha = (p) => Math.round(100 * (p.receives + p.gateway_fee + p.app_fee + p.rounding_fee + p.without_split_value + p.penalty + p.fit_in_extra - p.discount)) === Math.round(100 * p.client_total);",
+         "  pm.test('parcelas fecham com o total do cliente', () => pm.expect([r.parcels_total, r.parcels_paid_total, ...r.cuts.map((c) => c.parcels)].every(fecha)).to.eql(true));",
          "  // Expediente real por dia (Partner S4): inicio, fim (nulo em andamento) e minutos.",
          "  pm.test('workdays e lista com date, start e workedMinutes', () => {",
          "    pm.expect(r.workdays).to.be.an('array');",
@@ -6388,6 +6392,47 @@
      }
     },
     {
+     "name": "[ERRO] servico com aplicacao maior que o total: 404 PROCESSING_DISABLED com a chave desligada, 422 com ela ligada",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/establishment/{{owner_establishment_id}}/service-items",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Pintura\",\"price\":30.0,\"estimatedMinutes\":60,\"client_price\":45.0,\"uses_platform_pricing\":true,\"application_minutes\":60}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "// DEC-569: no staging a chave pode estar ligada. O esperado sai de GET /features/me da mesma conta; nos dois casos nada e criado.",
+         "pm.sendRequest({ url: pm.variables.replaceIn('{{base_url}}/features/me'), method: 'GET', header: { Authorization: 'Bearer ' + pm.variables.replaceIn('{{prof_token}}') } }, (err, res) => {",
+         "  pm.test('leu as chaves da conta', () => { pm.expect(err).to.eql(null); pm.expect(res.code).to.eql(200); });",
+         "  const ligada = res.json().enabled.includes('deixar_agindo');",
+         "  if (ligada) pm.test('ligada: 422 SERVICE_APPLICATION_TIME_INVALID', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(422); pm.expect(pm.response.json().code).to.eql('SERVICE_APPLICATION_TIME_INVALID'); });",
+         "  else pm.test('desligada: 404 PROCESSING_DISABLED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(404); pm.expect(pm.response.json().code).to.eql('PROCESSING_DISABLED'); });",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "create disposable service item (#10 setup)",
      "event": [
       {
@@ -6976,7 +7021,8 @@
          "  const d = pm.response.json().days;",
          "  pm.test('hoje (days[0]) liberado pela loja aberta', () => pm.expect(d[0].agenda_released).to.equal(true));",
          "  pm.test('amanha segue nao liberado (so solicita)', () => pm.expect(d[1].agenda_released).to.equal(false));",
-         "}"
+         "}",
+         "pm.test('DEC-519: a resposta diz o fuso da loja', () => pm.expect(pm.response.json().frame.time_zone).to.eql('America/Sao_Paulo'));"
         ]
        }
       }
@@ -7334,7 +7380,8 @@
        "script": {
         "exec": [
          "pm.test(\"Status 201 - Endereço adicionado\", () => pm.response.to.have.status(201));",
-         "pm.test(\"locationStatus PENDING — sem coordenada do aparelho, o geocoding roda depois\", () => pm.expect(pm.response.json().locationStatus).to.eql(\"PENDING\"));"
+         "pm.test(\"locationStatus PENDING — sem coordenada do aparelho, o geocoding roda depois\", () => pm.expect(pm.response.json().locationStatus).to.eql(\"PENDING\"));",
+         "pm.test('DEC-519: a resposta diz o fuso da loja', () => pm.expect((pm.response.json().data || pm.response.json()).time_zone).to.eql('America/Sao_Paulo'));"
         ],
         "type": "text/javascript"
        }
@@ -7650,6 +7697,157 @@
        }
       ]
      }
+    },
+    {
+     "name": "cpf do cliente - ainda sem (DEC-522)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200\", () => pm.response.to.have.status(200));",
+         "const j = pm.response.json();",
+         "pm.test(\"exigido e informado, sem o numero\", () => {",
+         "  pm.expect(j.required).to.be.a(\"boolean\");",
+         "  pm.expect(j.informed).to.eql(false);",
+         "  pm.expect(Object.keys(j).sort()).to.eql([\"informed\", \"required\"]);",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/clients/me/cpf",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "[ERRO] cpf do cliente - digitos que nao fecham (422 CPF_INVALID)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"422 CPF_INVALID, sem repetir o numero\", () => {",
+         "  pm.response.to.have.status(422);",
+         "  pm.expect(pm.response.json().code).to.eql(\"CPF_INVALID\");",
+         "  pm.expect(pm.response.text()).to.not.include(\"529.982\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-26\"}"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "name": "cpf do cliente - informar (DEC-522)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"200 informado, sem o numero\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"982\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": [],
+     "auth": {
+      "type": "bearer",
+      "bearer": [
+       {
+        "key": "token",
+        "value": "{{client_token}}",
+        "type": "string"
+       }
+      ]
+     }
     }
    ]
   },
@@ -7782,7 +7980,8 @@
          "      pm.expect(si).to.have.property(\"estimatedMinutes\");",
          "    });",
          "  });",
-         "});"
+         "});",
+         "pm.test('DEC-519: a resposta diz o fuso da loja', () => pm.expect((pm.response.json().data || pm.response.json()).time_zone).to.eql('America/Sao_Paulo'));"
         ],
         "type": "text/javascript"
        }
@@ -8714,6 +8913,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (fit_front_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{fit_front_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "create attendance da frente",
      "event": [
       {
@@ -9099,6 +9337,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (intent_err_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{intent_err_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "create intencao viavel (targetTime futuro) -> 201",
@@ -11554,6 +11831,259 @@
          "language": "json"
         }
        }
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "create walk-in 3 -> 201 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(201));",
+         "if (pm.response.code === 201) pm.collectionVariables.set(\"attendance_id_pix3\", pm.response.json().id);"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{prof_professional_id}}\",\"establishmentId\":\"{{owner_establishment_id}}\",\"serviceItemIds\":[\"{{service_item_id}}\"],\"scheduledTime\":\"{{$isoTimestamp}}\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "start do walk-in 3 (prof) -> 200 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/start",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "start"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "finish com o Nao do modal (payment_received false) -> 200 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"segue PENDING\", () => pm.expect(pm.response.json().payment_status).to.eql(\"PENDING\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/finish",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "finish"
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"payment_received\":false}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "o nao recebi do Finalizar vira pendencia do cliente -> count >= 1 (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"count >= 1\", () => pm.expect(pm.response.json().count).to.be.at.least(1));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/clients/me/pending-payments",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "clients",
+        "me",
+        "pending-payments"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "o cliente ve que houve recusa -> refused_at (DEC-304)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"refused_at preenchido\", () => pm.expect(pm.response.json().refused_at).to.be.a(\"string\"));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/payment",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "payment"
+       ]
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "Recebi depois do nao recebi (prof) -> 200 PAID (DEC-531)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(200));",
+         "pm.test(\"PAID\", () => pm.expect(pm.response.json().status).to.eql(\"PAID\"));",
+         "pm.test(\"refused_at nulo depois do Recebi\", () => pm.expect(pm.response.json().refused_at).to.be.oneOf([null, undefined]));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{prof_token}}"
+       }
+      ],
+      "url": {
+       "raw": "{{base_url}}/attendances/{{attendance_id_pix3}}/payment/confirm",
+       "host": [
+        "{{base_url}}"
+       ],
+       "path": [
+        "attendances",
+        "{{attendance_id_pix3}}",
+        "payment",
+        "confirm"
+       ]
       },
       "auth": {
        "type": "noauth"
@@ -19139,6 +19669,44 @@
      ]
     },
     {
+     "name": "[ERRO] funcionario vinculado a loja de outro cria a sua -> 409 LEAVE_ESTABLISHMENT_FIRST (DEC-513)",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{s1_emp_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/quick-create",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"name\":\"Loja do funcionario\",\"serviceType\":\"BARBER\"}"
+      }
+     },
+     "response": [],
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('409', () => pm.response.to.have.status(409));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('LEAVE_ESTABLISHMENT_FIRST'));"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: register estranho (S1)",
      "request": {
       "method": "POST",
@@ -19913,6 +20481,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (cut_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "cliente solicita corte para amanha -> 201 PENDING, vence no horario pedido",
      "event": [
       {
@@ -20509,6 +21116,82 @@
      "response": []
     },
     {
+     "name": "nao ver mais o lembrete da semana seguinte -> 200 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('escondido', () => { const r = pm.response.json(); pm.expect(r.next_week_reminder_hidden).to.eql(true); pm.expect(r.next_week_reminder).to.eql(false); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder/next-week",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"hidden\":true}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "voltar a ver o lembrete da semana seguinte -> 200 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('visivel de novo', () => { const r = pm.response.json(); pm.expect(r.next_week_reminder_hidden).to.eql(false); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder/next-week",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"hidden\":false}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "[ERRO] cliente le o aviso diario da agenda -> 403 (DEC-302)",
      "event": [
       {
@@ -20531,6 +21214,43 @@
        }
       ],
       "url": "{{base_url}}/professional/me/agenda-reminder",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] cliente mexe no lembrete da semana seguinte -> 403 (DEC-302)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 403', () => pm.response.to.have.status(403));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{cut_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/agenda-reminder/next-week",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"hidden\":true}"
+      },
       "auth": {
        "type": "noauth"
       }
@@ -20865,6 +21585,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (sa_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "agenda publica: prof sem semana -> D+3 nao liberado e sem folga (o Client mostra Solicitar)",
      "event": [
       {
@@ -20989,6 +21748,153 @@
        }
       ],
       "url": "{{base_url}}/attendances/cut-requests/{{sa_request_id}}/accept",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] solicitar o horario que ja tem dono -> 409 AGENDA_SLOT_TAKEN (DEC-515)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('AGENDA_SLOT_TAKEN', () => pm.expect(pm.response.json().code).to.equal('AGENDA_SLOT_TAKEN'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "cliente solicita outro horario do mesmo dia (15h) -> 201 PENDING",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "if(pm.response.code===201){ pm.collectionVariables.set('sa_request_id', pm.response.json().id); }"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T15:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "profissional marca outra pessoa as 15h -> 201 (o pedido se encerra sozinho, DEC-515)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/intentions/professional/me",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"client_name\":\"Seu Ze\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T15:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "o pedido das 15h saiu dos pendentes do cliente (DEC-515)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('sem o pedido', () => pm.expect(pm.response.json().map(r => r.id)).to.not.include(pm.collectionVariables.get('sa_request_id')));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests/mine",
       "auth": {
        "type": "noauth"
       }
@@ -21827,7 +22733,8 @@
        "script": {
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "if(pm.response.code===200) pm.test(\"open_status OPEN (derivado, fatia 2)\", () => pm.expect(pm.response.json().open_status).to.equal(\"OPEN\"));"
+         "if(pm.response.code===200) pm.test(\"open_status OPEN (derivado, fatia 2)\", () => pm.expect(pm.response.json().open_status).to.equal(\"OPEN\"));",
+         "pm.test('DEC-519: a resposta diz o fuso da loja', () => pm.expect((pm.response.json().data || pm.response.json()).time_zone).to.eql('America/Sao_Paulo'));"
         ],
         "type": "text/javascript"
        }
@@ -22705,6 +23612,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (ps_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ps_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "fatia 3: prof WORKING (voltar de Fora NAO reabre a fila — 09/09)",
@@ -23792,6 +24738,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (so_owner_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_owner_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: quick-create loja (C13)",
      "event": [
       {
@@ -23943,15 +24928,20 @@
      "response": []
     },
     {
-     "name": "encaixe com a chave desligada (DEC-190) -> 404 FIT_IN_DISABLED",
+     "name": "[ERRO] encaixe consigo mesmo (DEC-190): 404 FIT_IN_DISABLED com a chave desligada, 422 SELF_BOOKING_NOT_ALLOWED com ela ligada",
      "event": [
       {
        "listen": "test",
        "script": {
         "type": "text/javascript",
         "exec": [
-         "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
-         "pm.test(\"code FIT_IN_DISABLED\", () => pm.expect(pm.response.json().code).to.eql(\"FIT_IN_DISABLED\"));"
+         "// DEC-569: no staging a chave pode estar ligada. O esperado sai de GET /features/me da mesma conta; nos dois casos nada e criado.",
+         "pm.sendRequest({ url: pm.variables.replaceIn('{{base_url}}/features/me'), method: 'GET', header: { Authorization: 'Bearer ' + pm.variables.replaceIn('{{so_owner_token}}') } }, (err, res) => {",
+         "  pm.test('leu as chaves da conta', () => { pm.expect(err).to.eql(null); pm.expect(res.code).to.eql(200); });",
+         "  const ligada = res.json().enabled.includes('encaixe');",
+         "  if (ligada) pm.test('ligada: 422 SELF_BOOKING_NOT_ALLOWED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(422); pm.expect(pm.response.json().code).to.eql('SELF_BOOKING_NOT_ALLOWED'); });",
+         "  else pm.test('desligada: 404 FIT_IN_DISABLED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(404); pm.expect(pm.response.json().code).to.eql('FIT_IN_DISABLED'); });",
+         "});"
         ]
        }
       }
@@ -24095,6 +25085,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (so_a_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_a_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: register cliente B (C13)",
      "event": [
       {
@@ -24169,6 +25198,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (so_b_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_b_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "setup: cliente A entra na fila (1o lugar) -> 201",
@@ -25165,6 +26233,45 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: informar o CPF (so_c_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{so_c_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
     },
     {
      "name": "[ERRO] C publica de fora com direction LATER -> 422",
@@ -27868,6 +28975,45 @@
      "response": []
     },
     {
+     "name": "setup: informar o CPF (da_client_token) (DEC-522)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{da_client_token}}"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": "{{base_url}}/clients/me/cpf",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"cpf\": \"529.982.247-25\"}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"CPF informado, sem o numero na resposta\", () => {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().informed).to.eql(true);",
+         "  pm.expect(pm.response.text()).to.not.include(\"529\");",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
      "name": "setup: cliente entra na fila -> 201",
      "event": [
       {
@@ -29076,6 +30222,292 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "abre um dia solto (sabado, fechado na semana) -> 200 (DEC-130)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const d = new Date(Date.now() - 3 * 3600 * 1000);",
+         "d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || 7));",
+         "pm.collectionVariables.set('ah_open_day', d.toISOString().slice(0, 10));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('o dia ficou aberto das 10 as 14', () => { const e = pm.response.json().exceptions.find(x => x.date === pm.collectionVariables.get('ah_open_day')); pm.expect(e, 'o dia aberto').to.exist; pm.expect(e.closed).to.eql(false); pm.expect(e.opens).to.match(/^10:00/); pm.expect(e.closes).to.match(/^14:00/); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[{\"date\":\"{{ah_open_day}}\",\"opens\":\"10:00\",\"closes\":\"14:00\"}]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir sem nenhum dia -> 422 BUSINESS_HOURS_INVALID",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('BUSINESS_HOURS_INVALID'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir um dia que ja passou -> 422 BUSINESS_HOURS_INVALID",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('BUSINESS_HOURS_INVALID'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[{\"date\":\"2020-01-04\",\"opens\":\"10:00\",\"closes\":\"14:00\"}]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir a agenda sem token -> 401",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/open",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"dates\":[]}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "aviso de preco sem nada a mudar -> 200, sem bloqueio (DEC-414)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('nada a mudar, nada bloqueado', () => { const r = pm.response.json(); pm.expect(r.blocked).to.eql(false); pm.expect(r.acknowledged).to.eql(true); pm.expect(r.changes).to.eql([]); });"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/price-policy",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] confirmar a leitura sem aviso de preco aberto -> 409 PRICE_POLICY_NOTHING_TO_ACK",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('PRICE_POLICY_NOTHING_TO_ACK'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/price-policy/ack",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"version\":0}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] confirmar uma politica que nao existe -> 404 PRICE_POLICY_NOT_FOUND",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 404', () => pm.response.to.have.status(404));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('PRICE_POLICY_NOT_FOUND'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ah_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/price-policy/ack",
+      "body": {
+       "mode": "raw",
+       "raw": "{\"version\":999999}"
+      },
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] aviso de preco sem token -> 401",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 401', () => pm.response.to.have.status(401));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{base_url}}/professional/me/price-policy",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
     }
    ]
   },
@@ -30158,14 +31590,16 @@
      "response": []
     },
     {
-     "name": "GET /features/me com login → 200, tudo desligado (recursos-infraestrutura)",
+     "name": "GET /features/me com login → 200, so chaves conhecidas (recursos-infraestrutura)",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"nasce tudo desligado\", () => pm.expect(pm.response.json().enabled.filter(k => k !== 'codigo_de_inicio')).to.eql([]));"
+         "// DEC-569: no staging o Andre liga as chaves no Painel; que elas nascem desligadas, o AppFeatureIntegrationTest prova.",
+         "const conhecidas = ['asaas_split', 'codigo_de_inicio', 'deixar_agindo', 'encaixe', 'profissional_paga_taxa'];",
+         "pm.test(\"so chaves conhecidas, sem repetir\", () => { const e = pm.response.json().enabled; pm.expect(e).to.be.an('array'); pm.expect(e.filter(k => !conhecidas.includes(k))).to.eql([]); pm.expect(new Set(e).size).to.eql(e.length); });"
         ],
         "type": "text/javascript"
        }
@@ -30742,6 +32176,39 @@
        }
       ],
       "url": "{{base_url}}/admin/referrals/payouts",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] GET /admin/referrals/payouts/totals sem o papel ADMIN → 403",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/admin/referrals/payouts/totals",
       "auth": {
        "type": "noauth"
       }

@@ -1,0 +1,19 @@
+databaseChangeLog:
+  # recebido-salvo-nao-recebi (DEC-531): quando o profissional (ou o dono) disse que nao recebeu. Concluido conta como recebido, salvo
+  # com esta marca ou quando o pagamento era para ser pelo app (payment_via_app, gravado na conclusao) e ainda nao entrou.
+  # So acrescenta: colunas anulaveis; nulo nos atendimentos de antes, que nao guardavam a resposta.
+  - changeSet:
+      id: 103-attendance-payment-not-received
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: attendance
+                columnName: payment_not_received_at
+      changes:
+        - addColumn:
+            tableName: attendance
+            columns:
+              - column: {name: payment_not_received_at, type: timestamp with time zone, constraints: {nullable: true}}
+              - column: {name: payment_via_app, type: boolean, constraints: {nullable: true}}

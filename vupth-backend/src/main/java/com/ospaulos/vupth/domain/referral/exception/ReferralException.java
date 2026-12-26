@@ -10,7 +10,8 @@ import org.springframework.http.HttpStatus;
  *   <li>422 {@code REFERRAL_SELF} — o proprio codigo;</li>
  *   <li>403 {@code REFERRAL_NOT_FOR_YOU} — so profissional e dono tem codigo;</li>
  *   <li>404 {@code REFERRAL_NOTHING_TO_RELEASE} — no painel, nenhum premio travado para liberar;</li>
- *   <li>404 {@code REFERRAL_NOTHING_TO_PAY} — no painel, nada em aberto para a pessoa na campanha.</li>
+ *   <li>404 {@code REFERRAL_NOTHING_TO_PAY} — no painel, nada em aberto para a pessoa na campanha;</li>
+ *   <li>409 {@code PAYOUT_AMOUNT_CHANGED} — no painel, o valor em aberto nao e mais o que a tela mostrou.</li>
  * </ul>
  */
 public class ReferralException extends RuntimeException {
@@ -51,6 +52,12 @@ public class ReferralException extends RuntimeException {
 
     public static ReferralException nothingToPay() {
         return new ReferralException(HttpStatus.NOT_FOUND, "REFERRAL_NOTHING_TO_PAY", "Nada a pagar a esta pessoa nesta campanha.");
+    }
+
+    /** DEC-479: nada e gravado; o painel recarrega a lista e mostra o valor de agora. */
+    public static ReferralException amountChanged() {
+        return new ReferralException(HttpStatus.CONFLICT, "PAYOUT_AMOUNT_CHANGED",
+                "O valor a pagar mudou. Atualize a lista e confira antes de marcar como pago.");
     }
 
     public static ReferralException nothingToRelease() {

@@ -67,16 +67,16 @@ class CutRequestValidityTest {
         @Test
         @DisplayName("sem horario, profissional em expediente: vale 5 min")
         void noDesiredTime_working_fiveMinutes() {
-            assertThat(CutRequestServiceImpl.expiresAtFor(null, NOW, ProfessionalStatus.WORKING))
+            assertThat(CutRequestServiceImpl.expiresAtFor(null, NOW, ProfessionalStatus.WORKING, null))
                     .isEqualTo(NOW.plusMinutes(5));
-            assertThat(CutRequestServiceImpl.expiresAtFor(null, NOW, ProfessionalStatus.ON_BREAK))
+            assertThat(CutRequestServiceImpl.expiresAtFor(null, NOW, ProfessionalStatus.ON_BREAK, null))
                     .isEqualTo(NOW.plusMinutes(5));
         }
 
         @Test
         @DisplayName("sem horario, profissional em Fora (assim que abrir): vale ate 23:59 de hoje, nao passa para amanha")
         void noDesiredTime_off_endOfDay() {
-            assertThat(CutRequestServiceImpl.expiresAtFor(null, NOW, ProfessionalStatus.OFF))
+            assertThat(CutRequestServiceImpl.expiresAtFor(null, NOW, ProfessionalStatus.OFF, null))
                     .isEqualTo(BusinessClock.at(DAY, LocalTime.of(23, 59)));
         }
 
@@ -84,7 +84,7 @@ class CutRequestValidityTest {
         @DisplayName("em Fora, pedido as 23:57: nao nasce vencido, vale os 5 min (passa das 23:59)")
         void off_lastMinutesOfDay_fiveMinutes() {
             OffsetDateTime at2357 = BusinessClock.at(DAY, LocalTime.of(23, 57));
-            assertThat(CutRequestServiceImpl.expiresAtFor(null, at2357, ProfessionalStatus.OFF))
+            assertThat(CutRequestServiceImpl.expiresAtFor(null, at2357, ProfessionalStatus.OFF, null))
                     .isEqualTo(at2357.plusMinutes(5));
         }
 
@@ -92,7 +92,7 @@ class CutRequestValidityTest {
         @DisplayName("hoje as 14:00, pedido as 10:00: vence as 14:00")
         void today_expiresAtDesiredTime() {
             OffsetDateTime at14 = BusinessClock.at(DAY, LocalTime.of(14, 0));
-            assertThat(CutRequestServiceImpl.expiresAtFor(at14, NOW, ProfessionalStatus.WORKING)).isEqualTo(at14);
+            assertThat(CutRequestServiceImpl.expiresAtFor(at14, NOW, ProfessionalStatus.WORKING, null)).isEqualTo(at14);
         }
 
         @Test
@@ -100,14 +100,14 @@ class CutRequestValidityTest {
         void todayInLessThanFiveMinutes_expiresAtDesiredTime() {
             OffsetDateTime at1357 = BusinessClock.at(DAY, LocalTime.of(13, 57));
             OffsetDateTime at14 = BusinessClock.at(DAY, LocalTime.of(14, 0));
-            assertThat(CutRequestServiceImpl.expiresAtFor(at14, at1357, ProfessionalStatus.WORKING)).isEqualTo(at14);
+            assertThat(CutRequestServiceImpl.expiresAtFor(at14, at1357, ProfessionalStatus.WORKING, null)).isEqualTo(at14);
         }
 
         @Test
         @DisplayName("amanha as 14:00: vence amanha as 14:00 (nao fica sem vencimento)")
         void tomorrow_expiresAtDesiredTime() {
             OffsetDateTime tomorrow14 = BusinessClock.at(DAY.plusDays(1), LocalTime.of(14, 0));
-            assertThat(CutRequestServiceImpl.expiresAtFor(tomorrow14, NOW, ProfessionalStatus.OFF))
+            assertThat(CutRequestServiceImpl.expiresAtFor(tomorrow14, NOW, ProfessionalStatus.OFF, null))
                     .isEqualTo(tomorrow14)
                     .isNotNull();
         }
@@ -117,8 +117,8 @@ class CutRequestValidityTest {
         void dayTurn() {
             OffsetDateTime at2358 = BusinessClock.at(DAY, LocalTime.of(23, 58));
             OffsetDateTime at0030 = BusinessClock.at(DAY.plusDays(1), LocalTime.of(0, 30));
-            assertThat(CutRequestServiceImpl.isForAnotherDay(at0030, at2358)).isTrue();
-            assertThat(CutRequestServiceImpl.expiresAtFor(at0030, at2358, ProfessionalStatus.WORKING)).isEqualTo(at0030);
+            assertThat(CutRequestServiceImpl.isForAnotherDay(at0030, at2358, null)).isTrue();
+            assertThat(CutRequestServiceImpl.expiresAtFor(at0030, at2358, ProfessionalStatus.WORKING, null)).isEqualTo(at0030);
         }
 
         @Test
@@ -126,8 +126,8 @@ class CutRequestValidityTest {
         void sameInstantDifferentOffsets() {
             OffsetDateTime local = OffsetDateTime.of(2026, 10, 6, 14, 0, 0, 0, ZoneOffset.ofHours(-3));
             OffsetDateTime utc = local.withOffsetSameInstant(ZoneOffset.UTC);
-            assertThat(CutRequestServiceImpl.expiresAtFor(local, NOW, ProfessionalStatus.WORKING))
-                    .isEqualTo(CutRequestServiceImpl.expiresAtFor(utc, NOW, ProfessionalStatus.WORKING).withOffsetSameInstant(ZoneOffset.ofHours(-3)));
+            assertThat(CutRequestServiceImpl.expiresAtFor(local, NOW, ProfessionalStatus.WORKING, null))
+                    .isEqualTo(CutRequestServiceImpl.expiresAtFor(utc, NOW, ProfessionalStatus.WORKING, null).withOffsetSameInstant(ZoneOffset.ofHours(-3)));
         }
 
         @Test
@@ -135,8 +135,8 @@ class CutRequestValidityTest {
         void utcEarlyMorningIsPreviousStoreDay() {
             OffsetDateTime at22Local = BusinessClock.at(DAY, LocalTime.of(22, 0));
             OffsetDateTime oneAmUtc = OffsetDateTime.of(2026, 10, 6, 1, 0, 0, 0, ZoneOffset.UTC);
-            assertThat(CutRequestServiceImpl.isForAnotherDay(oneAmUtc, at22Local)).isFalse();
-            assertThat(CutRequestServiceImpl.expiresAtFor(null, oneAmUtc, ProfessionalStatus.OFF))
+            assertThat(CutRequestServiceImpl.isForAnotherDay(oneAmUtc, at22Local, null)).isFalse();
+            assertThat(CutRequestServiceImpl.expiresAtFor(null, oneAmUtc, ProfessionalStatus.OFF, null))
                     .isEqualTo(BusinessClock.at(DAY, LocalTime.of(23, 59)));
         }
     }
@@ -601,8 +601,8 @@ class CutRequestValidityTest {
         @Test
         @DisplayName("scheduleRequestPushBody: com e sem o nome do cliente")
         void scheduleBody() {
-            assertThat(CutRequestServiceImpl.scheduleRequestPushBody("Ana", desired)).startsWith("Ana solicitou agendamento para ");
-            assertThat(CutRequestServiceImpl.scheduleRequestPushBody(" ", desired)).startsWith("Um cliente solicitou agendamento para ");
+            assertThat(CutRequestServiceImpl.scheduleRequestPushBody("Ana", desired, null)).startsWith("Ana solicitou agendamento para ");
+            assertThat(CutRequestServiceImpl.scheduleRequestPushBody(" ", desired, null)).startsWith("Um cliente solicitou agendamento para ");
         }
     }
 }

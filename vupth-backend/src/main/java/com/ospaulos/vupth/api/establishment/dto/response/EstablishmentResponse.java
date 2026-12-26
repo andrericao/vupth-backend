@@ -98,7 +98,9 @@ public record EstablishmentResponse(
 
         // DEC-273: por que a loja nao aparece para os clientes ("CPF_PENDING"); null quando aparece. O Partner mostra o aviso.
         @JsonProperty("hidden_reason")
-        String hiddenReason
+        String hiddenReason,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
     /** A proxima abertura: o dia (da loja) e a hora. */
     public record NextOpen(java.time.LocalDate date, java.time.LocalTime opens) {}
@@ -133,7 +135,8 @@ public record EstablishmentResponse(
                 null,
                 nextOpenOf(establishment),
                 true,
-                null
+                null,
+                establishment.getTimeZone()
         );
     }
 
@@ -147,7 +150,7 @@ public record EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
                 openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
-                available, hiddenReason);
+                available, hiddenReason, timeZone);
     }
 
     /** Copia com a avaliacao da loja — calculada em lote na listagem publica, depois do mapeamento. */
@@ -156,7 +159,7 @@ public record EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
                 openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
-                available, hiddenReason);
+                available, hiddenReason, timeZone);
     }
 
     /** DEC-273: a loja travada pelo CPF do dono — indisponivel ao cliente, com o motivo para o Partner. */
@@ -165,7 +168,7 @@ public record EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
                 openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
-                false, com.ospaulos.vupth.domain.payment.service.CpfLock.CPF_PENDING);
+                false, com.ospaulos.vupth.domain.payment.service.CpfLock.CPF_PENDING, timeZone);
     }
 
     private static NextOpen nextOpenOf(Establishment establishment) {

@@ -24,6 +24,8 @@ public record AttendanceInProgressResponse(
         int elapsedMinutes,
         int pausedTimeMinutes,
         int totalElapsedMinutes,
-        int remainingMinutes
+        int remainingMinutes,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
 ) {
 }
