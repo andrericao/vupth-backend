@@ -59,6 +59,8 @@ class DebtIntegrationTest {
     @Autowired PaymentService paymentService;
     @Autowired ProfessionalDebtRepository debtRepository;
     @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.domain.feature.AppFeatureService features;
+    /** O codigo do segundo fator e testado em PaymentGatewayIntegrationTest; aqui o assunto e a divida. */
+    @org.springframework.boot.test.mock.mockito.SpyBean com.ospaulos.vupth.domain.admin.service.AdminTotpService totp;
 
     private final Faker faker = new Faker();
 
@@ -107,6 +109,7 @@ class DebtIntegrationTest {
     }
 
     private void flag(String adminToken, boolean real) throws Exception {
+        org.mockito.Mockito.doNothing().when(totp).requireCode(any(), any());
         mvc.perform(put("/admin/settings/debt").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"real\":" + real + "}").header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.real").value(real));
@@ -146,6 +149,17 @@ class DebtIntegrationTest {
             mvc.perform(get("/admin/debts").header("Authorization", admin.token()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[?(@.professional_id=='" + professionalId + "' && @.simulated==false)]").isNotEmpty());
+
+            // DEC-479: os totais somam as linhas da lista
+            String debtRows = mvc.perform(get("/admin/debts").header("Authorization", admin.token())).andReturn().getResponse().getContentAsString();
+            String debtTotals = mvc.perform(get("/admin/debts/totals").header("Authorization", admin.token()))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            for (boolean simulated : new boolean[]{false, true}) {
+                java.util.List<Number> amounts = com.jayway.jsonpath.JsonPath.read(debtRows, "$[?(@.simulated==" + simulated + ")].amount");
+                Number total = com.jayway.jsonpath.JsonPath.read(debtTotals, simulated ? "$.simulated" : "$.real");
+                assertThat(total.doubleValue()).as("simulada: " + simulated)
+                        .isCloseTo(amounts.stream().mapToDouble(Number::doubleValue).sum(), org.assertj.core.data.Offset.offset(0.001));
+            }
 
             mvc.perform(post("/admin/debts/{id}/settle", professionalId).header("Authorization", admin.token()))
                     .andExpect(status().isOk())
