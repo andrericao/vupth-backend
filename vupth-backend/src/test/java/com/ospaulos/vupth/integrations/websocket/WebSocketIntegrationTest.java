@@ -3,7 +3,10 @@ package com.ospaulos.vupth.integrations.websocket;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.javafaker.Faker;
 import com.ospaulos.vupth.VupthApplication;
+import com.ospaulos.vupth.api.attendance.dto.request.AttendanceGuestRequest;
 import com.ospaulos.vupth.api.websocket.dto.QueueNotification;
+import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.infrastructure.websocket.QueueWebSocketPublisher;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.MediaType;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -31,6 +35,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integration tests — WebSocket (STOMP).
@@ -55,6 +61,8 @@ class WebSocketIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired QueueWebSocketPublisher queuePublisher;
+    @Autowired EstablishmentRepository establishmentRepository;
+    @Autowired ProfessionalRepository professionalRepository;
 
     private final Faker faker = new Faker();
 
@@ -103,6 +111,44 @@ class WebSocketIntegrationTest {
         assertThat(payload.get("id")).isEqualTo(establishmentId.toString());
         assertThat(payload).containsKey("professionals");
 
+        session.disconnect();
+    }
+
+    @Test
+    void guestAddedByTheProfessional_reachesTheLiveQueue() throws Exception {
+        var pro = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, pro.token()).id();
+        TestUserUtils.openEstablishment(establishmentRepository, establishmentId);
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), establishmentId, "Beto");
+        TestUserUtils.startShift(professionalRepository, establishmentId);
+
+        StompSession session = newStompClient()
+                .connectAsync("ws://localhost:" + port + "/ws", new StompSessionHandlerAdapter() {})
+                .get(5, TimeUnit.SECONDS);
+        // quem assina recebe na hora a fila como esta (vazia): o que vale e o aviso que ja traz o cliente
+        CompletableFuture<Void> seen = new CompletableFuture<>();
+        session.subscribe("/topic/establishment/" + establishmentId + "/queue", new StompFrameHandler() {
+            @Override
+            public Type getPayloadType(StompHeaders headers) {
+                return Map.class;
+            }
+
+            @Override
+            public void handleFrame(StompHeaders headers, Object payload) {
+                if (String.valueOf(payload).contains("Convidado Ao Vivo")) {
+                    seen.complete(null);
+                }
+            }
+        });
+        Thread.sleep(300); // garante a subscription registrada no broker
+
+        mvc.perform(post("/professional-queue/add-quest-attendance").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", pro.token())
+                        .content(mapper.writeValueAsString(new AttendanceGuestRequest(UUID.fromString(establishmentId),
+                                UUID.fromString(pro.id()), null, "Convidado Ao Vivo"))))
+                .andExpect(status().isCreated());
+
+        seen.get(5, TimeUnit.SECONDS);
         session.disconnect();
     }
 
