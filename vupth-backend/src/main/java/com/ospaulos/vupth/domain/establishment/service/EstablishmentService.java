@@ -14,7 +14,7 @@ import java.util.UUID;
 
 public interface EstablishmentService {
 
-    EstablishmentResponse registerEstablishment(EstablishmentRequest request);
+    EstablishmentResponse registerEstablishment(EstablishmentRequest request, UUID ownerId);
 
     EstablishmentResponse findById(UUID id);
 
