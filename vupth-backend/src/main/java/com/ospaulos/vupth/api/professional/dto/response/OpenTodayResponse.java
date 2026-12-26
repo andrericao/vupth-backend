@@ -18,6 +18,7 @@ public record OpenTodayResponse(
         @JsonProperty("operation_mode") OperationMode operationMode,
         @JsonProperty("accepting_new") boolean acceptingNew,
         @JsonProperty("agenda_released") boolean agendaReleased, // a agenda de hoje (DEC-577, 581)
+        @JsonProperty("agenda_closed_today") boolean agendaClosedToday, // ele desligou o toggle hoje (DEC-583)
         // a hora em que o expediente de agora fecha; null se Fora ou sem hora
         @JsonProperty("closes_today") LocalTime closesToday,
         @JsonProperty("last_hours") Hours lastHours,

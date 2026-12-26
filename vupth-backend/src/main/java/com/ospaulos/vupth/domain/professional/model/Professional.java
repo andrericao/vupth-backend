@@ -65,6 +65,10 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     @Column(name = "accepting_new", nullable = false)
     private Boolean acceptingNew = false;
 
+    /** DEC-583: o dia que ele fechou para clientes novos no toggle "Agenda liberada"; so vale nessa data. Quem ja agendou continua. */
+    @Column(name = "agenda_closed_on")
+    private java.time.LocalDate agendaClosedOn;
+
     /**
      * pix-so-confirma (DEC-129/138): o profissional escolhe oferecer a chave Pix do dono quando nao tem a propria. Padrao
      * desligado: sem chave propria e sem o interruptor, o pagamento nao mostra Pix e o cliente so confirma "ja paguei".
@@ -310,6 +314,16 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      * DEC-577 (Andre, 26/12): quem montou a semana e abriu num dia fechado dela tambem libera o dia ({@link #openedOnClosedDay}).
      */
     public boolean isAgendaReleasedOn(java.time.LocalDate date) {
+        return !hasClosedAgendaOn(date) && isAgendaOpenOn(date);
+    }
+
+    /** DEC-583: ele desligou "Agenda liberada" neste dia. Ganha da loja aberta e da semana; agendar vira solicitar. */
+    public boolean hasClosedAgendaOn(java.time.LocalDate date) {
+        return date.equals(agendaClosedOn);
+    }
+
+    /** O dia esta aberto na agenda, sem olhar o toggle: vale para quem ja agendou e muda o horario. */
+    public boolean isAgendaOpenOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();
         DayHours day = own.on(date);
         return day != null && !day.closed()

@@ -364,6 +364,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         ServiceItemNotFoundException.rejectRemoved(serviceItems);
 
         professionalRepository.lockById(professionalId); // DEC-515: ocupar o horario e pedir o mesmo horario viram um de cada vez
+        com.ospaulos.vupth.domain.professional.exception.AgendaNotAcceptingNewException.rejectIfClosed(
+                professional, BusinessClock.dateAt(desiredTime, professional.zone()));
         // Ponto UNICO de entrada: create e edit passam pelo mesmo algoritmo antes de persistir.
         requireReleasedAgenda(professional, desiredTime);
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
@@ -667,7 +669,7 @@ public class AttendanceServiceImpl implements AttendanceService {
      * nao passa por aqui: e o proprio profissional autorizando aquele horario. DEC-456: a loja aberta hoje libera hoje.
      */
     private void requireReleasedAgenda(Professional professional, OffsetDateTime desiredTime) {
-        if (!professional.getWorkingHours().isConfigured() && !professional.isAgendaReleasedOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
+        if (!professional.getWorkingHours().isConfigured() && !professional.isAgendaOpenOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
         }
     }

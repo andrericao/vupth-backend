@@ -85,6 +85,7 @@ public class OpenTodayUseCase {
         openStoreToday(store, today, hours);
         professional.applyWorkingHours(professional.getWorkingHours().withOpenDay(today, hours, today));
         applyMeals(professional, today, hours, request);
+        professional.setAgendaClosedOn(null); // DEC-582: ele confirmou que abrir libera a agenda de hoje
         if (professional.getOperationMode() != OperationMode.AGENDA_ONLY) {
             professional.setAcceptingNew(true);
         }
@@ -94,6 +95,22 @@ public class OpenTodayUseCase {
         cutRequestService.expireRequestsForOpenedDays(professionalId);
         log.info("[OpenToday] open — professional={} establishment={} date={}", professionalId, store.getId(), today);
         return new Result(describe(professional), store.getId());
+    }
+
+    /**
+     * O toggle "Agenda liberada" de hoje (DEC-583). Desligar fecha so hoje e so para clientes novos: o dia passa a "solicitar" e
+     * quem ja agendou continua. Ligar desfaz isso; nao abre dia fechado (para isso, {@link #open}).
+     */
+    @Transactional
+    public OpenTodayResponse releaseAgenda(UUID professionalId, boolean released) {
+        Professional professional = load(professionalId);
+        professional.setAgendaClosedOn(released ? null : BusinessClock.today(professional.zone()));
+        professionalRepository.save(professional);
+        if (released) {
+            cutRequestService.expireRequestsForOpenedDays(professionalId); // quem solicitou agora agenda direto
+        }
+        log.info("[OpenToday] releaseAgenda — professional={} released={}", professionalId, released);
+        return describe(professional);
     }
 
     private static void requireStillOpen(LocalDate today, DayHours hours, ZoneId zone) {
@@ -215,7 +232,7 @@ public class OpenTodayUseCase {
         List<ProfessionalInterval> intervals = intervalRepository.findByProfessional_Id(professional.getId());
         return new OpenTodayResponse(today, effective != null && effective.closed(),
                 professional.getWorkStatus(), professional.getOperationMode(),
-                Boolean.TRUE.equals(professional.getAcceptingNew()), professional.isAgendaReleasedOn(today),
+                Boolean.TRUE.equals(professional.getAcceptingNew()), professional.isAgendaReleasedOn(today), professional.hasClosedAgendaOn(today),
                 professional.closingTimeAt(today, BusinessClock.nowTime(zone)),
                 lastHours(professional.getWorkingHours(), today), lastMeal(intervals, LUNCH, zone), lastMeal(intervals, DINNER, zone));
     }

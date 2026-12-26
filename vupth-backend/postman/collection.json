@@ -22261,6 +22261,84 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "toggle Agenda liberada desligado: fecha so hoje, para clientes novos (DEC-583)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('200', () => pm.response.to.have.status(200));",
+         "pm.test('agenda de hoje', () => pm.expect(pm.response.json().agenda_released).to.eql(false));",
+         "pm.test('toggle do dia', () => pm.expect(pm.response.json().agenda_closed_today).to.eql(true));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"agenda_released\":false}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "toggle Agenda liberada ligado: hoje volta a liberado (DEC-583)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('200', () => pm.response.to.have.status(200));",
+         "pm.test('agenda de hoje', () => pm.expect(pm.response.json().agenda_released).to.eql(true));",
+         "pm.test('toggle do dia', () => pm.expect(pm.response.json().agenda_closed_today).to.eql(false));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"agenda_released\":true}"
+      }
+     },
+     "response": []
     }
    ]
   },
