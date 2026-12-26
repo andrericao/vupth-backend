@@ -19,6 +19,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** A conferencia do codigo (DEC-303): teto de tentativas, sem codigo e o Partner antigo. */
@@ -26,13 +28,14 @@ class StartCodeServiceTest {
 
     private final UUID id = UUID.randomUUID();
     private final Attendance attendance = new Attendance();
+    private final PushNotificationPublisher push = mock(PushNotificationPublisher.class);
     private StartCodeService service;
 
     @BeforeEach
     void setUp() {
         AttendanceRepository repo = mock(AttendanceRepository.class);
         when(repo.findById(id)).thenReturn(Optional.of(attendance));
-        service = new StartCodeService(repo, mock(QueueWebSocketPublisher.class), mock(PushNotificationPublisher.class));
+        service = new StartCodeService(repo, mock(QueueWebSocketPublisher.class), push);
     }
 
     @Test
@@ -82,6 +85,8 @@ class StartCodeServiceTest {
         attendance.setClient(new Client(user));
         attendance.setStatus(AttendanceStatus.FINISHED);
         service.markStartedWithoutCode(id, "Cliente sem bateria");
+        verify(push).notifyUser(eq(clientId), anyString(), anyString(),
+                eq(java.util.Map.of("type", "START_WITHOUT_CODE", "attendanceId", id.toString())));
         assertThat(attendance.benefitsOnHold()).isTrue();
 
         service.confirm(id, clientId, false);

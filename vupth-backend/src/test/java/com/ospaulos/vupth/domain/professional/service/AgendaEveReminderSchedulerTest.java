@@ -87,7 +87,8 @@ class AgendaEveReminderSchedulerTest {
 
         assertThat(at("2026-11-01T10:00:00-03:00").sendReminders()).isEqualTo(3);
 
-        verify(push).notifyUser(eq(empty.getId()), any(), any(), anyMap());
+        verify(push).notifyUser(eq(empty.getId()), any(), any(),
+                org.mockito.ArgumentMatchers.argThat(d -> "AGENDA_NOT_OPEN".equals(d.get("type"))));
         verify(push).notifyUser(eq(weekOnly.getId()), any(), any(), anyMap());
         verify(push).notifyUser(eq(openedLater.getId()), any(), any(), anyMap());
         verify(push, never()).notifyUser(eq(opened.getId()), any(), any(), anyMap());
