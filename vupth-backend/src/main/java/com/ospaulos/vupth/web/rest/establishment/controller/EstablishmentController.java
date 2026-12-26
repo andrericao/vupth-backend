@@ -107,9 +107,10 @@ public class EstablishmentController {
 
     @PostMapping("/create")
     public ResponseEntity<EstablishmentResponse> createEstablishment(
-            @RequestBody @Valid EstablishmentRequest request) throws JsonProcessingException {
+            @RequestBody @Valid EstablishmentRequest request,
+            @AuthenticationPrincipal UserDetailsImpl user) throws JsonProcessingException {
         log.info("[Establishment] createEstablishment — name={}", request.name());
-        EstablishmentResponse establishment = service.registerEstablishment(request);
+        EstablishmentResponse establishment = service.registerEstablishment(request, user.getUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(establishment);
     }
 

@@ -1106,12 +1106,31 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true) // o dono da loja e lazy
+    public AttendanceInQueueResponse getById(UUID attendanceId, UUID userId) {
+        Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
+                .orElseThrow(() -> new AttendanceNotFoundException(attendanceId));
+        boolean client = attendance.getClient() != null && attendance.getClient().getId().equals(userId);
+        boolean professional = attendance.getProfessional() != null && attendance.getProfessional().getId().equals(userId);
+        boolean owner = attendance.getEstablishment() != null && attendance.getEstablishment().getOwner() != null
+                && attendance.getEstablishment().getOwner().getId().equals(userId);
+        if (!client && !professional && !owner) {
+            throw new EstablishmentAccessDeniedException("You can only see your own attendances.");
+        }
+        return buildAttendanceInQueueResponse(attendance);
+    }
+
+    @Override
     public AttendanceInQueueResponse cancelAttendance(UUID attendanceId, UUID clientId,
                                                       java.math.BigDecimal acknowledgedPenalty) {
         log.info("[Attendance] cancelAttendance — attendanceId={} clientId={} ack={}", attendanceId, clientId, acknowledgedPenalty);
 
         com.ospaulos.vupth.domain.attendance.model.Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
                 .orElseThrow(() -> new AttendanceNotFoundException(attendanceId));
+
+        if (attendance.getClient() == null || !attendance.getClient().getId().equals(clientId)) {
+            throw new EstablishmentAccessDeniedException("You can only cancel your own attendance.");
+        }
 
         // Guard: ja saiu da fila — avisa em vez de sobrescrever em silencio. Cobre os DOIS desfechos
         // (o cliente que ja desistiu e o que a loja ja retirou): cancelar o que nao esta mais na fila
