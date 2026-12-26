@@ -355,6 +355,31 @@ public class Professional extends AbstractAggregateRoot<Professional> {
                 && establishment != null && establishment.isOpenNow();
     }
 
+    /**
+     * PAR-19: a hora em que o expediente de agora fecha ("Trabalhando até 18:00"); null se ele esta Fora ou o dia nao tem hora de
+     * fechar. A hora dele na data ganha da hora da loja, como no fechamento automatico; de madrugada, vale a virada da vespera.
+     */
+    public java.time.LocalTime closingTimeAt(java.time.LocalDate date, java.time.LocalTime time) {
+        if (workStatus == null || !workStatus.countsAsOpen()) {
+            return null;
+        }
+        DayHours yesterday = scheduleOn(date.minusDays(1));
+        if (yesterday != null && yesterday.crossesMidnight() && time.isBefore(yesterday.closes())) {
+            return yesterday.closes();
+        }
+        DayHours today = scheduleOn(date);
+        return today == null || today.isAllDay() ? null : today.closes();
+    }
+
+    private DayHours scheduleOn(java.time.LocalDate date) {
+        DayHours own = getWorkingHours().on(date);
+        if (own != null && !own.closed()) {
+            return own;
+        }
+        DayHours store = establishment == null ? null : establishment.getBusinessHours().on(date);
+        return store == null || store.closed() ? null : store;
+    }
+
     /** O fuso da loja dele (DEC-519); sem loja, o da operacao. */
     public java.time.ZoneId zone() {
         return com.ospaulos.vupth.domain.shared.BusinessClock.orDefault(establishment != null ? establishment.zone() : null);

@@ -1,0 +1,224 @@
+package com.ospaulos.vupth.integrations.professional;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.javafaker.Faker;
+import com.ospaulos.vupth.VupthApplication;
+import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
+import com.ospaulos.vupth.domain.establishment.valueObject.BusinessHours;
+import com.ospaulos.vupth.domain.establishment.valueObject.DayHours;
+import com.ospaulos.vupth.domain.establishment.valueObject.WeekdayHours;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalIntervalRepository;
+import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
+import com.ospaulos.vupth.domain.shared.BusinessClock;
+import com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType;
+import com.ospaulos.vupth.integrations.utils.TestUserUtils;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Arrays;
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Abrir a loja num dia fechado, so por hoje, com o horario e as refeicoes do dia (DEC-473/476). */
+@SpringBootTest(classes = VupthApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class OpenTodayIntegrationTest {
+
+    private static final String TODAY = "/professional/me/hours/today";
+    /** Ate 23:59 para o dia nao "ja ter fechado" a hora nenhuma da bateria. */
+    private static final String HOURS = "\"opens\":\"00:00\",\"closes\":\"23:59\"";
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired EstablishmentRepository establishmentRepository;
+    @Autowired ProfessionalRepository professionalRepository;
+    @Autowired ProfessionalIntervalRepository intervalRepository;
+    @Autowired TransactionTemplate tx;
+
+    private final Faker faker = new Faker();
+    private final LocalDate today = BusinessClock.today();
+    private String owner, ownerId, storeId;
+
+    @BeforeEach
+    void setup() throws Exception {
+        var o = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        owner = o.token();
+        ownerId = o.id();
+        storeId = professionalWithStore(owner);
+        week(storeId, today.getDayOfWeek());
+        ownWeek(ownerId, today.getDayOfWeek());
+    }
+
+    private String professionalWithStore(String token) throws Exception {
+        String store = TestUserUtils.becomeOwner(mvc, mapper, faker, token).id();
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, token, store, "Profissional");
+        TestUserUtils.createServiceItem(mvc, mapper, store, token, ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30));
+        return store;
+    }
+
+    private static BusinessHours weekClosedOn(DayOfWeek closed) {
+        return BusinessHours.weekly(Arrays.stream(DayOfWeek.values()).map(d -> new WeekdayHours(d,
+                d == closed ? DayHours.closedDay() : DayHours.open(LocalTime.of(9, 0), LocalTime.of(18, 0)))).toList());
+    }
+
+    private void week(String store, DayOfWeek closed) {
+        tx.executeWithoutResult(t -> {
+            var e = establishmentRepository.findById(UUID.fromString(store)).orElseThrow();
+            e.applyBusinessHours(weekClosedOn(closed));
+            establishmentRepository.save(e);
+        });
+    }
+
+    private void ownWeek(String professional, DayOfWeek closed) {
+        tx.executeWithoutResult(t -> {
+            var p = professionalRepository.findById(UUID.fromString(professional)).orElseThrow();
+            p.applyWorkingHours(weekClosedOn(closed));
+            professionalRepository.save(p);
+        });
+    }
+
+    private ResultActions open(String token, String body) throws Exception {
+        return mvc.perform(post(TODAY).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{" + body + "}"));
+    }
+
+    private void storeIs(String status) throws Exception {
+        tx.executeWithoutResult(t -> org.assertj.core.api.Assertions.assertThat(establishmentRepository
+                .findById(UUID.fromString(storeId)).orElseThrow().getOpenStatus().name()).isEqualTo(status));
+    }
+
+    @Test
+    @DisplayName("fila e agenda: abre a loja, a fila e a agenda so hoje; a semana nao muda; as refeicoes sao as de hoje")
+    void opensClosedDay() throws Exception {
+        mvc.perform(get(TODAY).header("Authorization", owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.closed_today").value(true))
+                .andExpect(jsonPath("$.agenda_released").value(false))
+                .andExpect(jsonPath("$.last_hours.opens").value(org.hamcrest.Matchers.startsWith("09:00")))
+                .andExpect(jsonPath("$.last_lunch.start").value(org.hamcrest.Matchers.startsWith("12:00")));
+
+        open(owner, HOURS + ",\"lunch\":{\"start\":\"13:00\",\"end\":\"13:30\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.closed_today").value(false))
+                .andExpect(jsonPath("$.work_status").value("WORKING"))
+                .andExpect(jsonPath("$.accepting_new").value(true))
+                .andExpect(jsonPath("$.agenda_released").value(true))
+                .andExpect(jsonPath("$.closes_today").value(org.hamcrest.Matchers.startsWith("23:59")))
+                .andExpect(jsonPath("$.last_hours.closes").value(org.hamcrest.Matchers.startsWith("23:59")))
+                .andExpect(jsonPath("$.last_lunch.start").value(org.hamcrest.Matchers.startsWith("13:00")))
+                .andExpect(jsonPath("$.last_lunch.end").value(org.hamcrest.Matchers.startsWith("13:30")));
+        mvc.perform(get("/professional/me").header("Authorization", owner))
+                .andExpect(jsonPath("$.closes_today").value(org.hamcrest.Matchers.startsWith("23:59")));
+        storeIs("OPEN");
+        // DEC-577 e 581: hoje liberado no horario pedido; o mesmo dia da semana que vem segue folga
+        String sameWeekday = "$.days[?(@.date=='" + today.plusDays(7) + "')].";
+        mvc.perform(get("/attendances/intentions/professional/{id}", ownerId))
+                .andExpect(jsonPath("$.days[0].agenda_released").value(true))
+                .andExpect(jsonPath("$.days[0].closes").value(org.hamcrest.Matchers.startsWith("23:59")))
+                .andExpect(jsonPath(sameWeekday + "agenda_released").value(org.hamcrest.Matchers.hasItem(false)))
+                .andExpect(jsonPath(sameWeekday + "day_off").value(org.hamcrest.Matchers.hasItem(true)));
+        tx.executeWithoutResult(t -> {
+            var store = establishmentRepository.findById(UUID.fromString(storeId)).orElseThrow().getBusinessHours();
+            org.assertj.core.api.Assertions.assertThat(store.onWeekday(today.getDayOfWeek()).closed()).isTrue();
+            org.assertj.core.api.Assertions.assertThat(store.on(today).closed()).isFalse();
+            // as recorrentes (almoco 12h, jantar 18h) nao valem hoje; amanha seguem
+            org.assertj.core.api.Assertions.assertThat(intervalRepository.findByProfessional_Id(UUID.fromString(ownerId)))
+                    .filteredOn(i -> i.getFixedStartTime() != null).isNotEmpty()
+                    .allMatch(i -> i.isSkippedOn(today) && !i.isSkippedOn(today.plusDays(1)));
+        });
+    }
+
+    @Test
+    @DisplayName("abrir de novo no mesmo dia troca as refeicoes de hoje, sem duplicar; refeicao igual a recorrente volta a valer")
+    void reopeningReplacesMeals() throws Exception {
+        open(owner, HOURS + ",\"lunch\":{\"start\":\"13:00\",\"end\":\"13:30\"}").andExpect(status().isOk());
+        open(owner, HOURS + ",\"lunch\":{\"start\":\"12:00\",\"end\":\"13:00\"},\"dinner\":{\"start\":\"19:00\",\"end\":\"19:30\"}")
+                .andExpect(status().isOk());
+        tx.executeWithoutResult(t -> {
+            var all = intervalRepository.findByProfessional_Id(UUID.fromString(ownerId));
+            org.assertj.core.api.Assertions.assertThat(all).filteredOn(i -> i.getFixedStartTime() == null)
+                    .extracting(i -> i.getDescription()).containsExactly("Jantar");
+            org.assertj.core.api.Assertions.assertThat(all)
+                    .filteredOn(i -> LocalTime.of(12, 0).equals(i.getFixedStartTime())).noneMatch(i -> i.isSkippedOn(today));
+        });
+    }
+
+    @Test
+    @DisplayName("18:00 as 02:00: fecha amanha; a refeicao da madrugada cai no dia seguinte")
+    void closesAfterMidnight() throws Exception {
+        open(owner, "\"opens\":\"18:00\",\"closes\":\"02:00\",\"dinner\":{\"start\":\"00:30\",\"end\":\"01:00\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.closes_today").value(org.hamcrest.Matchers.startsWith("02:00")));
+        storeIs("OPEN");
+        tx.executeWithoutResult(t -> org.assertj.core.api.Assertions
+                .assertThat(intervalRepository.findByProfessional_Id(UUID.fromString(ownerId)))
+                .filteredOn(i -> i.getStartTime() != null).singleElement()
+                .satisfies(i -> org.assertj.core.api.Assertions.assertThat(BusinessClock.dateAt(i.getStartTime()))
+                        .isEqualTo(today.plusDays(1))));
+    }
+
+    @Test
+    @DisplayName("so agenda: abre a agenda de hoje e nao abre a fila")
+    void agendaOnly() throws Exception {
+        mvc.perform(patch("/professional/me/operation-mode").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"AGENDA_ONLY\"}")).andExpect(status().isOk());
+        open(owner, HOURS).andExpect(status().isOk())
+                .andExpect(jsonPath("$.operation_mode").value("AGENDA_ONLY"))
+                .andExpect(jsonPath("$.accepting_new").value(false))
+                .andExpect(jsonPath("$.agenda_released").value(true));
+    }
+
+    @Test
+    @DisplayName("DEC-159: o profissional que nao e o dono tambem abre a loja no dia fechado")
+    void nonOwnerOpensTheStore() throws Exception {
+        var other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        professionalWithStore(other.token());
+        tx.executeWithoutResult(t -> {
+            var p = professionalRepository.findById(UUID.fromString(other.id())).orElseThrow();
+            p.setEstablishment(establishmentRepository.findById(UUID.fromString(storeId)).orElseThrow());
+            professionalRepository.save(p);
+        });
+        open(other.token(), HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.work_status").value("WORKING"));
+        storeIs("OPEN");
+    }
+
+    @Test
+    @DisplayName("dia em que a loja abre: horario maior que o dela segue recusado (422) e nada e gravado")
+    void openStoreDayKeepsItsLimits() throws Exception {
+        week(storeId, today.plusDays(1).getDayOfWeek());
+        open(owner, HOURS).andExpect(status().isUnprocessableEntity());
+        mvc.perform(get(TODAY).header("Authorization", owner))
+                .andExpect(jsonPath("$.closed_today").value(true)).andExpect(jsonPath("$.work_status").value("OFF"));
+    }
+
+    @Test
+    @DisplayName("entradas invalidas: 422; sem login 401; cliente 403")
+    void rejects() throws Exception {
+        open(owner, "\"opens\":\"09:00\"").andExpect(status().isUnprocessableEntity());
+        open(owner, "\"opens\":\"10:00\",\"closes\":\"23:59\",\"lunch\":{\"start\":\"09:00\",\"end\":\"09:30\"}")
+                .andExpect(status().isUnprocessableEntity());
+        open(owner, HOURS + ",\"lunch\":{\"start\":\"12:00\",\"end\":\"12:00\"}").andExpect(status().isUnprocessableEntity());
+        open(owner, HOURS + ",\"lunch\":{\"start\":\"12:00\",\"end\":\"13:00\"},\"dinner\":{\"start\":\"12:30\",\"end\":\"13:30\"}")
+                .andExpect(status().isUnprocessableEntity());
+        tx.executeWithoutResult(t -> org.assertj.core.api.Assertions.assertThat(establishmentRepository
+                .findById(UUID.fromString(storeId)).orElseThrow().isOpenNow()).isFalse());
+        mvc.perform(get(TODAY)).andExpect(status().isUnauthorized());
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(get(TODAY).header("Authorization", client.token())).andExpect(status().isForbidden());
+    }
+}
