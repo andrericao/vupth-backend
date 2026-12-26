@@ -12,7 +12,6 @@ import com.ospaulos.vupth.domain.client.service.LateArrivalService;
 import com.ospaulos.vupth.domain.establishment.exception.EstablishmentAccessDeniedException;
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
-import com.ospaulos.vupth.domain.establishment.service.EstablishmentOpenStatusService;
 import com.ospaulos.vupth.domain.establishment.service.EstablishmentService;
 import com.ospaulos.vupth.domain.professional.exception.NotAProfessionalException;
 import com.ospaulos.vupth.domain.professional.model.Professional;
@@ -48,7 +47,7 @@ import static org.mockito.Mockito.*;
 /**
  * ProfessionalServiceImpl — os caminhos que o {@link ProfessionalServiceImplTest} nao passava
  * (cobertura-98): a fila do profissional, o cancel pelo profissional, o 3o atraso indo para o fim,
- * o encaixe de quem esta sozinho, a drenagem sem loja e as guardas de servico e de papel.
+ * o encaixe de quem esta sozinho, a drenagem e as guardas de servico e de papel.
  */
 @ExtendWith(MockitoExtension.class)
 class ProfessionalServiceImplCoverageTest {
@@ -61,7 +60,6 @@ class ProfessionalServiceImplCoverageTest {
     @Mock ProfessionalRepository professionalRepository;
     @Mock AttendanceRepository attendanceRepository;
     @Mock EstablishmentRepository establishmentRepository;
-    @Mock EstablishmentOpenStatusService openStatusService;
     @Mock LateArrivalService lateArrivalService;
     @Mock org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -296,38 +294,14 @@ class ProfessionalServiceImplCoverageTest {
         }
 
         @Test
-        @DisplayName("ultimo atendimento sem loja: vira OFF sem recalcular a loja")
-        void lastOne_withoutEstablishment() {
-            attendance.setEstablishment(null);
+        @DisplayName("ultimo atendimento com a fila fechada: continua trabalhando (DEC-586)")
+        void lastOne_keepsWorking() {
             loadAttendanceAndProfessional();
-
-            professionalService.finishAttendance(professionalId, attendanceId);
-
-            assertThat(professional.getWorkStatus()).isEqualTo(ProfessionalStatus.OFF);
-            verifyNoInteractions(openStatusService);
-        }
-
-        @Test
-        @DisplayName("ainda ha fila: continua trabalhando")
-        void stillHasQueue() {
-            loadAttendanceAndProfessional();
-            when(attendanceRepository.existsByProfessional_IdAndStatusIn(eq(professionalId), any())).thenReturn(true);
 
             professionalService.finishAttendance(professionalId, attendanceId);
 
             assertThat(professional.getWorkStatus()).isEqualTo(ProfessionalStatus.WORKING);
             verify(professionalRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("ja OFF: nao consulta a fila")
-        void alreadyOff() {
-            professional.setWorkStatus(ProfessionalStatus.OFF);
-            loadAttendanceAndProfessional();
-
-            professionalService.finishAttendance(professionalId, attendanceId);
-
-            verify(attendanceRepository, never()).existsByProfessional_IdAndStatusIn(any(), any());
         }
     }
 

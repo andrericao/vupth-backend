@@ -237,9 +237,8 @@ public class ProfessionalQuickCreateController {
      *
      * S1 (fatia 3) — "fechar fila". {@code {"value": false}} fecha a fila para CLIENTES NOVOS
      * (walk-in imediato -> {@code 409 PROFESSIONAL_NOT_ACCEPTING_NEW}); quem ja esta segue sendo
-     * atendido (drenagem) e recebe o anuncio ({@code QUEUE_CLOSING}, WS pessoal + push). Sem nada
-     * ativo, o profissional ja vira {@code OFF} na hora; com fila, o auto-OFF acontece no finish do
-     * ultimo atendimento. {@code {"value": true}} reabre (tambem reabre sozinha ao voltar de OFF
+     * atendido (drenagem) e recebe o anuncio ({@code QUEUE_CLOSING}, WS pessoal + push). Ele segue
+     * em expediente e a loja aberta (DEC-586). {@code {"value": true}} reabre (tambem reabre sozinha ao voltar de OFF
      * para expediente). Idempotente. Auth: ROLE_PROFESSIONAL
      */
     @PatchMapping("/me/accepting-new")
@@ -253,7 +252,7 @@ public class ProfessionalQuickCreateController {
                 acceptingNewUseCase.execute(principal.getUserId(), request.value());
         ProfessionalQuickCreateResponse response = result.response();
 
-        // Pos-commit: snapshot novo (accepting_new; e open_status se houve auto-OFF).
+        // Pos-commit: snapshot novo (accepting_new).
         queuePublisher.broadcastQueue(response.establishmentId());
 
         // Anuncio aos clientes que JA estao na fila (eles seguem sendo atendidos — drenagem).
@@ -267,10 +266,6 @@ public class ProfessionalQuickCreateController {
                             "attendanceId", waiting.attendanceId().toString(),
                             "establishmentId", String.valueOf(response.establishmentId())));
         }
-
-        // S1 fatia 5 — auto-OFF ao fechar a fila sem nada ativo tira o profissional do expediente;
-        // re-arma o timer para nao guardar um closing_time que ja nao se aplica.
-        autoCloseScheduler.reschedule();
 
         return ResponseEntity.ok(response);
     }
