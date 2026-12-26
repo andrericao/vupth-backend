@@ -24694,7 +24694,7 @@
      "response": []
     },
     {
-     "name": "[ERRO] encaixe com adicional negativo (DEC-190): 404 FIT_IN_DISABLED com a chave desligada, 422 com ela ligada",
+     "name": "[ERRO] encaixe consigo mesmo (DEC-190): 404 FIT_IN_DISABLED com a chave desligada, 422 SELF_BOOKING_NOT_ALLOWED com ela ligada",
      "event": [
       {
        "listen": "test",
@@ -24705,7 +24705,7 @@
          "pm.sendRequest({ url: pm.variables.replaceIn('{{base_url}}/features/me'), method: 'GET', header: { Authorization: 'Bearer ' + pm.variables.replaceIn('{{so_owner_token}}') } }, (err, res) => {",
          "  pm.test('leu as chaves da conta', () => { pm.expect(err).to.eql(null); pm.expect(res.code).to.eql(200); });",
          "  const ligada = res.json().enabled.includes('encaixe');",
-         "  if (ligada) pm.test('ligada: 422 FIT_IN_INVALID', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(422); pm.expect(pm.response.json().code).to.eql('FIT_IN_INVALID'); });",
+         "  if (ligada) pm.test('ligada: 422 SELF_BOOKING_NOT_ALLOWED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(422); pm.expect(pm.response.json().code).to.eql('SELF_BOOKING_NOT_ALLOWED'); });",
          "  else pm.test('desligada: 404 FIT_IN_DISABLED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(404); pm.expect(pm.response.json().code).to.eql('FIT_IN_DISABLED'); });",
          "});"
         ]
@@ -24731,7 +24731,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professional_id\":\"{{so_prof_id}}\",\"service_item_ids\":[\"{{so_service_item_id}}\"],\"ahead_count\":0,\"desired_time\":\"{{$isoTimestamp}}\",\"extra\":-10}"
+       "raw": "{\"professional_id\":\"{{so_prof_id}}\",\"service_item_ids\":[\"{{so_service_item_id}}\"],\"ahead_count\":0,\"desired_time\":\"{{$isoTimestamp}}\",\"extra\":10}"
       }
      },
      "response": []
