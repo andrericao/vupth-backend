@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -35,6 +36,7 @@ class ProfessionalOpensOwnEstablishmentIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
 
     private final Faker faker = new Faker();
 
@@ -66,5 +68,28 @@ class ProfessionalOpensOwnEstablishmentIntegrationTest {
                         .content("{\"establishmentId\":\"" + ownShop.id() + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.establishment_id").value(ownShop.id()));
+    }
+
+    @Test
+    @DisplayName("a loja criada e de quem esta logado, qualquer que seja o ownerId do corpo, ou sem ele")
+    void theOwnerIsWhoeverIsLoggedIn() throws Exception {
+        var me = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        TestUserUtils.becomeOwner(mvc, mapper, faker, me.token());
+        var other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        TestUserUtils.becomeOwner(mvc, mapper, faker, other.token());
+        var otherId = java.util.UUID.fromString(other.id());
+        Integer before = jdbc.queryForObject("SELECT count(*) FROM establishment WHERE owner_id = ?", Integer.class, otherId);
+
+        for (String owner : new String[]{"\"ownerId\":\"" + other.id() + "\",", ""}) {
+            String body = mvc.perform(post("/establishment/create").header("Authorization", me.token()).contentType(MediaType.APPLICATION_JSON)
+                            .content("{" + owner + "\"services\":[\"BARBER\"],\"name\":\"Filial\",\"urlImage\":\"\","
+                                    + "\"status\":\"ACTIVE\",\"openStatus\":\"CLOSED\",\"serviceType\":\"BARBER\"}"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT owner_id FROM establishment WHERE id = ?",
+                    java.util.UUID.class, java.util.UUID.fromString(mapper.readTree(body).get("id").asText())))
+                    .isEqualTo(java.util.UUID.fromString(me.id()));
+        }
+        org.assertj.core.api.Assertions.assertThat(
+                jdbc.queryForObject("SELECT count(*) FROM establishment WHERE owner_id = ?", Integer.class, otherId)).isEqualTo(before);
     }
 }

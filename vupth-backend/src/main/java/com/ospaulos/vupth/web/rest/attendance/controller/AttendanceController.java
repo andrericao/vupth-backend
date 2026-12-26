@@ -129,10 +129,10 @@ public class AttendanceController {
 
     @GetMapping("/{attendanceId}")
     public ResponseEntity<AttendanceInQueueResponse> getById(
-            @PathVariable UUID attendanceId) {
+            @PathVariable UUID attendanceId, @AuthenticationPrincipal UserDetailsImpl principal) {
 
         log.info("ATTENDANCE CONTROLLER GET BY ID — attendanceId={}", attendanceId);
-        return ResponseEntity.ok(attendanceService.getById(attendanceId));
+        return ResponseEntity.ok(attendanceService.getById(attendanceId, principal.getUserId()));
     }
 
     /**
