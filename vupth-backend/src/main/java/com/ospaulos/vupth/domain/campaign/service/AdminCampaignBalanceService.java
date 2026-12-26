@@ -23,6 +23,25 @@ public class AdminCampaignBalanceService {
 
     private final JdbcTemplate jdbc;
 
+    /** A soma das linhas de {@link #balance}, com os mesmos filtros (DEC-479). */
+    public record Totals(@com.fasterxml.jackson.annotation.JsonProperty("credits") long credits,
+                         @com.fasterxml.jackson.annotation.JsonProperty("generated") java.math.BigDecimal generated,
+                         @com.fasterxml.jackson.annotation.JsonProperty("locked") java.math.BigDecimal locked,
+                         @com.fasterxml.jackson.annotation.JsonProperty("to_pay") java.math.BigDecimal toPay,
+                         @com.fasterxml.jackson.annotation.JsonProperty("paid") java.math.BigDecimal paid) {
+    }
+
+    public Totals totals(UUID campaignId, OffsetDateTime from, OffsetDateTime to) {
+        List<AdminCampaignBalanceRow> rows = balance(campaignId, from, to);
+        return new Totals(rows.stream().mapToLong(AdminCampaignBalanceRow::credits).sum(), sum(rows, AdminCampaignBalanceRow::generated),
+                sum(rows, AdminCampaignBalanceRow::locked), sum(rows, AdminCampaignBalanceRow::toPay), sum(rows, AdminCampaignBalanceRow::paid));
+    }
+
+    private static java.math.BigDecimal sum(List<AdminCampaignBalanceRow> rows,
+                                            java.util.function.Function<AdminCampaignBalanceRow, java.math.BigDecimal> value) {
+        return rows.stream().map(value).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+    }
+
     public List<AdminCampaignBalanceRow> balance(UUID campaignId, OffsetDateTime from, OffsetDateTime to) {
         List<Object> args = new ArrayList<>();
         StringBuilder period = new StringBuilder();

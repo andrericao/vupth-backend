@@ -48,6 +48,11 @@ public class AdminReferralController {
         return ResponseEntity.ok(adminReferralService.pendingRelease());
     }
 
+    @GetMapping("/pending-release/totals")
+    public ResponseEntity<AdminReferralService.PendingTotals> pendingReleaseTotals() {
+        return ResponseEntity.ok(adminReferralService.pendingReleaseTotals());
+    }
+
     /** Libera os premios travados da campanha (de uma pessoa com {@code beneficiary_id}, ou de todas); eles entram no "a pagar". */
     @PostMapping("/release")
     public ResponseEntity<AdminReferralReleasedResponse> release(@RequestBody @jakarta.validation.Valid ReleaseRequest request,
@@ -98,6 +103,28 @@ public class AdminReferralController {
             @RequestParam(name = "include_test", defaultValue = "false") boolean includeTest) {
         com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
         return ResponseEntity.ok(creditListService.list(campaignId, personId, from, to, status, includeTest));
+    }
+
+    /** Os totais de {@code /credits} (DEC-479): contam todas as linhas do filtro, nao so as 500 da lista, e nunca os de teste. */
+    @GetMapping("/credits/totals")
+    public ResponseEntity<com.ospaulos.vupth.domain.referral.service.AdminReferralCreditListService.Totals> creditsTotals(
+            @RequestParam(name = "campaign_id", required = false) UUID campaignId,
+            @RequestParam(name = "person_id", required = false) UUID personId,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime to,
+            @RequestParam(required = false) com.ospaulos.vupth.domain.referral.service.AdminReferralCreditListService.Status status) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
+        return ResponseEntity.ok(creditListService.totals(campaignId, personId, from, to, status));
+    }
+
+    /** Os totais de {@code /payments/summary}, com os mesmos filtros (DEC-479). */
+    @GetMapping("/payments/totals")
+    public ResponseEntity<com.ospaulos.vupth.domain.referral.service.ProfessionalPaymentService.Totals> paymentsTotals(
+            @RequestParam(name = "campaign_id", required = false) UUID campaignId,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.OffsetDateTime to) {
+        com.ospaulos.vupth.domain.shared.SearchPeriod.check(from, to);
+        return ResponseEntity.ok(paymentService.totals(campaignId, from, to));
     }
 
     /** pagamento-ao-profissional: a pagar agora x pago no periodo, por pessoa. */
