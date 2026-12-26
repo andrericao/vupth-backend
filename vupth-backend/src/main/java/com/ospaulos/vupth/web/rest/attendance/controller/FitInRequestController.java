@@ -35,6 +35,10 @@ public class FitInRequestController {
 
     private final FitInRequestService service;
 
+    /** cpf-do-cliente (DEC-522): com o Asaas ligado, sem o CPF nao entra (409 CPF_REQUIRED). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.client.service.ClientCpfService clientCpf;
+
     public record CreateBody(@NotNull @JsonProperty("professional_id") UUID professionalId,
                              @NotEmpty @JsonProperty("service_item_ids") List<UUID> serviceItemIds,
                              @JsonProperty("ahead_count") int aheadCount,
@@ -73,6 +77,9 @@ public class FitInRequestController {
 
     @PostMapping
     public ResponseEntity<ViewBody> create(@RequestBody @Valid CreateBody body, @AuthenticationPrincipal UserDetailsImpl user) {
+        if (clientCpf != null) {
+            clientCpf.assertInformed(user.getUserId()); // DEC-522: 409 CPF_REQUIRED
+        }
         var view = service.create(user.getUserId(), new FitInRequestService.CreateCommand(body.professionalId(),
                 body.serviceItemIds(), body.aheadCount(), body.desiredTime(), body.extra()));
         return ResponseEntity.status(HttpStatus.CREATED).body(ViewBody.of(view));

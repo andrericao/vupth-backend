@@ -220,6 +220,13 @@ public interface AccountErrors extends ErrorHandling {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "CPF_INVALID");
     }
 
+    @ExceptionHandler(com.ospaulos.vupth.domain.client.exception.ClientCpfRequiredException.class)
+    default ResponseEntity<ErrorResponse> handleClientCpfRequired(
+            com.ospaulos.vupth.domain.client.exception.ClientCpfRequiredException ex, HttpServletRequest req) {
+        log.warn("[409] ClientCpfRequired | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), com.ospaulos.vupth.domain.client.exception.ClientCpfRequiredException.CODE);
+    }
+
     /** 422 da senha (DEC-79): traz o minimo e o maximo para os apps mostrarem. */
     record PasswordPolicyErrorResponse(
             int status,

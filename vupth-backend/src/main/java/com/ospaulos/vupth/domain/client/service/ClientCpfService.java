@@ -44,6 +44,17 @@ public class ClientCpfService {
         return new State(gateway.clientCpfRequired(), true);
     }
 
+    /**
+     * Antes de o proprio cliente entrar na fila, agendar, solicitar ou pedir encaixe. Quem o profissional adiciona nunca passa por
+     * aqui (DEC-523). Desligado, nem consulta o banco.
+     */
+    @Transactional(readOnly = true)
+    public void assertInformed(UUID userId) {
+        if (gateway.clientCpfRequired() && !informed(load(userId))) {
+            throw new com.ospaulos.vupth.domain.client.exception.ClientCpfRequiredException();
+        }
+    }
+
     private BaseUser load(UUID userId) {
         return users.findById(userId).orElseThrow(() -> new UserNotFoundException(userId));
     }
