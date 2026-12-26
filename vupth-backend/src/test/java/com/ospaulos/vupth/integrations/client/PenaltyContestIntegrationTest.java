@@ -135,6 +135,29 @@ class PenaltyContestIntegrationTest {
     }
 
     @Test
+    @DisplayName("contestar o que nao da: multa ja cobrada noutro atendimento 409 PENALTY_NOT_CONTESTABLE; motivo de 301 letras 422; de 300 vale")
+    void refusals() throws Exception {
+        var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        UUID clientId = UUID.fromString(client.id());
+        UUID charged = penalty(clientId, "5.00");
+        jdbc.update("UPDATE client_penalty_event SET charged_attendance_id = ? WHERE id = ?", UUID.randomUUID(), charged);
+        UUID pending = penalty(clientId, "3.00");
+
+        mvc.perform(post("/clients/me/penalties/{id}/contest", charged).header("Authorization", client.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(body("reason", "nao atrasei")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PENALTY_NOT_CONTESTABLE"));
+        mvc.perform(post("/clients/me/penalties/{id}/contest", pending).header("Authorization", client.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(body("reason", "x".repeat(301))))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(get("/clients/me/pending-penalties").header("Authorization", client.token()))
+                .andExpect(jsonPath("$.total").value(3.00));
+        mvc.perform(post("/clients/me/penalties/{id}/contest", pending).header("Authorization", client.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(body("reason", "x".repeat(300))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("semeador de teste: o cliente logado ganha uma multa pendente de agora, contestavel; sem login 401; a rota so existe com a propriedade")
     void seedPenalty() throws Exception {
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
