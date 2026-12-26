@@ -216,3 +216,4 @@ liquibase/changelog/changesets/80-attendance/103-attendance-payment-not-received
 liquibase/changelog/changesets/80-attendance/104-deixar-agindo.yaml::104-service-item-application-minutes::andrericao = 9:d1009cfa530f9e6e65509fb5e9c3613f
 liquibase/changelog/changesets/80-attendance/104-deixar-agindo.yaml::104-attendance-processing::andrericao = 9:1c73262adb4ab3212898f23c4ea833dc
 liquibase/changelog/changesets/80-attendance/104-deixar-agindo.yaml::104-deixar-agindo-feature-key::andrericao = 9:0f153606cbde58a79c83304181bc85a2
+liquibase/changelog/changesets/60-professional/105-professional-agenda-closed-on.yaml::105-professional-agenda-closed-on::andrericao = 9:6f9bd9bd253dd8786e62b6f54b37b03e
