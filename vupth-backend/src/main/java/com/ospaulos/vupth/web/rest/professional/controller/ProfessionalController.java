@@ -60,8 +60,8 @@ public class ProfessionalController {
 
         QueueResponse response = professionalService.createAndAddGuestAttendanceInQueue(request);
 
-        // a fila ao vivo da loja tambem muda quando entra um cliente sem app (achado no teste de carga, DEC-521)
-        queuePublisher.broadcastQueue(response.establishmentId());
+        // a fila ao vivo da loja tambem muda quando entra um cliente sem app: atualiza a tela, sem avisar ninguem (DEC-597)
+        queuePublisher.refreshScreens(response.establishmentId());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }

@@ -7,6 +7,7 @@ import com.ospaulos.vupth.api.attendance.dto.request.AttendanceGuestRequest;
 import com.ospaulos.vupth.api.websocket.dto.QueueNotification;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
+import com.ospaulos.vupth.domain.notification.service.QueuePushService;
 import com.ospaulos.vupth.infrastructure.websocket.QueueWebSocketPublisher;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
@@ -35,6 +37,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +65,7 @@ class WebSocketIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired QueueWebSocketPublisher queuePublisher;
+    @SpyBean QueuePushService queuePushService;
     @Autowired EstablishmentRepository establishmentRepository;
     @Autowired ProfessionalRepository professionalRepository;
 
@@ -149,6 +154,7 @@ class WebSocketIntegrationTest {
                 .andExpect(status().isCreated());
 
         seen.get(5, TimeUnit.SECONDS);
+        verify(queuePushService, never()).notifyNextInLine(UUID.fromString(establishmentId)); // DEC-597: so a tela muda
         session.disconnect();
     }
 

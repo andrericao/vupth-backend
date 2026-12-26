@@ -37,6 +37,17 @@ public class QueueWebSocketPublisher {
         if (establishmentId == null) {
             return;
         }
+        refreshScreens(establishmentId);
+        try {
+            queuePushService.notifyNextInLine(establishmentId);
+        } catch (Exception e) {
+            log.warn("[PUSH] falha ao avaliar next-in-line do establishment {}: {}",
+                    establishmentId, e.getMessage());
+        }
+    }
+
+    /** So atualiza a fila e a espera em quem esta com a tela aberta: nenhum aviso nem push (DEC-597, cliente sem app). */
+    public void refreshScreens(UUID establishmentId) {
         try {
             var snapshot = getWithQueueUseCase.execute(establishmentId);
             messagingTemplate.convertAndSend(
@@ -44,12 +55,6 @@ public class QueueWebSocketPublisher {
             log.info("[WS] broadcast fila — establishment={}", establishmentId);
         } catch (Exception e) {
             log.warn("[WS] falha ao broadcastar fila do establishment {}: {}",
-                    establishmentId, e.getMessage());
-        }
-        try {
-            queuePushService.notifyNextInLine(establishmentId);
-        } catch (Exception e) {
-            log.warn("[PUSH] falha ao avaliar next-in-line do establishment {}: {}",
                     establishmentId, e.getMessage());
         }
     }
