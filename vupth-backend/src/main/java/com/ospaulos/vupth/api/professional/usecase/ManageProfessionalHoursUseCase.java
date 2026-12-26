@@ -69,7 +69,7 @@ public class ManageProfessionalHoursUseCase {
             if (when != null) {
                 byDay.computeIfAbsent(BusinessClock.dateAt(when, professional.zone()), d -> new java.util.ArrayList<>()).add(
                         new com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse.Appointment(
-                                a.getId(), when, a.getEstimatedTotalMinutes()));
+                                a.getId(), when, a.getOccupiedMinutes()));
             }
         });
         java.util.List<com.ospaulos.vupth.api.professional.dto.response.ProfessionalAgendaResponse.Day> days = new java.util.ArrayList<>();

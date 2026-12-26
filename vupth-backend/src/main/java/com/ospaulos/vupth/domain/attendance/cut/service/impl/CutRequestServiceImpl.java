@@ -20,6 +20,7 @@ import com.ospaulos.vupth.domain.establishment.exception.EstablishmentNotFoundEx
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotAffiliatedException;
+import com.ospaulos.vupth.domain.queue.service.HandsOn;
 import com.ospaulos.vupth.domain.queue.service.QueueUtils;
 import com.ospaulos.vupth.domain.queue.service.QueueUtils.AgendaSlot;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
@@ -138,11 +139,11 @@ public class CutRequestServiceImpl implements CutRequestService {
         }
         // DEC-302: o pedido segura o horario; cruzamento de ate 10 min ajusta o de quem pediu depois, acima disso 409
         OffsetDateTime desiredTime = agendaRequested && request.desiredTime() != null
-                ? fitAmongRequests(professional.getId(), request.desiredTime(), minutesOf(serviceItems))
+                ? fitAmongRequests(professional.getId(), request.desiredTime(), HandsOn.of(serviceItems))
                 : request.desiredTime();
         // DEC-515: horario que ja tem dono nao vira pedido (409 AGENDA_SLOT_TAKEN); cruzou ate 10 min, o pedido anda para depois
         if (desiredTime != null) {
-            desiredTime = fitInAgenda(professional, establishment, request.desiredTime(), desiredTime, minutesOf(serviceItems));
+            desiredTime = fitInAgenda(professional, establishment, request.desiredTime(), desiredTime, serviceItems);
         }
         boolean firstAgendaRequest = agendaRequested && cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professional.getId(), CutRequestStatus.PENDING).isEmpty();
@@ -279,21 +280,22 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /** O horario do pedido entre os ja marcados: o mesmo, se livre; ate 10 min depois do que o cliente pediu; senao, 409. */
     private OffsetDateTime fitInAgenda(Professional professional, Establishment establishment, OffsetDateTime wanted,
-                                       OffsetDateTime fitted, int minutes) {
+                                       OffsetDateTime fitted, List<ServiceItem> items) {
+        HandsOn mine = HandsOn.of(items);
         List<AgendaSlot> booked = attendanceService.agendaSlots(professional.getId());
-        if (booked.stream().noneMatch(b -> QueueUtils.overlaps(b.start(), b.durationMinutes(), fitted, minutes))) {
+        if (!mine.collides(fitted, booked)) {
             return fitted;
         }
         List<AgendaSlot> busy = new java.util.ArrayList<>(booked);
         cutRequestRepository.findByProfessionalIdAndStatusOrderByCreatedAtAsc(professional.getId(), CutRequestStatus.PENDING).stream()
-                .filter(c -> c.getDesiredTime() != null).map(CutRequestServiceImpl::slotOf).forEach(busy::add);
-        return QueueUtils.firstFree(wanted, wanted.plusMinutes(CROSSING_TOLERANCE_MINUTES), minutes, busy,
-                        t -> isBookable(establishment, t, minutes))
+                .filter(c -> c.getDesiredTime() != null).map(CutRequestServiceImpl::slotsOf).forEach(busy::addAll);
+        return QueueUtils.firstFree(wanted, wanted.plusMinutes(CROSSING_TOLERANCE_MINUTES), mine, busy,
+                        t -> isBookable(establishment, t, totalMinutesOf(items)))
                 .orElseThrow(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException::new);
     }
 
-    private static AgendaSlot slotOf(CutRequest cut) {
-        return new AgendaSlot(cut.getDesiredTime(), minutesOf(cut.getServiceItems()));
+    private static List<AgendaSlot> slotsOf(CutRequest cut) {
+        return HandsOn.of(cut.getServiceItems()).at(cut.getDesiredTime());
     }
 
     /** Um horario para onde o pedido pode andar: no futuro e com a loja aberta do inicio ao fim. */
@@ -302,40 +304,40 @@ public class CutRequestServiceImpl implements CutRequestService {
     }
 
     @Override
-    public int closeForTakenSlot(UUID professionalId, UUID clientId, OffsetDateTime start, int minutes) {
+    public int closeForTakenSlot(UUID professionalId, UUID clientId, OffsetDateTime start, HandsOn handsOn) {
         List<CutRequest> pending = cutRequestRepository
                 .findByProfessionalIdAndStatusOrderByCreatedAtAsc(professionalId, CutRequestStatus.PENDING).stream()
                 .filter(c -> c.getDesiredTime() != null).toList();
         // quem pediu primeiro escolhe primeiro: os que cruzam andam na ordem do pedido, entre os marcados e os pedidos que ficam
         List<CutRequest> crossed = pending.stream()
                 .filter(c -> !c.getClient().getId().equals(clientId)
-                        && QueueUtils.overlaps(start, minutes, c.getDesiredTime(), minutesOf(c.getServiceItems())))
+                        && handsOn.collides(start, slotsOf(c)))
                 .toList();
         if (crossed.isEmpty()) {
             return 0;
         }
         List<AgendaSlot> busy = new java.util.ArrayList<>(attendanceService.agendaSlots(professionalId));
-        busy.add(new AgendaSlot(start, minutes));
-        pending.stream().filter(c -> !crossed.contains(c)).map(CutRequestServiceImpl::slotOf).forEach(busy::add);
+        busy.addAll(handsOn.at(start));
+        pending.stream().filter(c -> !crossed.contains(c)).map(CutRequestServiceImpl::slotsOf).forEach(busy::addAll);
         int closed = 0;
         for (CutRequest cut : crossed) {
             if (!stillPending(cut.getId())) {
                 continue;
             }
-            int duration = minutesOf(cut.getServiceItems());
             // os 10 min valem no total, do que o cliente pediu; pedido de antes da coluna conta do horario que tem
             OffsetDateTime asked = cut.getRequestedTime() != null ? cut.getRequestedTime() : cut.getDesiredTime();
             if (cut.getRequestedTime() == null) {
                 cut.setRequestedTime(asked);
             }
             java.util.Optional<OffsetDateTime> moved = QueueUtils.firstFree(cut.getDesiredTime(),
-                    asked.plusMinutes(CROSSING_TOLERANCE_MINUTES), duration, busy, t -> isBookable(cut.getEstablishment(), t, duration));
+                    asked.plusMinutes(CROSSING_TOLERANCE_MINUTES), HandsOn.of(cut.getServiceItems()), busy,
+                    t -> isBookable(cut.getEstablishment(), t, totalMinutesOf(cut.getServiceItems())));
             if (moved.isPresent()) {
                 log.info("[CutRequest] move — id={} {} -> {} (horario ocupado)", cut.getId(), cut.getDesiredTime(), moved.get());
                 cut.setDesiredTime(moved.get());
                 cut.setExpiresAt(moved.get()); // o pedido com horario vence nele (expiresAtFor)
                 cutRequestRepository.save(cut);
-                busy.add(slotOf(cut));
+                busy.addAll(slotsOf(cut));
                 continue;
             }
             cut.setStatus(CutRequestStatus.EXPIRED);
@@ -584,7 +586,8 @@ public class CutRequestServiceImpl implements CutRequestService {
     /** DEC-302: cruzamento de horario ate aqui e ajustado sem aviso; acima, vence quem pediu primeiro. */
     static final int CROSSING_TOLERANCE_MINUTES = 10;
 
-    static int minutesOf(List<ServiceItem> items) {
+    /** O total, com o tempo agindo: so para caber antes do fechamento. */
+    private static int totalMinutesOf(List<ServiceItem> items) {
         return items == null ? 0 : items.stream().filter(java.util.Objects::nonNull)
                 .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0).sum();
     }
@@ -594,19 +597,16 @@ public class CutRequestServiceImpl implements CutRequestService {
      * {@value #CROSSING_TOLERANCE_MINUTES} min: o novo pedido anda para depois do outro (no total, ate 10 min do pedido); nunca para antes (DEC-515).
      * Acima disso: 409 {@code AGENDA_SLOT_REQUESTED}.
      */
-    OffsetDateTime fitAmongRequests(UUID professionalId, OffsetDateTime wanted, int minutes) {
+    OffsetDateTime fitAmongRequests(UUID professionalId, OffsetDateTime wanted, HandsOn mine) {
         List<CutRequest> held = cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professionalId, CutRequestStatus.PENDING).stream()
                 .filter(c -> c.getDesiredTime() != null)
                 .toList();
         OffsetDateTime start = wanted;
-        for (int round = 0; round <= held.size(); round++) {
-            OffsetDateTime end = start.plusMinutes(minutes);
+        for (int round = 0; round <= 2 * held.size(); round++) {
             CutRequest hit = null;
             for (CutRequest c : held) {
-                OffsetDateTime cStart = c.getDesiredTime();
-                OffsetDateTime cEnd = cStart.plusMinutes(minutesOf(c.getServiceItems()));
-                if (start.isBefore(cEnd) && cStart.isBefore(end)) {
+                if (mine.collides(start, slotsOf(c))) {
                     hit = c;
                     break;
                 }
@@ -615,8 +615,7 @@ public class CutRequestServiceImpl implements CutRequestService {
                 return start;
             }
             OffsetDateTime hitStart = hit.getDesiredTime();
-            OffsetDateTime hitEnd = hitStart.plusMinutes(minutesOf(hit.getServiceItems()));
-            OffsetDateTime moved = hitEnd;
+            OffsetDateTime moved = QueueUtils.assignAgendaSlot(start, mine, slotsOf(hit));
             if (java.time.Duration.between(wanted, moved).toMinutes() > CROSSING_TOLERANCE_MINUTES) {
                 throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException(hitStart);
             }

@@ -155,7 +155,7 @@ public record ProfessionalWithQueueResponse(
             Professional professional,
             Attendance currentAttendance,
             List<Attendance> waitingList) {
-        return fromEntity(professional, currentAttendance, waitingList, List.of(), OffsetDateTime.now());
+        return fromEntity(professional, currentAttendance, waitingList, List.of(), List.of(), OffsetDateTime.now());
     }
 
     public static ProfessionalWithQueueResponse fromEntity(
@@ -163,6 +163,7 @@ public record ProfessionalWithQueueResponse(
             Attendance currentAttendance,
             List<Attendance> waitingList,
             List<ProfessionalInterval> intervals,
+            List<Attendance> beside,
             OffsetDateTime now) {
 
         AttendanceInQueueResponse currentDto = currentAttendance != null
@@ -180,7 +181,7 @@ public record ProfessionalWithQueueResponse(
         // telas divergem.
         // S10: o numero da tela leva a folga de -10 min (so exibicao; as regras usam o real)
         int estimatedWait = QueueUtils.displayedWait(
-                QueueUtils.professionalEta(waitingList, intervals, currentAttendance, now));
+                QueueUtils.professionalEta(waitingList, intervals, currentAttendance, beside, now));
 
         List<ServiceItemSummary> serviceItemDtos = professional.getServices().stream()
                 .map(ServiceItemSummary::fromEntity)

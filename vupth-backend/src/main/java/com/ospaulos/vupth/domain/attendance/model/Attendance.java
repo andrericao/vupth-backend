@@ -668,10 +668,9 @@ public class Attendance implements Serializable {
     }
 
     /** A aplicacao dos que agem mais o total dos comuns. */
-    private static int occupiedMinutes(List<ServiceItem> items) {
-        return items.stream().filter(Objects::nonNull)
-                .mapToInt(i -> i.getApplicationMinutes() != null ? i.getApplicationMinutes()
-                        : i.getEstimatedMinutes() != null ? i.getEstimatedMinutes() : 0)
+    public static int occupiedMinutes(List<ServiceItem> items) {
+        return items == null ? 0 : items.stream().filter(Objects::nonNull)
+                .mapToInt(ServiceItem::getOccupiedMinutes)
                 .sum();
     }
 
@@ -700,6 +699,12 @@ public class Attendance implements Serializable {
     @Transient
     public int getFinishingTotalMinutes() {
         return this.finishingMinutes != null ? this.finishingMinutes : 0;
+    }
+
+    /** Tudo o que toma do profissional: a aplicacao (ou o total no servico comum) mais a finalizacao. */
+    @Transient
+    public int getHandsOnMinutes() {
+        return getOccupiedMinutes() + getFinishingTotalMinutes();
     }
 
     /** O tempo agindo combinado: o total menos a aplicacao e a finalizacao; zero no servico comum. */

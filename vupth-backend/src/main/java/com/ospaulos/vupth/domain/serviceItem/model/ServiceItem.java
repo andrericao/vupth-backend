@@ -184,4 +184,11 @@ public class ServiceItem {
         }
         return Math.round((double) ratingSum / ratingCount * 100.0) / 100.0;
     }
+
+    /** Quanto ocupa o profissional (DEC-540): a aplicacao, ou o total no servico comum. */
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public int getOccupiedMinutes() {
+        return applicationMinutes != null ? applicationMinutes : estimatedMinutes != null ? estimatedMinutes : 0;
+    }
 }

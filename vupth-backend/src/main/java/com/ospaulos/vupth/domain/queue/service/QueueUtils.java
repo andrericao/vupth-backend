@@ -2,7 +2,9 @@ package com.ospaulos.vupth.domain.queue.service;
 
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
+import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.interval.valueObject.IntervalType;
+import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.model.ProfessionalInterval;
 
 import java.time.Duration;
@@ -86,13 +88,43 @@ public class QueueUtils {
             Attendance current,
             OffsetDateTime now
     ) {
+        return professionalEta(waiting, intervals, current, List.of(), now);
+    }
+
+    /** @param beside os outros atendimentos em aberto do profissional: contam quem a revisao do corrente pausou e a finalizacao de quem age */
+    public static int professionalEta(
+            List<Attendance> waiting,
+            List<ProfessionalInterval> intervals,
+            Attendance current,
+            Collection<Attendance> beside,
+            OffsetDateTime now
+    ) {
         List<Attendance> queue = waiting != null ? waiting : List.of();
         List<ProfessionalInterval> meals = intervals != null ? intervals : List.of();
-        int eta = calculateWaitingTimeForPosition(queue, meals, now, queue.size());
-        if (current != null) {
-            eta += current.getRemainingMinutes(now);
+        return busyMinutes(current, beside, now)
+                + calculateWaitingTimeForPosition(queue, meals, now, queue.size(), current, beside);
+    }
+
+    /**
+     * Quanto falta para o profissional ficar livre do que ja comecou: o resto do corrente e, durante uma revisao, tambem o resto de
+     * quem ela pausou (deixar-agindo, DEC-539). Quem esta agindo nao conta.
+     */
+    public static int busyMinutes(Attendance current, Collection<Attendance> beside, OffsetDateTime now) {
+        if (current == null) {
+            return 0;
         }
-        return eta;
+        int minutes = current.getRemainingMinutes(now);
+        if (current.isInReview() && beside != null) {
+            minutes += beside.stream()
+                    .filter(a -> a.getStatus() == AttendanceStatus.PAUSED && current.getId().equals(a.getPausedByReviewOf()))
+                    .mapToInt(a -> a.getRemainingMinutes(now))
+                    .sum();
+        }
+        return minutes;
+    }
+
+    public static int busyMinutes(Professional professional, OffsetDateTime now) {
+        return busyMinutes(professional.getCurrentAttendance().orElse(null), professional.getAttendances(), now);
     }
 
     /**
@@ -114,7 +146,32 @@ public class QueueUtils {
             OffsetDateTime now,
             int positionX
     ) {
-        return simulate(queue, intervals, now, positionX).minutes();
+        return simulate(queue, intervals, now, positionX, List.of()).minutes();
+    }
+
+    /** Com as finalizacoes que os atendimentos em aberto ainda vao tomar do profissional (deixar-agindo, DEC-555). */
+    public static int calculateWaitingTimeForPosition(
+            List<Attendance> queue,
+            List<ProfessionalInterval> intervals,
+            OffsetDateTime now,
+            int positionX,
+            Attendance current,
+            Collection<Attendance> beside
+    ) {
+        OffsetDateTime freeAt = now.plusMinutes(busyMinutes(current, beside, now));
+        return simulate(queue, intervals, now, positionX,
+                FinishingTimeline.of(current, beside, freeAt).relativeTo(freeAt, now)).minutes();
+    }
+
+    public static int calculateWaitingTimeForPosition(List<Attendance> queue, OffsetDateTime now, int positionX,
+                                                      Professional professional) {
+        return calculateWaitingTimeForPosition(queue, professional.getIntervals(), now, positionX,
+                professional.getCurrentAttendance().orElse(null), professional.getAttendances());
+    }
+
+    /** As finalizacoes que faltam ao profissional, com ele livre a partir de {@code freeAt}. */
+    public static FinishingTimeline finishings(Professional professional, OffsetDateTime freeAt) {
+        return FinishingTimeline.of(professional.getCurrentAttendance().orElse(null), professional.getAttendances(), freeAt);
     }
 
     /**
@@ -127,7 +184,7 @@ public class QueueUtils {
             OffsetDateTime now,
             int positionX
     ) {
-        return simulate(queue, intervals, now, positionX).countedMealIds();
+        return simulate(queue, intervals, now, positionX, List.of()).countedMealIds();
     }
 
     /**
@@ -164,15 +221,29 @@ public class QueueUtils {
             Collection<ProfessionalInterval> allIntervals,
             OffsetDateTime now
     ) {
-        int total = Math.max(0, currentRemainingMinutes);
+        return lockedClientWait(ahead, currentRemainingMinutes, lockedMeals, allIntervals, now, FinishingTimeline.empty());
+    }
+
+    /** Com as finalizacoes de quem ja esta em aberto e de quem esta a frente (deixar-agindo, DEC-555). */
+    public static int lockedClientWait(
+            List<Attendance> ahead,
+            int currentRemainingMinutes,
+            Collection<ProfessionalInterval> lockedMeals,
+            Collection<ProfessionalInterval> allIntervals,
+            OffsetDateTime now,
+            FinishingTimeline finishings
+    ) {
+        OffsetDateTime cursor = finishings.drain(now.plusMinutes(Math.max(0, currentRemainingMinutes)));
         if (ahead != null) {
             // `ahead` e um prefixo da fila de espera ordenada (indices 0..N-1 = posicao real),
             // entao o indice do loop = quantos clientes estao a frente do encaixe AGORA
             // (length_atual), usado para rampar a contribuicao do encaixe (item #38).
             for (int i = 0; i < ahead.size(); i++) {
-                total += effectiveEstimatedMinutes(ahead.get(i), i);
+                finishings.serve(ahead.get(i), cursor);
+                cursor = finishings.drain(cursor.plusMinutes(effectiveEstimatedMinutes(ahead.get(i), i)));
             }
         }
+        int total = (int) Duration.between(now, cursor).toMinutes();
         if (lockedMeals != null) {
             for (ProfessionalInterval meal : lockedMeals) {
                 total += lockedMealContribution(meal, allIntervals, now);
@@ -204,7 +275,7 @@ public class QueueUtils {
         if (a == null) {
             return 0;
         }
-        int full = a.getEstimatedTotalMinutes();
+        int full = a.getOccupiedMinutes();
         if (!a.isFit()) {
             return full;
         }
@@ -297,6 +368,15 @@ public class QueueUtils {
             }
         }
         return candidate;
+    }
+
+    /** O mesmo encaixe para quem tem finalizacao (DEC-555): nem a aplicacao nem a finalizacao cruzam um reservado. */
+    public static OffsetDateTime assignAgendaSlot(OffsetDateTime target, HandsOn mine, List<AgendaSlot> reserved) {
+        if (mine.finishing() <= 0) {
+            return assignAgendaSlot(target, mine.application(), reserved);
+        }
+        return !mine.collides(target, reserved) ? target
+                : mine.startsAfter(target, reserved).min(Comparator.naturalOrder()).orElse(target);
     }
 
     /**
@@ -479,7 +559,8 @@ public class QueueUtils {
             List<Attendance> queue,
             List<ProfessionalInterval> intervals,
             OffsetDateTime now,
-            int positionX
+            int positionX,
+            List<FinishingTimeline.Pending> finishings
     ) {
         // positionX == queue.size() e valido: "espera total da fila inteira".
         if (positionX < 0 || positionX > queue.size()) {
@@ -487,6 +568,7 @@ public class QueueUtils {
         }
         Set<UUID> counted = new HashSet<>();
         List<Block> blocks = buildBlocks(intervals, now);
+        finishings.forEach(f -> blocks.add(new Block(f.at(), f.minutes(), null, false, null)));
         if (positionX == 0) {
             // Ninguem a frente, mas a refeicao/pausa EM CURSO ainda esta entre o cliente e a cadeira:
             // devolver 0 aqui era o "agora" com o profissional almocando (Partner/Client, 17-25/09).
@@ -513,7 +595,8 @@ public class QueueUtils {
             cursor = d.cursor();
             total += d.added();
 
-            int duration = queue.get(i).getEstimatedTotalMinutes();
+            Attendance served = queue.get(i);
+            int duration = served.getOccupiedMinutes(); // DEC-540: o tempo agindo nao ocupa o profissional
             OffsetDateTime attEnd = cursor.plusMinutes(duration);
 
             // Intervalos que comecariam DURANTE este atendimento sao empurrados para depois dele.
@@ -523,6 +606,9 @@ public class QueueUtils {
                 }
             }
             blocks.removeIf(Block::disappeared); // some na proxima
+            if (served.getFinishingTotalMinutes() > 0) { // DEC-555: a finalizacao dele ocupa quando o tempo agindo acaba
+                blocks.add(new Block(attEnd.plusMinutes(served.getActingMinutes()), served.getFinishingTotalMinutes(), null, false, null));
+            }
 
             total += duration;
             cursor = attEnd;
@@ -641,13 +727,17 @@ public class QueueUtils {
     public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, int minutes,
                                                                List<AgendaSlot> busy,
                                                                java.util.function.Predicate<OffsetDateTime> allowed) {
-        if (busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), from, minutes))) {
+        return firstFree(from, latest, HandsOn.common(minutes), busy, allowed);
+    }
+
+    public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, HandsOn mine,
+                                                               List<AgendaSlot> busy,
+                                                               java.util.function.Predicate<OffsetDateTime> allowed) {
+        if (!mine.collides(from, busy)) {
             return java.util.Optional.of(from);
         }
-        return busy.stream()
-                .map(b -> b.start().plusMinutes(Math.max(1, b.durationMinutes())))
-                .filter(t -> t.isAfter(from) && !t.isAfter(latest))
-                .filter(t -> busy.stream().noneMatch(b -> overlaps(b.start(), b.durationMinutes(), t, minutes)))
+        return mine.startsAfter(from, busy)
+                .filter(t -> !t.isAfter(latest))
                 .filter(allowed)
                 .min(java.util.Comparator.naturalOrder());
     }

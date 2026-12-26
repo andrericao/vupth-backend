@@ -2,6 +2,7 @@ package com.ospaulos.vupth.integrations.attendance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.javafaker.Faker;
+import com.ospaulos.vupth.domain.queue.service.HandsOn;
 import com.ospaulos.vupth.VupthApplication;
 import com.ospaulos.vupth.api.websocket.dto.QueueNotification;
 import com.ospaulos.vupth.domain.attendance.cut.CutRequestStatus;
@@ -214,7 +215,7 @@ class RequestSlotTakenIntegrationTest {
         assertMoved(id, at(14, 6));
 
         // o servico do novo marcado termina 14:11: mais 5 min, 11 no total
-        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(14, 6), 5)).isEqualTo(1);
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(14, 6), HandsOn.common(5))).isEqualTo(1);
         assertThat(statusOf(id)).isEqualTo(CutRequestStatus.EXPIRED);
     }
 
@@ -223,7 +224,7 @@ class RequestSlotTakenIntegrationTest {
     void twoMovesWithinTheTotal() throws Exception {
         professionalBooks(at(13, 36)).andExpect(status().isCreated());
         UUID id = request(ana, at(14, 0));
-        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(14, 6), 4)).isZero();
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(14, 6), HandsOn.common(4))).isZero();
         assertMoved(id, at(14, 10));
     }
 
@@ -238,10 +239,10 @@ class RequestSlotTakenIntegrationTest {
     @DisplayName("o pedido da propria pessoa que ficou com o horario nao se encerra")
     void ownRequestStays() throws Exception {
         UUID own = request(ana, at(10, 0));
-        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), UUID.fromString(ana.id()), at(10, 0), 30)).isZero();
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), UUID.fromString(ana.id()), at(10, 0), HandsOn.common(30))).isZero();
         assertThat(statusOf(own)).isEqualTo(CutRequestStatus.PENDING);
-        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(10, 0), 30)).isEqualTo(1);
-        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(10, 0), 30)).isZero(); // um aviso so
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(10, 0), HandsOn.common(30))).isEqualTo(1);
+        assertThat(cutRequestService.closeForTakenSlot(UUID.fromString(proId), null, at(10, 0), HandsOn.common(30))).isZero(); // um aviso so
     }
 
     @Test

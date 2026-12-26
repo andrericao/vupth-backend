@@ -97,6 +97,7 @@ public class GetEstablishmentWithQueueUseCase {
                         currentByProfessional.get(prof.getId()),
                         waitingByProfessional.getOrDefault(prof.getId(), List.of()),
                         prof.getIntervals(), // ETA meal-aware (item #37 pre-req); inclui refeicoes
+                        beside(pausedByProfessional.get(prof.getId()), actingByProfessional.get(prof.getId())),
                         OffsetDateTime.now())
                         .withProcessing(acting(actingByProfessional.get(prof.getId())),
                                 besideCurrent(pausedByProfessional.get(prof.getId()), currentByProfessional.get(prof.getId()))))
@@ -107,6 +108,15 @@ public class GetEstablishmentWithQueueUseCase {
                 professionalDtos.stream().mapToInt(ProfessionalWithQueueResponse::queueCount).sum());
 
         return EstablishmentWithProfessionalsResponse.fromEntity(establishment, professionalDtos);
+    }
+
+    /** Os em aberto que pesam na previsao, alem do corrente: o pausado e os que estao agindo. */
+    private static List<Attendance> beside(Attendance paused, List<Attendance> acting) {
+        List<Attendance> all = new java.util.ArrayList<>(acting == null ? List.of() : acting);
+        if (paused != null) {
+            all.add(paused);
+        }
+        return all;
     }
 
     /** Quem termina de agir primeiro vem em cima. */

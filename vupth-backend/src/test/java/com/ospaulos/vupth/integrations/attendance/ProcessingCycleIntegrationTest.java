@@ -66,6 +66,7 @@ class ProcessingCycleIntegrationTest {
     private String establishmentId;
     private String painting;
     private String haircut;
+    private String threeTimes;
 
     private record Client(UUID attendance, String token) {}
 
@@ -82,6 +83,7 @@ class ProcessingCycleIntegrationTest {
         intervals.deleteAll(intervals.findByProfessional_Id(UUID.fromString(professionalId)));
         painting = service("Pintura", 60, 15);
         haircut = service("Corte", 30, null);
+        threeTimes = service("Luzes", 60, 15, 10);
     }
 
     @BeforeEach
@@ -106,10 +108,17 @@ class ProcessingCycleIntegrationTest {
     }
 
     private String service(String name, int total, Integer application) throws Exception {
+        return service(name, total, application, null);
+    }
+
+    private String service(String name, int total, Integer application, Integer finishing) throws Exception {
         JSONObject body = new JSONObject().put("establishmentId", establishmentId).put("serviceItemType", "CORTE_MAQUINA")
                 .put("customName", name).put("price", 50).put("estimatedMinutes", total);
         if (application != null) {
             body.put("application_minutes", application);
+        }
+        if (finishing != null) {
+            body.put("finishing_minutes", finishing);
         }
         return new JSONObject(mvc.perform(post("/establishment/{id}/service-items", establishmentId).header("Authorization", pro)
                         .contentType(MediaType.APPLICATION_JSON).content(body.toString()))
@@ -259,6 +268,32 @@ class ProcessingCycleIntegrationTest {
                 .andExpect(jsonPath("$.professionals[0].processing_list.length()").value(1));
     }
 
+    private int shownWait() throws Exception {
+        return new JSONObject(queue().andReturn().getResponse().getContentAsString()).getJSONArray("professionals")
+                .getJSONObject(0).getInt("estimated_wait_minutes");
+    }
+
+    @Test
+    @DisplayName("a espera soma a aplicacao; quem age nao conta; na revisao conta o que falta do paralelo")
+    void waitCountsOnlyWhatOccupiesTheProfessional() throws Exception {
+        Client a = enqueue(painting, 60);
+        Client b = enqueue(haircut, 30);
+        Client c = enqueue(painting, 60);
+        // a tela mostra 10 min a menos: 15 + 30 + 15
+        assertThat(shownWait()).isBetween(49, 50);
+        OffsetDateTime cutStart = read(b).getScheduledTime();
+        assertThat(java.time.Duration.between(cutStart, read(c).getScheduledTime()).toMinutes()).isBetween(29L, 31L);
+
+        ok(a, "start", "process");
+        assertThat(shownWait()).isBetween(34, 35); // 30 + 15
+        ok(b, "start");
+        ok(a, "review");
+        // sem finalizacao nao se sabe quanto a revisao leva: contam o corte pausado (30) e a fila (15)
+        assertThat(shownWait()).isBetween(33, 35);
+        ok(a, "finish");
+        assertThat(shownWait()).isBetween(33, 35);
+    }
+
     @Test
     @DisplayName("8: quem ja estava pausado a mao continua pausado, e retoma depois da revisao")
     void manualPauseStays() throws Exception {
@@ -337,6 +372,45 @@ class ProcessingCycleIntegrationTest {
         Client c = enqueue(haircut, 30);
         ok(c, "start");
         refused(act(c, "process"), 422, "SERVICE_WITHOUT_PROCESSING");
+    }
+
+    @Test
+    @DisplayName("DEC-555: age pelo que sobra da aplicacao e da finalizacao; ela entra na espera e no horario previsto dos proximos")
+    void finishingDelaysWhoComesNext() throws Exception {
+        Client a = enqueue(threeTimes, 60);
+        Client b = enqueue(haircut, 30);
+        Client c = enqueue(haircut, 30);
+        ok(a, "start", "process");
+        Attendance acting = read(a);
+        assertThat(acting.getProcessingEndsAt()).isEqualTo(acting.getProcessingStartedAt().plusMinutes(35));
+        queue().andExpect(jsonPath("$.professionals[0].processing_list[0].processing.finishing_minutes").value(10));
+        // dois cortes (60) e a finalizacao (10), menos a folga de 10 da tela
+        assertThat(shownWait()).isBetween(59, 60);
+        assertThat(java.time.Duration.between(read(b).getScheduledTime(), read(c).getScheduledTime()).toMinutes()).isEqualTo(30);
+
+        ok(a, "review", "process"); // segunda demao: a finalizacao segue inteira e a previsao anda
+        assertThat(shownWait()).isBetween(59, 60);
+        mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", pro))
+                .andExpect(status().isBadRequest());
+
+        ok(a, "review");
+        assertThat(shownWait()).isBetween(59, 60); // a finalizacao inteira, seja qual for a demora da revisao
+        ok(a, "finishing");
+        assertThat(shownWait()).isBetween(58, 60); // agora ela vai sendo gasta
+        ok(a, "finish");
+        assertThat(shownWait()).isBetween(49, 50);
+    }
+
+    @Test
+    @DisplayName("DEC-555: o tempo agindo que vence durante o corte: a finalizacao vem antes do cliente seguinte")
+    void overdueFinishingComesFirst() throws Exception {
+        Client a = enqueue(threeTimes, 60);
+        Client b = enqueue(haircut, 30);
+        Client c = enqueue(haircut, 30);
+        ok(a, "start");
+        mvc.perform(patch("/attendances/{id}/process", a.attendance()).header("Authorization", pro)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"minutes\": 20}")).andExpect(status().isOk());
+        assertThat(java.time.Duration.between(read(b).getScheduledTime(), read(c).getScheduledTime()).toMinutes()).isEqualTo(40);
     }
 
     @Test
