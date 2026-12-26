@@ -35,6 +35,13 @@ public class AttendanceProcessingController {
                 request != null ? request.minutes() : null));
     }
 
+    /** {@code minutes}: quanto falta a partir de agora, como o cronometro mostra. */
+    @PatchMapping("/{attendanceId}/processing-time")
+    public ResponseEntity<QueueResponse> changeTime(@PathVariable UUID attendanceId, @RequestBody ProcessRequest request,
+                                                    @AuthenticationPrincipal UserDetailsImpl principal) {
+        return published(processingService.changeTime(principal.getUserId(), attendanceId, request.minutes()));
+    }
+
     @PatchMapping("/{attendanceId}/review")
     public ResponseEntity<QueueResponse> review(@PathVariable UUID attendanceId,
                                                 @AuthenticationPrincipal UserDetailsImpl principal) {
