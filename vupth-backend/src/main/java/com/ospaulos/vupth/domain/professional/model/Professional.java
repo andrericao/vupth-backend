@@ -319,26 +319,16 @@ public class Professional extends AbstractAggregateRoot<Professional> {
 
     /**
      * Ele fechou este dia para clientes novos: agendar vira solicitar. Ganha da loja aberta e da semana. So agenda: o toggle "Agenda
-     * liberada" (DEC-583). Fila e agenda: o toggle da fila (DEC-585), e vale o resto do dia mesmo que ele va embora.
+     * liberada" (DEC-583). Fila e agenda: fechar a fila na mao (DEC-585). A fila que ainda nao abriu nao conta: abrir a loja sempre
+     * libera a agenda do dia (DEC-577).
      */
     public boolean hasClosedAgendaOn(java.time.LocalDate date) {
-        return date.equals(agendaClosedOn) || isInWithQueueClosedOn(date);
+        return date.equals(agendaClosedOn);
     }
 
-    /** DEC-585: hoje, na loja, com a fila fechada. Fora nao conta: quem ainda nao chegou segue agendando pela semana dele. */
-    private boolean isInWithQueueClosedOn(java.time.LocalDate date) {
-        return operationMode != com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY
-                && Boolean.FALSE.equals(acceptingNew) && workStatus != null && workStatus.countsAsOpen()
-                && date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today(zone()));
-    }
-
-    /**
-     * Abrir a loja (de Fora para em expediente) libera a agenda de hoje de quem so usa agenda, mesmo que ele a tenha fechado antes: e o
-     * que a confirmacao do app diz (DEC-582/587). Voltar do intervalo nao e abrir. Com fila, quem manda e o toggle da fila (DEC-585).
-     */
+    /** Abrir a loja (de Fora para em expediente) libera a agenda de hoje, mesmo fechada antes (DEC-577/587). Voltar do intervalo nao e abrir. */
     public void releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus target) {
-        if (operationMode == com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY
-                && target.countsAsOpen() && (workStatus == null || !workStatus.countsAsOpen())) {
+        if (target.countsAsOpen() && (workStatus == null || !workStatus.countsAsOpen())) {
             agendaClosedOn = null;
         }
     }

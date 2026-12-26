@@ -103,44 +103,22 @@ class ProfessionalAgendaReleasedTest {
         assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(7)));
     }
 
-    /** DEC-585: na loja com a fila fechada, hoje vira solicitar; Fora, de manha, segue agendando pela semana; so agenda ignora a fila. */
+    /** DEC-577: abrir a loja libera hoje nos dois modos, com a fila ainda fechada; voltar do intervalo nao e abrir. */
     @Test
-    void filaFechadaNaLojaFechaHojeParaNovos() {
-        Professional p = professional(OpenStatus.OPEN);
-        week(p, false);
-        p.setAcceptingNew(false);
-        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
-        assertFalse(p.isAgendaReleasedOn(TODAY));
-        assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(1)));
+    void abrirALojaLiberaHojeNosDoisModos() {
+        for (var mode : com.ospaulos.vupth.domain.professional.valueObject.OperationMode.values()) {
+            Professional p = professional(OpenStatus.OPEN);
+            p.setOperationMode(mode);
+            p.setAcceptingNew(false);
+            p.setAgendaClosedOn(TODAY);
+            p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.ON_BREAK);
+            p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+            assertFalse(p.isAgendaReleasedOn(TODAY));
 
-        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY);
-        assertTrue(p.isAgendaReleasedOn(TODAY));
-
-        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.QUEUE);
-        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
-        assertTrue(p.isAgendaReleasedOn(TODAY));
-        p.setAcceptingNew(true);
-        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
-        assertTrue(p.isAgendaReleasedOn(TODAY));
-    }
-
-    /** DEC-582/587: so agenda, abrir a loja de novo libera hoje; voltar do intervalo nao; com fila, quem manda e o toggle da fila. */
-    @Test
-    void abrirALojaLiberaHojeDeQuemSoUsaAgenda() {
-        Professional p = professional(OpenStatus.OPEN);
-        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY);
-        p.setAgendaClosedOn(TODAY);
-        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.ON_BREAK);
-        p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
-        assertFalse(p.isAgendaReleasedOn(TODAY));
-
-        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
-        p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
-        assertTrue(p.isAgendaReleasedOn(TODAY));
-
-        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.QUEUE);
-        p.setAgendaClosedOn(TODAY);
-        p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
-        assertFalse(p.isAgendaReleasedOn(TODAY));
+            p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
+            p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+            p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+            assertTrue(p.isAgendaReleasedOn(TODAY));
+        }
     }
 }
