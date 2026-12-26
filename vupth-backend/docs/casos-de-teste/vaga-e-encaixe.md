@@ -27,6 +27,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 24 | Desistência (DEC-591): alguém sai da fila, a vaga abre, o aviso “Abriu uma vaga” chega, um leva e quem subiu recebe “Vaga preenchida” | — | ✅ `VacancyIntegrationTest` | — |
 | 25 | Quem subiu também sai, ou o horário passa sem aceite: a vaga fecha, aceitar dá 409 `VACANCY_FILLED` e a próxima desistência abre outra | — | ✅ `VacancyIntegrationTest` | — |
 | 26 | O serviço não cabe: 422 `VACANCY_DOES_NOT_FIT`; aviso de vaga com a validade vencida não recebe | — | ✅ `VacancyIntegrationTest` | — |
+| 27 | Serviços de mesma duração e o profissional parado há alguns minutos: a folga fica menor que o serviço e a vaga não abre (regra em pergunta ao André) | — | ✅ `VacancyIntegrationTest` | — |
 
 ## Encaixe pelo profissional
 

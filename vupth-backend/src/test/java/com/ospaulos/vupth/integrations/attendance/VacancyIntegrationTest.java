@@ -63,6 +63,7 @@ class VacancyIntegrationTest {
     @Autowired VacancyRepository vacancyRepository;
     @Autowired VacancyWatchRepository watchRepository;
     @Autowired VacancyNoticeRepository noticeRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @MockBean PushNotificationPublisher pushPublisher;
 
@@ -413,6 +414,35 @@ class VacancyIntegrationTest {
         MvcResult r = accept(w, v.getId().toString(), corte);
         assertThat(r.getResponse().getStatus()).isEqualTo(422);
         assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code")).isEqualTo("VACANCY_DOES_NOT_FIT");
+    }
+
+    /** A e B entram; passam {@code minutes} com o profissional parado; A desiste. So servicos de 40 min na loja. Devolve B. */
+    private Q leaveAfter(int minutes) throws Exception {
+        Q a = enqueue(corte);
+        Q b = enqueue(corte);
+        for (Attendance waiting : attendanceRepository.findAll()) {
+            waiting.setScheduledTime(waiting.getScheduledTime().minusMinutes(minutes));
+            attendanceRepository.save(waiting);
+        }
+        leave(a);
+        return b;
+    }
+
+    @Test
+    @DisplayName("servicos iguais: na hora a vaga abre; com o profissional parado ha 7 min a folga e de 33 e nao cabe um de 40: nao abre, e so quem subiu e avisado")
+    void sameDurationAfterAFewMinutes() throws Exception {
+        jdbc.update("UPDATE service_item SET estimated_minutes = 40 WHERE id = ?", barba);
+        try {
+            leaveAfter(0);
+            assertThat(openOnes()).as("saiu na hora: cabe outro de 40").hasSize(1);
+            clear();
+
+            Q b = leaveAfter(7);
+            assertThat(openOnes()).as("a folga vai ate o horario prometido a quem subiu").isEmpty();
+            assertThat(attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().isSuddenDropNotified()).isTrue();
+        } finally {
+            jdbc.update("UPDATE service_item SET estimated_minutes = 20 WHERE id = ?", barba);
+        }
     }
 
     /** A vaga deste profissional (a mais antiga). */
