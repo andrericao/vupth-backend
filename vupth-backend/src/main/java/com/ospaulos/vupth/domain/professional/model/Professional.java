@@ -58,8 +58,8 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     /**
      * "Fechar fila" (S1 fatia 3): {@code false} = fila fechada para NOVOS clientes (walk-in imediato
      * -> 409 {@code PROFESSIONAL_NOT_ACCEPTING_NEW}); quem ja esta segue sendo atendido (drenagem).
-     * Intencao para data futura, guest e aceite de corte NAO passam pelo gate. Ao finalizar o ultimo
-     * atendimento com a fila fechada, o profissional vira {@code OFF} sozinho (auto-OFF). Nasce fechada
+     * Intencao para data futura, guest e aceite de corte NAO passam pelo gate. Fila fechada
+     * nao tira o profissional da loja (DEC-586): ele sai em Fora ou no fechamento automatico. Nasce fechada
      * (loja-nasce-fechada-e-reset) e so abre na mao: voltar de OFF nao reabre (09/09).
      */
     @Column(name = "accepting_new", nullable = false)
@@ -87,7 +87,7 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      * {@code closing_time}. Setado pelo scheduler quando o profissional segue em expediente fora do
      * horario (junto com o prompt "quer fechar?" — WS {@code CLOSING_PROMPT} + push); {@code null} =
      * sem carencia pendente. Vencendo sem sinalizacao: sem nada ativo vira {@code OFF} sozinho; com
-     * atendimento/fila, a carencia e limpa e o auto-OFF fica com o fim da drenagem (fatia 3).
+     * atendimento/fila, outra carencia e armada ate a fila acabar.
      * Qualquer {@code PATCH /professional/me/status} (sinalizacao) limpa a carencia.
      */
     @Column(name = "closing_grace_until")

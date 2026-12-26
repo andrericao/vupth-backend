@@ -3,11 +3,9 @@ package com.ospaulos.vupth.api.professional.usecase;
 import com.ospaulos.vupth.api.professional.dto.response.ProfessionalQuickCreateResponse;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
-import com.ospaulos.vupth.domain.establishment.service.EstablishmentOpenStatusService;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
-import com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,10 +27,8 @@ import java.util.UUID;
  *       proprio profissional) tampouco passam pelo gate.</li>
  *   <li><b>Anuncio:</b> ao fechar com fila viva, cada cliente na fila e avisado (WS
  *       {@code QUEUE_CLOSING} + push, pos-commit no controller) — ele AINDA sera atendido.</li>
- *   <li><b>Auto-OFF imediato:</b> fechar a fila sem nada ativo (sem atendimento em andamento nem
- *       fila) = drenagem vazia — o profissional vira {@code OFF} na hora e o {@code open_status}
- *       derivado e recalculado (mesma transacao). Com fila, o auto-OFF acontece no finish do
- *       ultimo atendimento (ver {@code ProfessionalServiceImpl.finishAttendance}).</li>
+ *   <li><b>Nao tira da loja (DEC-586, substitui a DEC-37):</b> fechar a fila, mesmo vazia, nao muda o {@code work_status}: ele segue
+ *       na loja e ela aberta. Sai quando toca em Fora ou no fechamento automatico.</li>
  *   <li><b>Reabertura:</b> {@code value=true} manual, ou automatica ao voltar de {@code OFF} para
  *       expediente (turno novo — ver {@link UpdateProfessionalStatusUseCase}).</li>
  * </ul>
@@ -44,29 +40,21 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class UpdateAcceptingNewUseCase {
 
-    /** Atendimentos que mantem a drenagem viva (mesma lista do gate de OFF da fatia 1). */
-    private static final List<AttendanceStatus> ACTIVE_STATUSES = List.of(
-            AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
-            AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING);
-
     /** Fila de espera propria (quem recebe o anuncio de fila fechada). */
     private static final List<AttendanceStatus> WAITING_STATUSES = List.of(
             AttendanceStatus.SCHEDULED, AttendanceStatus.LATE);
 
     private final ProfessionalRepository professionalRepository;
     private final AttendanceRepository attendanceRepository;
-    private final EstablishmentOpenStatusService openStatusService;
 
     /** Cliente na fila no momento do fechamento (capturado na transacao, p/ o anuncio pos-commit). */
     public record WaitingClient(UUID attendanceId, UUID clientId) {}
 
     /**
      * @param response      read-back do profissional (mesmo DTO do {@code /me})
-     * @param autoOff       o profissional virou {@code OFF} nesta chamada (drenagem vazia)
      * @param waitingClients clientes registrados na fila no momento do fechamento (vazio ao reabrir)
      */
     public record Result(ProfessionalQuickCreateResponse response,
-                         boolean autoOff,
                          List<WaitingClient> waitingClients) {}
 
     @Transactional
@@ -80,7 +68,6 @@ public class UpdateAcceptingNewUseCase {
         professional.setAcceptingNew(value);
         professionalRepository.save(professional);
 
-        boolean autoOff = false;
         List<WaitingClient> waitingClients = List.of();
 
         if (!value) {
@@ -92,22 +79,10 @@ public class UpdateAcceptingNewUseCase {
                     .filter(a -> a.getClient() != null)
                     .map(a -> new WaitingClient(a.getId(), a.getClient().getId()))
                     .toList();
-
-            // Drenagem vazia: nada ativo -> auto-OFF imediato ("drena e sai sozinho").
-            if (professional.getWorkStatus().countsAsOpen()
-                    && !attendanceRepository.existsByProfessional_IdAndStatusIn(userId, ACTIVE_STATUSES)) {
-                professional.setWorkStatus(ProfessionalStatus.OFF);
-                professionalRepository.save(professional);
-                autoOff = true;
-                if (professional.getEstablishment() != null) {
-                    openStatusService.deriveFromProfessionals(professional.getEstablishment().getId());
-                }
-                log.info("[AcceptingNew] auto-OFF imediato — professional={} (fila fechada sem nada ativo)", userId);
-            }
         }
 
-        log.info("[AcceptingNew] updated — id={} acceptingNew={} autoOff={} waiting={}",
-                userId, value, autoOff, waitingClients.size());
+        log.info("[AcceptingNew] updated — id={} acceptingNew={} waiting={}",
+                userId, value, waitingClients.size());
 
         return new Result(
                 new ProfessionalQuickCreateResponse(
@@ -123,7 +98,6 @@ public class UpdateAcceptingNewUseCase {
                         professional.getOperationMode(),
                         null
                 ),
-                autoOff,
                 waitingClients
         );
     }
