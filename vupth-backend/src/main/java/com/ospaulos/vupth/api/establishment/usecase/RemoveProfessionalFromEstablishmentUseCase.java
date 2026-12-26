@@ -54,7 +54,7 @@ public class RemoveProfessionalFromEstablishmentUseCase {
 
         boolean hasActive = attendanceRepository.existsByProfessional_IdAndStatusIn(
                 professionalId,
-                List.of(AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED));
+                List.of(AttendanceStatus.SCHEDULED, AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED, AttendanceStatus.PROCESSING));
 
         if (hasActive) {
             throw new ProfessionalHasActiveAttendancesException(professionalId);

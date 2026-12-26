@@ -39,6 +39,7 @@ public class QuickCreateEstablishmentUseCase {
     private final UserRepository userRepository;
     private final OwnerRepository ownerRepository;
     private final EstablishmentRepository establishmentRepository;
+    private final com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository professionalRepository;
 
     /** loja-nasce-fechada-e-reset. Opcional nos testes de unidade. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -56,6 +57,11 @@ public class QuickCreateEstablishmentUseCase {
         // 1. Load authenticated user
         BaseUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
+
+        // 1b. DEC-513: quem atende na loja de outra pessoa sai dela primeiro; a segunda loja dele (filial) passa
+        professionalRepository.findStoreOfSomeoneElse(userId).ifPresent(store -> {
+            throw new com.ospaulos.vupth.domain.establishment.exception.LeaveEstablishmentFirstException(store);
+        });
 
         // 2. Ensure OWNER profile exists (lazy creation — no forced pre-registration)
         if (!user.hasRole(RoleType.OWNER)) {
@@ -97,7 +103,8 @@ public class QuickCreateEstablishmentUseCase {
                 OpenStatus.CLOSED.name(),
                 owner.getId(),
                 com.ospaulos.vupth.domain.shared.Utc.of(saved.getCreatedAt()), // DEC-274
-                "Establishment created! Your ID is permanent. Fill in the rest whenever you want."
+                "Establishment created! Your ID is permanent. Fill in the rest whenever you want.",
+                saved.getTimeZone()
         );
     }
 }

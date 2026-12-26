@@ -156,6 +156,9 @@ public class AttendanceController {
         if (termsReading != null) {
             termsReading.assertRead(principal.getUserId()); // DEC-362: 409 TERMS_NOT_READ
         }
+        if (clientCpf != null) {
+            clientCpf.assertInformed(principal.getUserId()); // DEC-522: 409 CPF_REQUIRED
+        }
         paymentService.assertNoPendingPayment(principal.getUserId());
         // limite-de-duas-multas (DEC-83): com 2 multas devidas, so marca depois de quitar (409 PENALTY_LIMIT_REACHED)
         clientPenaltyService.assertWithinLimit(principal.getUserId());
@@ -597,6 +600,9 @@ public class AttendanceController {
         boolean paidNow = finishRequest != null && finishRequest.received()
                 && paymentService.confirmOnFinish(attendanceId, principal.getUserId(),
                 finishRequest.paymentMethod(), finishRequest.receivedAmount());
+        if (finishRequest != null && finishRequest.notReceived()) {
+            paymentService.notReceivedOnFinish(attendanceId, principal.getUserId()); // DEC-531
+        }
         // finish-com-payment-status (S47): a fila volta com o pagamento de quem acabou de terminar
         response = response.withPaymentStatus(paymentService.statusOf(attendanceId));
 
@@ -715,6 +721,10 @@ public class AttendanceController {
             log.warn("[EarlierTurn] aviso de horario adiantado falhou apos a saida de {}: {}", leaver.id(), e.getMessage());
         }
     }
+
+    /** cpf-do-cliente (DEC-522): com o Asaas ligado, sem o CPF nao entra (409 CPF_REQUIRED). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.client.service.ClientCpfService clientCpf;
 
     /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)

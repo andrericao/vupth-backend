@@ -155,7 +155,7 @@ public class ProfessionalIntervalService {
             throw new IntervalNotFoundException(intervalId);
         }
 
-        LocalDate today = BusinessClock.today(); // BUG2b: dia da LOJA
+        LocalDate today = BusinessClock.today(interval.zone()); // BUG2b: dia da LOJA
         if (interval.isStartedOn(today) || interval.isDoneOn(today)) {
             throw new IntervalConflictException("This interval was already started/taken today.");
         }
@@ -193,8 +193,8 @@ public class ProfessionalIntervalService {
      */
     public ProfessionalInterval startNextMeal(UUID professionalId) {
         java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
-        LocalDate today = BusinessClock.dateAt(now);
         List<ProfessionalInterval> all = intervalRepository.findByProfessional_Id(professionalId);
+        LocalDate today = BusinessClock.dateAt(now, com.ospaulos.vupth.domain.queue.service.QueueUtils.zoneOf(all));
         ProfessionalInterval next = all.stream()
                 .filter(iv -> iv.getIntervalType() == com.ospaulos.vupth.domain.interval.valueObject.IntervalType.RECURRENT)
                 .filter(iv -> iv.getFixedStartTime() != null)
@@ -333,17 +333,27 @@ public class ProfessionalIntervalService {
         log.info("[Interval] deleted — id={} professional={}", intervalId, professionalId);
     }
 
+    /** Hoje na loja do profissional (DEC-519). */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public LocalDate today(UUID professionalId) {
+        return BusinessClock.today(zoneOf(professionalId));
+    }
+
+    private java.time.ZoneId zoneOf(UUID professionalId) {
+        return professionalRepository.findById(professionalId).map(Professional::zone).orElse(null);
+    }
+
     @Transactional
     public List<ProfessionalInterval> getActiveIntervalsForProfessional(UUID professionalId, LocalDate date) {
         //return intervalRepository.findActiveIntervalsForProfessionalAndDate(professionalId, date);
 
         log.info("SERVICE PROFESSIONALINTERVAL - GETACTIVEINTERVALS()");
 
-        // BUG2b: o "dia" e o da LOJA — quem chama passa BusinessClock.today(), entao a fatia tem
+        // BUG2b: o "dia" e o da LOJA — quem chama passa today(professionalId), entao a fatia tem
         // de ir da meia-noite LOCAL a meia-noite LOCAL seguinte (com corte em UTC, uma refeicao
         // iniciada as 22:00 caia no dia seguinte no fuso -03:00).
-        OffsetDateTime startOfDay = BusinessClock.at(date, LocalTime.MIDNIGHT);
-        OffsetDateTime startOfNextDay = BusinessClock.at(date.plusDays(1), LocalTime.MIDNIGHT);
+        OffsetDateTime startOfDay = BusinessClock.startOfDay(date, zoneOf(professionalId));
+        OffsetDateTime startOfNextDay = BusinessClock.endOfDayExclusive(date, zoneOf(professionalId));
         return intervalRepository.findActiveIntervalsForProfessionalAndDate(professionalId, startOfDay, startOfNextDay);
     }
 

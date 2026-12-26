@@ -116,6 +116,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
         log.info("[Professional] startAttendance — professional={} attendance={}",
                 professionalId, attendanceId);
 
+        professionalRepository.lockById(professionalId); // DEC-539: iniciar e revisar ao mesmo tempo acontecem um depois do outro
         Attendance attendance = attendanceRepository.findByIdEager(attendanceId)
                 .orElseThrow(() -> new AttendanceNotFoundException(attendanceId));
 
@@ -138,6 +139,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw com.ospaulos.vupth.domain.attendance.exception.NoShowException.startBeforeAppointment(attendance.getDesiredTime());
         }
 
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.assertNoReview(professional); // DEC-539
         if (professional.getCurrentAttendance().isPresent()) {
             log.warn("[Professional] startAttendance — professional={} already has attendance IN_PROGRESS", professionalId);
             throw new AttendanceAlreadyInProgressException(professionalId);
@@ -486,7 +488,8 @@ public class ProfessionalServiceImpl implements ProfessionalService {
                 && professional.getWorkStatus().countsAsOpen()
                 && !attendanceRepository.existsByProfessional_IdAndStatusIn(professionalId, List.of(
                         AttendanceStatus.SCHEDULED, AttendanceStatus.LATE,
-                        AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED))) {
+                        AttendanceStatus.IN_PROGRESS, AttendanceStatus.PAUSED,
+                        AttendanceStatus.PROCESSING))) {
             professional.setWorkStatus(ProfessionalStatus.OFF);
             professionalRepository.save(professional);
             if (establishment != null) {
@@ -565,6 +568,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.IN_PROGRESS);
         }
 
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.assertNoReview(professional); // DEC-539
         attendanceService.pauseAttendance(attendance);
         log.info("[Professional] pauseAttendance — attendance={} pausado", attendanceId);
 
@@ -590,6 +594,7 @@ public class ProfessionalServiceImpl implements ProfessionalService {
             throw new AttendanceInvalidStatusException(attendance.getStatus(), AttendanceStatus.PAUSED);
         }
 
+        com.ospaulos.vupth.domain.attendance.processing.ReviewCycle.assertNoReview(professional); // DEC-539
         attendanceService.resumeAttendance(attendance);
         log.info("[Professional] resumeAttendance — attendance={} retomado", attendanceId);
 

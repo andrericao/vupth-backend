@@ -10,6 +10,7 @@ import com.ospaulos.vupth.domain.attendance.service.AttendanceService;
 import com.ospaulos.vupth.domain.client.model.Client;
 import com.ospaulos.vupth.domain.client.repository.ClientRepository;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
+import com.ospaulos.vupth.domain.queue.service.QueueUtils;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.professional.service.ProfessionalService;
@@ -103,7 +104,8 @@ public class FitInRequestService {
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (cmd.desiredTime() == null || cmd.desiredTime().isBefore(now)
-                || !BusinessClock.dateAt(cmd.desiredTime()).equals(BusinessClock.dateAt(now))) {
+                || !BusinessClock.dateAt(cmd.desiredTime(), professional.zone())
+                .equals(BusinessClock.dateAt(now, professional.zone()))) {
             throw FitInException.onlyToday();
         }
         List<ServiceItem> items = cmd.serviceItemIds() == null ? List.of() : serviceItemRepository.findAllById(cmd.serviceItemIds());
@@ -248,25 +250,26 @@ public class FitInRequestService {
         List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 pro.getId(), req.getEstablishmentId());
         OffsetDateTime now = OffsetDateTime.now(clock);
-        int duration = durationOf(serviceItemRepository.findAllById(req.serviceItems()));
+        int duration = serviceItemRepository.findAllById(req.serviceItems()).stream() // DEC-540: quanto ocupa o profissional
+                .mapToInt(i -> i.getEstimatedMinutes() == null ? 30
+                        : i.getOccupiedMinutes() + (i.getFinishingMinutes() != null ? i.getFinishingMinutes() : 0)).sum();
         int ahead = Math.min(req.getAheadCount(), waiting.size());
         int slice = ahead > 0 ? (int) Math.ceil(duration / (double) ahead) : duration;
-        int currentRemaining = pro.getCurrentAttendance().map(c -> c.getRemainingMinutes(now)).orElse(0);
-        int queueMinutes = currentRemaining + waiting.stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum();
-        OffsetDateTime finishBefore = now.plusMinutes(queueMinutes);
+        int currentRemaining = QueueUtils.busyMinutes(pro, now);
+        OffsetDateTime freeAt = now.plusMinutes(currentRemaining);
+        OffsetDateTime finishBefore = QueueUtils.finishings(pro, freeAt).afterServing(waiting, freeAt);
         OffsetDateTime finish = finishBefore.plusMinutes(duration);
         AffectedClient mostAffected = null;
         if (ahead < waiting.size()) {
             Attendance first = waiting.get(ahead);
-            OffsetDateTime before = now.plusMinutes(currentRemaining
-                    + waiting.subList(0, ahead).stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum());
+            OffsetDateTime before = QueueUtils.finishings(pro, freeAt).afterServing(waiting.subList(0, ahead), freeAt);
             mostAffected = new AffectedClient(nameOf(first), before, before.plusMinutes(duration));
         }
         // sem horario configurado (loja e profissional) nao ha fechamento a respeitar: on() devolve nulo
         var hours = pro.getEffectiveHours();
-        var today = hours.isConfigured() ? hours.on(BusinessClock.dateAt(now)) : null;
+        var today = hours.isConfigured() ? hours.on(BusinessClock.dateAt(now, pro.zone())) : null;
         LocalTime closes = today == null || today.closed() ? null : today.closes();
-        boolean passes = closes != null && finish.atZoneSameInstant(BusinessClock.zone()).toLocalTime().isAfter(closes);
+        boolean passes = closes != null && BusinessClock.timeAt(finish, pro.zone()).isAfter(closes);
         return new Support(ahead, waiting.size() - ahead, duration, slice, ahead > 0 && slice <= UNNOTICED_SLICE_MINUTES,
                 finish, closes, passes, finishBefore, mostAffected);
     }
