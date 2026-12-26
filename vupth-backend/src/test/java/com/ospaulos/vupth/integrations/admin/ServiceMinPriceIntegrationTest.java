@@ -69,6 +69,9 @@ class ServiceMinPriceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"min_price\":40.00}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.min_price").value(40.0));
+        mvc.perform(get("/admin/settings/service-min-price").header("Authorization", admin)) // a leitura do Painel
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.min_price").value(40.0));
         mvc.perform(post(establishmentId, pro.token(), "Normal2", 30))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.warning.code").value("PRICE_BELOW_MINIMUM"));
@@ -81,6 +84,8 @@ class ServiceMinPriceIntegrationTest {
     @DisplayName("so o admin muda o minimo (403 para os demais) e valor negativo → 422")
     void guards() throws Exception {
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(get("/admin/settings/service-min-price").header("Authorization", client.token()))
+                .andExpect(status().isForbidden());
         mvc.perform(put("/admin/settings/service-min-price").header("Authorization", client.token())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"min_price\":1.00}"))
                 .andExpect(status().isForbidden());

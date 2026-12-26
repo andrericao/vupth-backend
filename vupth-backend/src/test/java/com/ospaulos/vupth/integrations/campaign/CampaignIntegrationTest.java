@@ -5,6 +5,7 @@ import com.github.javafaker.Faker;
 import com.ospaulos.vupth.VupthApplication;
 import com.ospaulos.vupth.domain.campaign.model.*;
 import com.ospaulos.vupth.domain.campaign.repository.CampaignRepository;
+import com.ospaulos.vupth.domain.serviceItem.valueObject.ServiceItemType;
 import com.ospaulos.vupth.integrations.utils.TestUserUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -66,6 +68,39 @@ class CampaignIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '%s')]", pub.getId()).exists())
                 .andExpect(jsonPath("$[?(@.id == '%s')]", priv.getId()).doesNotExist());
+    }
+
+    @Test
+    @DisplayName("previa do desconto, sem login: preco, desconto e final; a privada so com o codigo; o que nao pode aparecer da o mesmo 404")
+    void previewIsPublic() throws Exception {
+        var pro = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String establishmentId = TestUserUtils.becomeOwner(mvc, mapper, faker, pro.token()).id();
+        TestUserUtils.becomeProfessional(mvc, mapper, faker, pro.token(), establishmentId, "Beto");
+        String item = TestUserUtils.createServiceItem(mvc, mapper, establishmentId, pro.token(),
+                ServiceItemType.CORTE_MAQUINA, "Corte", BigDecimal.valueOf(30)).id();
+        Campaign pub = campaign(CampaignVisibility.PUBLIC, null, null);
+        Campaign priv = campaign(CampaignVisibility.PRIVATE, null, null);
+        Campaign forOwners = campaign(CampaignVisibility.PUBLIC, CampaignAudience.OWNER, null);
+
+        var json = mapper.readTree(preview(pub.getId(), item, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.discount").value(5.0))
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(json.get("price_with_coupon").decimalValue())
+                .isEqualByComparingTo(json.get("full_price").decimalValue().subtract(new BigDecimal("5.00")));
+
+        preview(priv.getId(), item, priv.getCode().toLowerCase()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(priv.getCode()));
+        for (var hidden : java.util.List.of(preview(priv.getId(), item, null), preview(priv.getId(), item, "OUTRO"),
+                preview(forOwners.getId(), item, null), preview(UUID.randomUUID(), item, null),
+                preview(pub.getId(), UUID.randomUUID().toString(), null))) {
+            hidden.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CAMPAIGN_NOT_FOUND"));
+        }
+    }
+
+    private org.springframework.test.web.servlet.ResultActions preview(UUID campaign, String item, String ref) throws Exception {
+        var request = get("/campaigns/{id}/preview", campaign).param("service_item_id", item);
+        return mvc.perform(ref == null ? request : request.param("ref", ref));
     }
 
     @Test
