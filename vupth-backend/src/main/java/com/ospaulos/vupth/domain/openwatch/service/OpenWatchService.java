@@ -59,7 +59,8 @@ public class OpenWatchService {
     /** Cria o pedido do dia; repetir o mesmo pedido devolve o que ja existe (idempotente). */
     @Transactional
     public Subscription subscribe(UUID userId, UUID establishmentId, UUID professionalId, OpenWatchKind kind) {
-        establishmentRepository.findById(establishmentId).orElseThrow(OpenWatchException::establishmentNotFound);
+        Establishment establishment = establishmentRepository.findById(establishmentId)
+                .orElseThrow(OpenWatchException::establishmentNotFound);
         if (professionalId != null) {
             Professional professional = professionalRepository.findById(professionalId)
                     .orElseThrow(OpenWatchException::professionalNotInEstablishment);
@@ -68,7 +69,7 @@ public class OpenWatchService {
                 throw OpenWatchException.professionalNotInEstablishment();
             }
         }
-        LocalDate today = BusinessClock.today();
+        LocalDate today = BusinessClock.today(establishment.zone());
         List<OpenWatch> mine = repository.findByUserIdAndDayOrderByCreatedAtAsc(userId, today);
         for (OpenWatch watch : mine) {
             if (watch.getEstablishmentId().equals(establishmentId) && watch.getKind() == kind
@@ -88,7 +89,17 @@ public class OpenWatchService {
     /** Os pedidos de hoje do usuario (os ja disparados vem com fired_at). */
     @Transactional(readOnly = true)
     public List<OpenWatch> listToday(UUID userId) {
-        return repository.findByUserIdAndDayOrderByCreatedAtAsc(userId, BusinessClock.today());
+        // DEC-519: o dia e o de cada loja; perto da meia-noite, duas lojas podem estar em dias diferentes
+        return java.util.stream.Stream.of(BusinessClock.LAST_DAY_ZONE, BusinessClock.FIRST_DAY_ZONE)
+                .map(BusinessClock::today).distinct()
+                .flatMap(day -> repository.findByUserIdAndDayOrderByCreatedAtAsc(userId, day).stream())
+                .filter(w -> w.getDay().equals(todayAt(w.getEstablishmentId())))
+                .toList();
+    }
+
+    /** Hoje na loja (DEC-519). */
+    private LocalDate todayAt(UUID establishmentId) {
+        return BusinessClock.today(establishmentRepository.findById(establishmentId).map(Establishment::zone).orElse(null));
     }
 
     /** Cancela um pedido do proprio usuario; de outro usuario e 404 (nao revela que existe). */
@@ -132,7 +143,7 @@ public class OpenWatchService {
     /** Dispara os pedidos de hoje que cobrem este profissional; devolve quantos. */
     int fire(OpenWatchKind kind, UUID establishmentId, UUID professionalId) {
         List<OpenWatch> pending = repository.findByEstablishmentIdAndKindAndDayAndFiredAtIsNull(
-                establishmentId, kind, BusinessClock.today()).stream()
+                establishmentId, kind, todayAt(establishmentId)).stream()
                 .filter(w -> w.covers(professionalId))
                 .toList();
         if (pending.isEmpty()) {

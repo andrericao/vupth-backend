@@ -20,6 +20,9 @@ import com.ospaulos.vupth.domain.establishment.exception.EstablishmentNotFoundEx
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotAffiliatedException;
+import com.ospaulos.vupth.domain.queue.service.HandsOn;
+import com.ospaulos.vupth.domain.queue.service.QueueUtils;
+import com.ospaulos.vupth.domain.queue.service.QueueUtils.AgendaSlot;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
@@ -114,6 +117,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (serviceItems.isEmpty()) {
             throw new ServiceItemNotFoundException();
         }
+        ServiceItemNotFoundException.rejectRemoved(serviceItems);
         // Invariante servico<->profissional (mesma do createAttendance — BUG8): todo item e do prof.
         for (ServiceItem item : serviceItems) {
             if (item.getProfessional() == null || !professional.getId().equals(item.getProfessional().getId())) {
@@ -130,10 +134,17 @@ public class CutRequestServiceImpl implements CutRequestService {
         rejectIfDayNotRequestable(professional, request.desiredTime());
         // solicitar-agendamento: o dia pedido nao esta liberado na agenda do profissional (fechado para ele ou para a loja)
         boolean agendaRequested = isAgendaClosedOn(professional, request.desiredTime());
+        if (request.desiredTime() != null) {
+            professionalRepository.lockById(professional.getId()); // a conferencia do horario e a gravacao viram uma coisa so
+        }
         // DEC-302: o pedido segura o horario; cruzamento de ate 10 min ajusta o de quem pediu depois, acima disso 409
         OffsetDateTime desiredTime = agendaRequested && request.desiredTime() != null
-                ? fitAmongRequests(professional.getId(), request.desiredTime(), minutesOf(serviceItems))
+                ? fitAmongRequests(professional.getId(), request.desiredTime(), HandsOn.of(serviceItems))
                 : request.desiredTime();
+        // DEC-515: horario que ja tem dono nao vira pedido (409 AGENDA_SLOT_TAKEN); cruzou ate 10 min, o pedido anda para depois
+        if (desiredTime != null) {
+            desiredTime = fitInAgenda(professional, establishment, request.desiredTime(), desiredTime, serviceItems);
+        }
         boolean firstAgendaRequest = agendaRequested && cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professional.getId(), CutRequestStatus.PENDING).isEmpty();
         CutRequest cut = new CutRequest();
@@ -145,8 +156,9 @@ public class CutRequestServiceImpl implements CutRequestService {
         cut.setServiceItems(serviceItems);
         cut.setStatus(CutRequestStatus.PENDING);
         cut.setCreatedAt(now);
-        cut.setExpiresAt(expiresAtFor(desiredTime, now, professional.getWorkStatus()));
+        cut.setExpiresAt(expiresAtFor(desiredTime, now, professional.getWorkStatus(), establishment.zone()));
         cut.setDesiredTime(desiredTime);
+        cut.setRequestedTime(request.desiredTime());
         CutRequest saved = cutRequestRepository.save(cut);
 
         notifyProfessional(saved);
@@ -179,7 +191,9 @@ public class CutRequestServiceImpl implements CutRequestService {
     @Transactional(noRollbackFor = CutRequestExpiredException.class)
     public CutRequestResponse acceptCutRequest(UUID cutRequestId, UUID professionalId, boolean expireOpenedDays) {
         log.info("[CutRequest] accept — id={} professional={}", cutRequestId, professionalId);
+        professionalRepository.lockById(professionalId); // mesma ordem de quem agenda: profissional, depois o pedido
         CutRequest cut = loadOwnedPending(cutRequestId, professionalId);
+        requireStillPending(cutRequestId);
 
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (isExpired(cut, now)) {
@@ -195,7 +209,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         // Pedido para outro dia (aceite-vira-agendamento): vira agendamento (INTENTION) naquele dia e
         // horario. Para hoje ou sem dia: aceite explicito = autorizacao, nasce um SCHEDULED na cauda
         // (bypassa o gate C1).
-        boolean otherDay = isForAnotherDay(cut.getDesiredTime(), now);
+        boolean otherDay = isForAnotherDay(cut.getDesiredTime(), now, cut.getEstablishment().zone());
         if (otherDay && cut.isAgendaRequested()) {
             openAgendaDay(cut); // solicitar-agendamento: aceitar o pedido libera a agenda daquele dia
         }
@@ -214,7 +228,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         String noCoupon = cut.getCouponCampaignId() != null && !couponApplied
                 ? " O cupom não pode ser aplicado: o atendimento sai no preço cheio." : "";
         String accepted = (otherDay
-                ? "Seu pedido de atendimento foi aceito — você está agendado para " + formatDay(cut.getDesiredTime()) + "."
+                ? "Seu pedido de atendimento foi aceito — você está agendado para " + formatDay(cut.getDesiredTime(), cut.getEstablishment().zone()) + "."
                 : "Seu pedido de atendimento foi aceito — você entrou na fila.") + noCoupon;
         if (!otherDay) {
             queuePublisher.broadcastQueue(cut.getEstablishment().getId());
@@ -223,7 +237,7 @@ public class CutRequestServiceImpl implements CutRequestService {
                 "CUT_ACCEPTED", attendance.getId(), cut.getEstablishment().getId(), accepted)
                 .withCutRequestId(cut.getId()));
         pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento aceito",
-                (otherDay ? "Você está agendado para " + formatDay(cut.getDesiredTime()) + "."
+                (otherDay ? "Você está agendado para " + formatDay(cut.getDesiredTime(), cut.getEstablishment().zone()) + "."
                         : "Você entrou na fila.") + noCoupon,
                 Map.of("type", "CUT_ACCEPTED",
                         "attendanceId", String.valueOf(attendance.getId()),
@@ -242,6 +256,7 @@ public class CutRequestServiceImpl implements CutRequestService {
     public CutRequestResponse refuseCutRequest(UUID cutRequestId, UUID professionalId) {
         log.info("[CutRequest] refuse — id={} professional={}", cutRequestId, professionalId);
         CutRequest cut = loadOwnedPending(cutRequestId, professionalId);
+        requireStillPending(cutRequestId);
 
         cut.setStatus(CutRequestStatus.REFUSED);
         cut.setRespondedAt(OffsetDateTime.now(clock));
@@ -260,6 +275,126 @@ public class CutRequestServiceImpl implements CutRequestService {
         return CutRequestResponse.fromEntity(saved);
     }
 
+    /** O motivo que vai no aviso do pedido encerrado porque o horario foi ocupado (DEC-515). */
+    static final String SLOT_TAKEN = "SLOT_TAKEN";
+
+    /** O horario do pedido entre os ja marcados: o mesmo, se livre; ate 10 min depois do que o cliente pediu; senao, 409. */
+    private OffsetDateTime fitInAgenda(Professional professional, Establishment establishment, OffsetDateTime wanted,
+                                       OffsetDateTime fitted, List<ServiceItem> items) {
+        HandsOn mine = HandsOn.of(items);
+        List<AgendaSlot> booked = attendanceService.agendaSlots(professional.getId());
+        if (!mine.collides(fitted, booked)) {
+            return fitted;
+        }
+        List<AgendaSlot> busy = new java.util.ArrayList<>(booked);
+        cutRequestRepository.findByProfessionalIdAndStatusOrderByCreatedAtAsc(professional.getId(), CutRequestStatus.PENDING).stream()
+                .filter(c -> c.getDesiredTime() != null).map(CutRequestServiceImpl::slotsOf).forEach(busy::addAll);
+        return QueueUtils.firstFree(wanted, wanted.plusMinutes(CROSSING_TOLERANCE_MINUTES), mine, busy,
+                        t -> isBookable(establishment, t, totalMinutesOf(items)))
+                .orElseThrow(com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException::new);
+    }
+
+    private static List<AgendaSlot> slotsOf(CutRequest cut) {
+        return HandsOn.of(cut.getServiceItems()).at(cut.getDesiredTime());
+    }
+
+    /** Um horario para onde o pedido pode andar: no futuro e com a loja aberta do inicio ao fim. */
+    private boolean isBookable(Establishment establishment, OffsetDateTime start, int minutes) {
+        return start.isAfter(OffsetDateTime.now(clock)) && attendanceService.fitsStoreHours(establishment, start, minutes);
+    }
+
+    @Override
+    public int closeForTakenSlot(UUID professionalId, UUID clientId, OffsetDateTime start, HandsOn handsOn) {
+        List<CutRequest> pending = cutRequestRepository
+                .findByProfessionalIdAndStatusOrderByCreatedAtAsc(professionalId, CutRequestStatus.PENDING).stream()
+                .filter(c -> c.getDesiredTime() != null).toList();
+        // quem pediu primeiro escolhe primeiro: os que cruzam andam na ordem do pedido, entre os marcados e os pedidos que ficam
+        List<CutRequest> crossed = pending.stream()
+                .filter(c -> !c.getClient().getId().equals(clientId)
+                        && handsOn.collides(start, slotsOf(c)))
+                .toList();
+        if (crossed.isEmpty()) {
+            return 0;
+        }
+        List<AgendaSlot> busy = new java.util.ArrayList<>(attendanceService.agendaSlots(professionalId));
+        busy.addAll(handsOn.at(start));
+        pending.stream().filter(c -> !crossed.contains(c)).map(CutRequestServiceImpl::slotsOf).forEach(busy::addAll);
+        int closed = 0;
+        for (CutRequest cut : crossed) {
+            if (!stillPending(cut.getId())) {
+                continue;
+            }
+            // os 10 min valem no total, do que o cliente pediu; pedido de antes da coluna conta do horario que tem
+            OffsetDateTime asked = cut.getRequestedTime() != null ? cut.getRequestedTime() : cut.getDesiredTime();
+            if (cut.getRequestedTime() == null) {
+                cut.setRequestedTime(asked);
+            }
+            java.util.Optional<OffsetDateTime> moved = QueueUtils.firstFree(cut.getDesiredTime(),
+                    asked.plusMinutes(CROSSING_TOLERANCE_MINUTES), HandsOn.of(cut.getServiceItems()), busy,
+                    t -> isBookable(cut.getEstablishment(), t, totalMinutesOf(cut.getServiceItems())));
+            if (moved.isPresent()) {
+                log.info("[CutRequest] move — id={} {} -> {} (horario ocupado)", cut.getId(), cut.getDesiredTime(), moved.get());
+                cut.setDesiredTime(moved.get());
+                cut.setExpiresAt(moved.get()); // o pedido com horario vence nele (expiresAtFor)
+                cutRequestRepository.save(cut);
+                busy.addAll(slotsOf(cut));
+                continue;
+            }
+            cut.setStatus(CutRequestStatus.EXPIRED);
+            cut.setRespondedAt(OffsetDateTime.now(clock));
+            cutRequestRepository.save(cut);
+            notifySlotTaken(cut);
+            closed++;
+            log.info("[CutRequest] close — id={} PENDING -> EXPIRED (horario ocupado por outra pessoa)", cut.getId());
+        }
+        return closed;
+    }
+
+    /**
+     * O cliente sabe na hora (WS + push) e e levado a escolher outro. Continua {@code CUT_EXPIRED}, que o app ja instalado entende e
+     * tira da espera; o {@code reason} diz que foi o horario. O profissional nao recebe push: so o card sai da tela dele.
+     */
+    private void notifySlotTaken(CutRequest cut) {
+        String message = "O horário de " + formatDay(cut.getDesiredTime(), cut.getEstablishment().zone()).replace(" as ", " às ")
+                + " acabou de ser ocupado. Escolha outro.";
+        queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
+                "CUT_EXPIRED", null, cut.getEstablishment().getId(), message)
+                .withCutRequestId(cut.getId()).withReason(SLOT_TAKEN));
+        pushPublisher.notifyUser(cut.getClient().getId(), "Horário ocupado", message,
+                Map.of("type", "CUT_EXPIRED",
+                        "reason", SLOT_TAKEN,
+                        "cutRequestId", String.valueOf(cut.getId()),
+                        "professionalId", String.valueOf(cut.getProfessional().getId()),
+                        "establishmentId", String.valueOf(cut.getEstablishment().getId())));
+        queuePublisher.notifyClient(cut.getProfessional().getId(), QueueNotification.of(
+                "CUT_EXPIRED", null, cut.getEstablishment().getId(),
+                "Um pedido deixou de valer: o horário foi ocupado.")
+                .withCutRequestId(cut.getId()).withReason(SLOT_TAKEN));
+    }
+
+    @Override
+    public int refuseForRemovedService(UUID serviceItemId) {
+        int refused = 0;
+        for (CutRequest cut : cutRequestRepository.findPendingWithService(serviceItemId)) {
+            if (!stillPending(cut.getId())) {
+                continue;
+            }
+            cut.setStatus(CutRequestStatus.REFUSED);
+            cut.setRespondedAt(OffsetDateTime.now(clock));
+            cutRequestRepository.save(cut);
+            String message = "O serviço que você pediu não está mais disponível. Escolha outro.";
+            queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
+                    "CUT_REFUSED", null, cut.getEstablishment().getId(), message).withCutRequestId(cut.getId()));
+            pushPublisher.notifyUser(cut.getClient().getId(), "Pedido de atendimento recusado", message,
+                    Map.of("type", "CUT_REFUSED",
+                            "cutRequestId", String.valueOf(cut.getId()),
+                            "establishmentId", String.valueOf(cut.getEstablishment().getId())));
+            refused++;
+        }
+        log.info("[CutRequest] refuse — servico={} apagado, {} pendentes recusados", serviceItemId, refused);
+        return refused;
+    }
+
     @Override
     public int expireDueCutRequests() {
         OffsetDateTime now = OffsetDateTime.now(clock);
@@ -267,14 +402,19 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (due.isEmpty()) {
             return 0;
         }
+        int expired = 0;
         for (CutRequest cut : due) {
+            if (!stillPending(cut.getId())) {
+                continue; // aceito, recusado ou cancelado neste instante
+            }
+            expired++;
             cut.setStatus(CutRequestStatus.EXPIRED);
             cut.setRespondedAt(now);
             cutRequestRepository.save(cut);
             notifyExpired(cut);
             log.info("[CutRequest] expire — id={} PENDING -> EXPIRED (expiresAt={})", cut.getId(), cut.getExpiresAt());
         }
-        return due.size();
+        return expired;
     }
 
     /**
@@ -287,14 +427,14 @@ public class CutRequestServiceImpl implements CutRequestService {
      * </ul>
      */
     static OffsetDateTime expiresAtFor(OffsetDateTime desiredTime, OffsetDateTime now,
-                                       ProfessionalStatus professionalStatus) {
+                                       ProfessionalStatus professionalStatus, java.time.ZoneId zone) {
         if (desiredTime != null) {
             return desiredTime;
         }
         OffsetDateTime fiveMinutes = now.plusMinutes(VALIDITY_MINUTES);
         if (professionalStatus == ProfessionalStatus.OFF) {
             // Pedido feito nos ultimos minutos do dia nao nasce vencido: vale pelo menos os 5 min.
-            OffsetDateTime endOfDay = BusinessClock.at(BusinessClock.dateAt(now), END_OF_DAY);
+            OffsetDateTime endOfDay = BusinessClock.at(BusinessClock.dateAt(now, zone), END_OF_DAY, zone);
             return endOfDay.isAfter(fiveMinutes) ? endOfDay : fiveMinutes;
         }
         return fiveMinutes;
@@ -331,13 +471,25 @@ public class CutRequestServiceImpl implements CutRequestService {
             java.time.format.DateTimeFormatter.ofPattern("dd/MM 'as' HH:mm");
 
     /** "10/10 as 14:30", no fuso da loja — o texto do aviso do agendamento. */
-    static String formatDay(OffsetDateTime at) {
-        return at.atZoneSameInstant(BusinessClock.zone()).format(DAY_AND_TIME);
+    static String formatDay(OffsetDateTime at, java.time.ZoneId zone) {
+        return BusinessClock.format(at, DAY_AND_TIME, zone);
     }
 
     /** O pedido e para um dia depois de hoje (no fuso da loja)? Sem dia = hoje. */
-    static boolean isForAnotherDay(OffsetDateTime desiredTime, OffsetDateTime now) {
-        return desiredTime != null && BusinessClock.dateAt(desiredTime).isAfter(BusinessClock.dateAt(now));
+    static boolean isForAnotherDay(OffsetDateTime desiredTime, OffsetDateTime now, java.time.ZoneId zone) {
+        return desiredTime != null && BusinessClock.dateAt(desiredTime, zone).isAfter(BusinessClock.dateAt(now, zone));
+    }
+
+    /** Trava o pedido e confere o estado gravado: dois toques em aceitar ao mesmo tempo criavam dois atendimentos. */
+    private void requireStillPending(UUID cutRequestId) {
+        cutRequestRepository.lockStatus(cutRequestId).filter(status -> !CutRequestStatus.PENDING.name().equals(status))
+                .ifPresent(status -> {
+                    throw new CutRequestNotPendingException(cutRequestId, status);
+                });
+    }
+
+    private boolean stillPending(UUID cutRequestId) {
+        return cutRequestRepository.lockStatus(cutRequestId).map(CutRequestStatus.PENDING.name()::equals).orElse(true);
     }
 
     /** Carrega o pedido (eager nos serviceItems), valida dono e estado PENDING. */
@@ -382,7 +534,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (desiredTime == null) {
             return;
         }
-        java.time.LocalDate date = BusinessClock.dateAt(desiredTime);
+        java.time.LocalDate date = BusinessClock.dateAt(desiredTime, professional.zone());
         if (professional.isAgendaReleasedOn(date)) {
             DayHours effective = professional.getEffectiveHours().on(date);
             if (effective == null || !effective.closed()) { // dia em que a loja fecha nao e liberado de fato
@@ -402,8 +554,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (desiredTime == null) {
             return false;
         }
-        java.time.LocalDate date = BusinessClock.dateAt(desiredTime);
-        if (!professional.getWorkingHours().isConfigured() && date.isAfter(BusinessClock.today())) {
+        java.time.LocalDate date = BusinessClock.dateAt(desiredTime, professional.zone());
+        if (!professional.getWorkingHours().isConfigured() && date.isAfter(BusinessClock.today(professional.zone()))) {
             return true;
         }
         DayHours day = professional.getEffectiveHours().on(date);
@@ -416,7 +568,7 @@ public class CutRequestServiceImpl implements CutRequestService {
      */
     private void openAgendaDay(CutRequest cut) {
         Professional professional = cut.getProfessional();
-        java.time.LocalDate date = BusinessClock.dateAt(cut.getDesiredTime());
+        java.time.LocalDate date = BusinessClock.dateAt(cut.getDesiredTime(), professional.zone());
         DayHours current = professional.getEffectiveHours().on(date);
         if (current == null || !current.closed()) {
             return; // ja aberto
@@ -426,7 +578,7 @@ public class CutRequestServiceImpl implements CutRequestService {
             return;
         }
         DayHours hours = store != null ? store : DayHours.open(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.MIDNIGHT);
-        professional.applyWorkingHours(professional.getWorkingHours().withException(date, hours, BusinessClock.today()));
+        professional.applyWorkingHours(professional.getWorkingHours().withException(date, hours, BusinessClock.today(professional.zone())));
         professionalRepository.save(professional);
         log.info("[CutRequest] agenda aberta pelo aceite — professional={} dia={}", professional.getId(), date);
     }
@@ -434,29 +586,27 @@ public class CutRequestServiceImpl implements CutRequestService {
     /** DEC-302: cruzamento de horario ate aqui e ajustado sem aviso; acima, vence quem pediu primeiro. */
     static final int CROSSING_TOLERANCE_MINUTES = 10;
 
-    static int minutesOf(List<ServiceItem> items) {
+    /** O total, com o tempo agindo: so para caber antes do fechamento. */
+    private static int totalMinutesOf(List<ServiceItem> items) {
         return items == null ? 0 : items.stream().filter(java.util.Objects::nonNull)
                 .mapToInt(si -> si.getEstimatedMinutes() != null ? si.getEstimatedMinutes() : 0).sum();
     }
 
     /**
      * DEC-302: encaixa o horario pedido entre os pedidos pendentes de dia sem agenda do mesmo profissional. Cruzou ate
-     * {@value #CROSSING_TOLERANCE_MINUTES} min: o novo pedido anda para antes ou depois do outro (no total, ate 10 min do pedido).
+     * {@value #CROSSING_TOLERANCE_MINUTES} min: o novo pedido anda para depois do outro (no total, ate 10 min do pedido); nunca para antes (DEC-515).
      * Acima disso: 409 {@code AGENDA_SLOT_REQUESTED}.
      */
-    OffsetDateTime fitAmongRequests(UUID professionalId, OffsetDateTime wanted, int minutes) {
+    OffsetDateTime fitAmongRequests(UUID professionalId, OffsetDateTime wanted, HandsOn mine) {
         List<CutRequest> held = cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(professionalId, CutRequestStatus.PENDING).stream()
                 .filter(c -> c.getDesiredTime() != null)
                 .toList();
         OffsetDateTime start = wanted;
-        for (int round = 0; round <= held.size(); round++) {
-            OffsetDateTime end = start.plusMinutes(minutes);
+        for (int round = 0; round <= 2 * held.size(); round++) {
             CutRequest hit = null;
             for (CutRequest c : held) {
-                OffsetDateTime cStart = c.getDesiredTime();
-                OffsetDateTime cEnd = cStart.plusMinutes(minutesOf(c.getServiceItems()));
-                if (start.isBefore(cEnd) && cStart.isBefore(end)) {
+                if (mine.collides(start, slotsOf(c))) {
                     hit = c;
                     break;
                 }
@@ -465,9 +615,8 @@ public class CutRequestServiceImpl implements CutRequestService {
                 return start;
             }
             OffsetDateTime hitStart = hit.getDesiredTime();
-            OffsetDateTime hitEnd = hitStart.plusMinutes(minutesOf(hit.getServiceItems()));
-            OffsetDateTime moved = start.isBefore(hitStart) ? hitStart.minusMinutes(minutes) : hitEnd;
-            if (java.time.Duration.between(wanted, moved).abs().toMinutes() > CROSSING_TOLERANCE_MINUTES) {
+            OffsetDateTime moved = QueueUtils.assignAgendaSlot(start, mine, slotsOf(hit));
+            if (java.time.Duration.between(wanted, moved).toMinutes() > CROSSING_TOLERANCE_MINUTES) {
                 throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotRequestedException(hitStart);
             }
             start = moved;
@@ -487,14 +636,15 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /** Os outros pedidos pendentes de dia sem agenda no mesmo dia do pedido, pelo horario. Vazio se o pedido nao abre dia. */
     private List<CutRequest> sameDayRequests(CutRequest cut) {
-        if (!cut.isAgendaRequested() || !isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock))) {
+        if (!cut.isAgendaRequested() || !isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock), cut.getEstablishment().zone())) {
             return List.of();
         }
-        java.time.LocalDate day = BusinessClock.dateAt(cut.getDesiredTime());
+        java.time.ZoneId zone = cut.getEstablishment().zone();
+        java.time.LocalDate day = BusinessClock.dateAt(cut.getDesiredTime(), zone);
         return cutRequestRepository
                 .findByProfessionalIdAndStatusAndAgendaRequestedTrue(cut.getProfessional().getId(), CutRequestStatus.PENDING).stream()
                 .filter(c -> !c.getId().equals(cut.getId()) && c.getDesiredTime() != null
-                        && BusinessClock.dateAt(c.getDesiredTime()).equals(day))
+                        && BusinessClock.dateAt(c.getDesiredTime(), zone).equals(day))
                 .sorted(java.util.Comparator.comparing(CutRequest::getDesiredTime))
                 .toList();
     }
@@ -509,6 +659,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         if (cut.getStatus() != CutRequestStatus.PENDING) {
             throw new CutRequestNotPendingException(cutRequestId, String.valueOf(cut.getStatus()));
         }
+        requireStillPending(cutRequestId);
         cut.setStatus(CutRequestStatus.CANCELLED);
         cut.setRespondedAt(OffsetDateTime.now(clock));
         CutRequest saved = cutRequestRepository.save(cut);
@@ -537,7 +688,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         OffsetDateTime now = OffsetDateTime.now(clock);
         int expired = 0;
         for (CutRequest cut : pending) {
-            if (cut.getDesiredTime() == null || isAgendaClosedOn(professional, cut.getDesiredTime())) {
+            if (cut.getDesiredTime() == null || isAgendaClosedOn(professional, cut.getDesiredTime())
+                    || !stillPending(cut.getId())) {
                 continue;
             }
             cut.setStatus(CutRequestStatus.EXPIRED);
@@ -565,7 +717,7 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /** O profissional abriu o dia sem aceitar: o cliente agenda direto; o card sai da tela do profissional. */
     private void notifyAgendaOpened(CutRequest cut) {
-        String message = "A agenda do dia " + formatDay(cut.getDesiredTime()).substring(0, 5)
+        String message = "A agenda do dia " + formatDay(cut.getDesiredTime(), cut.getEstablishment().zone()).substring(0, 5)
                 + " foi aberta. Agende direto, sem esperar resposta.";
         queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
                 "AGENDA_OPENED", null, cut.getEstablishment().getId(), message).withCutRequestId(cut.getId()));
@@ -580,9 +732,9 @@ public class CutRequestServiceImpl implements CutRequestService {
     }
 
     /** Texto do push da solicitacao de agendamento: quem pediu, para quando, e o que o aceite faz. */
-    static String scheduleRequestPushBody(String clientName, OffsetDateTime desiredTime) {
+    static String scheduleRequestPushBody(String clientName, OffsetDateTime desiredTime, java.time.ZoneId zone) {
         String who = clientName == null || clientName.isBlank() ? "Um cliente" : clientName.trim();
-        return who + " solicitou agendamento para " + formatDay(desiredTime) + ". Aceitar abre a agenda desse dia.";
+        return who + " solicitou agendamento para " + formatDay(desiredTime, zone) + ". Aceitar abre a agenda desse dia.";
     }
 
     /** Texto do push do pedido de atendimento: "[nome] pediu um atendimento" (push-com-acoes); sem nome, "Um cliente". */
@@ -599,9 +751,9 @@ public class CutRequestServiceImpl implements CutRequestService {
                 "Um cliente solicitou um atendimento — aceite ou recuse.").withCutRequestId(cut.getId()));
         String clientName = cut.getClient().getFirstName();
         boolean named = clientName != null && !clientName.isBlank();
-        boolean scheduling = cut.isAgendaRequested() && isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock));
+        boolean scheduling = cut.isAgendaRequested() && isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock), cut.getEstablishment().zone());
         pushPublisher.notifyUser(profId, scheduling ? "Solicitação de agendamento" : "Novo pedido de atendimento",
-                scheduling ? scheduleRequestPushBody(clientName, cut.getDesiredTime()) : requestPushBody(clientName),
+                scheduling ? scheduleRequestPushBody(clientName, cut.getDesiredTime(), cut.getEstablishment().zone()) : requestPushBody(clientName),
                 Map.of("type", "CUT_REQUESTED",
                         "cutRequestId", String.valueOf(cut.getId()),
                         "establishmentId", String.valueOf(cut.getEstablishment().getId()),

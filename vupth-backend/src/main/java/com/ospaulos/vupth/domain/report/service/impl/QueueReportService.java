@@ -48,8 +48,8 @@ public class QueueReportService {
     public QueueReportResponse report(UUID professionalId, LocalDate dateFrom, LocalDate dateTo) {
         Professional professional = professionalRepository.findById(professionalId)
                 .orElseThrow(() -> new ProfessionalNotFoundException(professionalId));
-        OffsetDateTime from = dateFrom != null ? BusinessClock.startOfDay(dateFrom) : DEFAULT_FROM;
-        OffsetDateTime to = dateTo != null ? BusinessClock.endOfDayExclusive(dateTo) : DEFAULT_TO;
+        OffsetDateTime from = dateFrom != null ? BusinessClock.startOfDay(dateFrom, professional.zone()) : DEFAULT_FROM;
+        OffsetDateTime to = dateTo != null ? BusinessClock.endOfDayExclusive(dateTo, professional.zone()) : DEFAULT_TO;
         boolean positionShown = !Boolean.FALSE.equals(professional.getShowPosition());
 
         log.info("[Report] fila — professional={} from={} to={}", professionalId, from, to);

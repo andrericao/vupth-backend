@@ -123,4 +123,33 @@ class EstablishmentAutoCloseSchedulerTest {
         verify(queuePublisher, never()).notifyClient(any(), any());
         verify(pushPublisher, never()).notifyUser(any(), anyString(), anyString(), anyMap());
     }
+
+    @Test
+    @DisplayName("loja-nao-dorme-aberta: falha ao calcular o proximo evento nao mata o timer nem derruba quem chamou")
+    void nextEvent_failure_keepsTheTimerAlive() {
+        when(autoCloseService.nextEventAt()).thenThrow(new IllegalStateException("banco fora"));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> scheduler.reschedule()).doesNotThrowAnyException();
+
+        assertPending(true);
+    }
+
+    @Test
+    @DisplayName("auto-arm desligado (perfil de teste): reagendar nao arma nada")
+    void autoArmOff_armsNothing() {
+        when(autoCloseService.nextEventAt()).thenReturn(Optional.of(java.time.OffsetDateTime.now().plusHours(1)));
+        org.springframework.test.util.ReflectionTestUtils.setField(scheduler, "autoArm", false);
+
+        scheduler.reschedule();
+        assertPending(false);
+
+        org.springframework.test.util.ReflectionTestUtils.setField(scheduler, "autoArm", true);
+        scheduler.reschedule();
+        assertPending(true);
+    }
+
+    private void assertPending(boolean armed) {
+        Object pending = org.springframework.test.util.ReflectionTestUtils.getField(scheduler, "pending");
+        org.assertj.core.api.Assertions.assertThat(pending != null).as("timer armado").isEqualTo(armed);
+    }
 }

@@ -338,7 +338,7 @@ public class PricePolicyService {
                 SELECT u.id AS id, u.email AS email
                   FROM payment_account a JOIN base_user u ON u.id = a.user_id
                  WHERE a.status = 'ACTIVE' AND a.mode = ? AND u.deleted_at IS NULL
-                   AND EXISTS (SELECT 1 FROM service_item i WHERE i.professional_id = u.id)
+                   AND EXISTS (SELECT 1 FROM service_item i WHERE i.professional_id = u.id AND i.removed_at IS NULL)
                 """, asaas.mode()).stream().map(r -> new Target((UUID) r.get("id"), (String) r.get("email"))).toList();
     }
 

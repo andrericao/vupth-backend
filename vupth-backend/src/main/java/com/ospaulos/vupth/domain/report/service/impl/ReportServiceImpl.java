@@ -2,6 +2,7 @@ package com.ospaulos.vupth.domain.report.service.impl;
 
 import com.ospaulos.vupth.api.report.dto.response.EstablishmentReportResponse;
 import com.ospaulos.vupth.api.report.dto.response.ProfessionalReportResponse;
+import com.ospaulos.vupth.api.report.dto.response.ReportParcels;
 import com.ospaulos.vupth.api.report.dto.response.WorkdayResponse;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
@@ -81,7 +82,7 @@ public class ReportServiceImpl implements ReportService {
         }
 
         List<Attendance> finished = attendanceRepository.findFinishedByEstablishmentBetween(
-                establishmentId, from(dateFrom), to(dateTo));
+                establishmentId, from(dateFrom, establishment.zone()), to(dateTo, establishment.zone()));
 
         // Breakdown por profissional — agregado uma vez, ordenado por receita desc.
         Map<UUID, EstablishmentReportResponse.ProfessionalRevenue> byProfessional = new LinkedHashMap<>();
@@ -119,11 +120,12 @@ public class ReportServiceImpl implements ReportService {
                 withoutSplit(finished),
                 workdays(shiftRepository
                         .findByEstablishmentIdAndStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAtAsc(
-                                establishmentId, from(dateFrom), to(dateTo))),
+                                establishmentId, from(dateFrom, establishment.zone()), to(dateTo, establishment.zone())),
+                        establishment.zone()),
                 reasons(attendanceRepository.findNotRealizedByEstablishmentsBetween(
-                        List.of(establishmentId), from(dateFrom), to(dateTo))),
+                        List.of(establishmentId), from(dateFrom, establishment.zone()), to(dateTo, establishment.zone()))),
                 attendanceRepository.findFinishedLateByEstablishmentsBetween(
-                        List.of(establishmentId), from(dateFrom), to(dateTo)).size());
+                        List.of(establishmentId), from(dateFrom, establishment.zone()), to(dateTo, establishment.zone())).size());
     }
 
     @Override
@@ -137,7 +139,7 @@ public class ReportServiceImpl implements ReportService {
 
         long t0 = System.nanoTime();
         List<Attendance> finished = attendanceRepository.findFinishedByProfessionalBetween(
-                professional.getId(), from(dateFrom), to(dateTo));
+                professional.getId(), from(dateFrom, professional.zone()), to(dateTo, professional.zone()));
         long t1 = System.nanoTime();
 
         Receipts receipts = receipts(finished);
@@ -153,15 +155,32 @@ public class ReportServiceImpl implements ReportService {
                 withoutSplit(finished),
                 workdays(shiftRepository
                         .findByProfessionalIdAndStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAtAsc(
-                                professional.getId(), from(dateFrom), to(dateTo))),
+                                professional.getId(), from(dateFrom, professional.zone()), to(dateTo, professional.zone())),
+                        professional.zone()),
                 paymentPending(finished).size(),
                 totalRevenue(paymentPending(finished)),
                 reasons(attendanceRepository.findNotRealizedByProfessionalBetween(
-                        professional.getId(), from(dateFrom), to(dateTo))),
+                        professional.getId(), from(dateFrom, professional.zone()), to(dateTo, professional.zone()))),
                 attendanceRepository.findFinishedLateByProfessionalBetween(
-                        professional.getId(), from(dateFrom), to(dateTo)).size(),
-                receipts.receives(), receipts.fees(), receipts.debt(), receipts.simulatedDebt(), receipts.cuts(),
-                receipts.toReceive(), receipts.toPay(), receipts.toReceive().subtract(receipts.toPay()));
+                        professional.getId(), from(dateFrom, professional.zone()), to(dateTo, professional.zone())).size(),
+                receivedTotal(receipts.cuts()), receipts.fees(), receipts.debt(), receipts.simulatedDebt(), receipts.cuts(),
+                receipts.toReceive(), receipts.toPay(), receipts.toReceive().subtract(receipts.toPay()),
+                ReportParcels.sum(receipts.cuts().stream().map(ProfessionalReportResponse.Cut::parcels).toList()),
+                ReportParcels.sum(receipts.cuts().stream().filter(ProfessionalReportResponse.Cut::received)
+                        .map(ProfessionalReportResponse.Cut::parcels).toList()),
+                debtSide(receipts.cuts(), 1), debtSide(receipts.cuts(), -1));
+    }
+
+    /** {@code side} 1: a divida dos cortes por fora; -1: o abatido (negativo em pending_debt), devolvido positivo. */
+    private static BigDecimal debtSide(List<ProfessionalReportResponse.Cut> cuts, int side) {
+        return cuts.stream().map(ProfessionalReportResponse.Cut::pendingDebt).filter(d -> d.signum() == side).map(BigDecimal::abs)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** DEC-531: a parte do profissional nos cortes que contam como recebidos. */
+    private static BigDecimal receivedTotal(List<ProfessionalReportResponse.Cut> cuts) {
+        return cuts.stream().filter(ProfessionalReportResponse.Cut::received).map(ProfessionalReportResponse.Cut::receives)
+                .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private record Receipts(BigDecimal receives, BigDecimal fees, BigDecimal debt, BigDecimal simulatedDebt,
@@ -201,7 +220,11 @@ public class ReportServiceImpl implements ReportService {
                                     feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active))),
                     a.isPaymentDeclared(), a.getPaymentContestedAt() != null,
                     com.ospaulos.vupth.domain.campaign.service.CampaignCut.nameOf(campaignNames, a),
-                    com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a));
+                    com.ospaulos.vupth.domain.campaign.service.CampaignCut.paysProfessional(a),
+                    ReportParcels.of(a, penalty, feeService == null || a.getProfessional() == null
+                            || feesActive.computeIfAbsent(a.getProfessional().getId(), feeService::active)),
+                    a.getEffectivePaymentStatus() == com.ospaulos.vupth.domain.payment.PaymentStatus.PAID,
+                    com.ospaulos.vupth.domain.payment.PaymentReceipt.received(a));
         }).toList();
         // DEC-127: "a receber" = o repasse do app ainda nao pago (coupon_credit aberto); "a pagar" = a divida real aberta
         BigDecimal toReceive = finished.isEmpty() ? BigDecimal.ZERO
@@ -239,16 +262,23 @@ public class ReportServiceImpl implements ReportService {
             return new com.ospaulos.vupth.api.report.dto.response.OwnerReportResponse(empty, List.of(), List.of());
         }
 
-        List<UUID> ids = stores.stream().map(Establishment::getId).toList();
-        List<Attendance> finished = attendanceRepository.findFinishedByEstablishmentsBetween(
-                ids, from(dateFrom), to(dateTo));
-        List<Object[]> cancelled = attendanceRepository.findCancelledTimesByEstablishmentsBetween(
-                ids, from(dateFrom), to(dateTo));
+        // DEC-519: cada loja conta o periodo no fuso dela; uma consulta por fuso (quase sempre, uma so)
+        Map<UUID, java.time.ZoneId> zones = new java.util.HashMap<>();
+        Map<java.time.ZoneId, List<UUID>> byZone = new LinkedHashMap<>();
+        for (Establishment e : stores) {
+            java.time.ZoneId zone = BusinessClock.orDefault(e.zone());
+            zones.put(e.getId(), zone);
+            byZone.computeIfAbsent(zone, k -> new ArrayList<>()).add(e.getId());
+        }
+        List<Attendance> finished = perZone(byZone, (ids, zone) ->
+                attendanceRepository.findFinishedByEstablishmentsBetween(ids, from(dateFrom, zone), to(dateTo, zone)));
+        List<Object[]> cancelled = perZone(byZone, (ids, zone) ->
+                attendanceRepository.findCancelledTimesByEstablishmentsBetween(ids, from(dateFrom, zone), to(dateTo, zone)));
 
-        List<Object[]> notRealized = attendanceRepository.findNotRealizedByEstablishmentsBetween(
-                ids, from(dateFrom), to(dateTo));
-        List<Object[]> finishedLate = attendanceRepository.findFinishedLateByEstablishmentsBetween(
-                ids, from(dateFrom), to(dateTo));
+        List<Object[]> notRealized = perZone(byZone, (ids, zone) ->
+                attendanceRepository.findNotRealizedByEstablishmentsBetween(ids, from(dateFrom, zone), to(dateTo, zone)));
+        List<Object[]> finishedLate = perZone(byZone, (ids, zone) ->
+                attendanceRepository.findFinishedLateByEstablishmentsBetween(ids, from(dateFrom, zone), to(dateTo, zone)));
 
         var storeBlocks = stores.stream().map(e -> new com.ospaulos.vupth.api.report.dto.response.OwnerReportResponse.Store(
                 e.getId(), e.getName(),
@@ -260,13 +290,13 @@ public class ReportServiceImpl implements ReportService {
 
         // A serie: o periodo e contado no dia da loja; so entram os periodos com atendimento.
         Map<LocalDate, List<Attendance>> finishedByPeriod = new TreeMap<>(finished.stream()
-                .collect(Collectors.groupingBy(a -> periodStart(BusinessClock.dateAt(a.getScheduledTime()), groupBy))));
+                .collect(Collectors.groupingBy(a -> periodStart(BusinessClock.dateAt(a.getScheduledTime(), zones.get(a.getEstablishment().getId())), groupBy))));
         Map<LocalDate, Long> cancelledByPeriod = cancelled.stream().collect(Collectors.groupingBy(
-                c -> periodStart(BusinessClock.dateAt((OffsetDateTime) c[1]), groupBy), Collectors.counting()));
+                c -> periodStart(BusinessClock.dateAt((OffsetDateTime) c[1], zones.get(c[0])), groupBy), Collectors.counting()));
         Map<LocalDate, List<Object[]>> notRealizedByPeriod = notRealized.stream().collect(Collectors.groupingBy(
-                x -> periodStart(BusinessClock.dateAt((OffsetDateTime) x[1]), groupBy)));
+                x -> periodStart(BusinessClock.dateAt((OffsetDateTime) x[1], zones.get(x[0])), groupBy)));
         Map<LocalDate, Long> finishedLateByPeriod = finishedLate.stream().collect(Collectors.groupingBy(
-                x -> periodStart(BusinessClock.dateAt((OffsetDateTime) x[1]), groupBy), Collectors.counting()));
+                x -> periodStart(BusinessClock.dateAt((OffsetDateTime) x[1], zones.get(x[0])), groupBy), Collectors.counting()));
         java.util.Set<LocalDate> periods = new java.util.TreeSet<>(finishedByPeriod.keySet());
         periods.addAll(cancelledByPeriod.keySet());
         periods.addAll(notRealizedByPeriod.keySet());
@@ -279,6 +309,13 @@ public class ReportServiceImpl implements ReportService {
 
         return new com.ospaulos.vupth.api.report.dto.response.OwnerReportResponse(
                 ownerSummary(finished, cancelled.size(), reasons(notRealized), finishedLate.size()), storeBlocks, series);
+    }
+
+    private static <T> List<T> perZone(Map<java.time.ZoneId, List<UUID>> byZone,
+                                       java.util.function.BiFunction<List<UUID>, java.time.ZoneId, List<T>> query) {
+        List<T> all = new ArrayList<>();
+        byZone.forEach((zone, ids) -> all.addAll(query.apply(ids, zone)));
+        return all;
     }
 
     private com.ospaulos.vupth.api.report.dto.response.OwnerReportResponse.Summary ownerSummary(
@@ -316,10 +353,10 @@ public class ReportServiceImpl implements ReportService {
         return day;
     }
 
-    /** pagamento-pix: os finalizados ainda nao pagos (os antigos, sem flag, ficam de fora). */
+    /** Os finalizados que o cliente ainda deve (DEC-531): o "nao recebi" e o Pix do app nao pago. */
     private List<Attendance> paymentPending(List<Attendance> attendances) {
         return attendances.stream()
-                .filter(a -> a.getEffectivePaymentStatus() != null && a.getEffectivePaymentStatus().isOpen())
+                .filter(com.ospaulos.vupth.domain.payment.PaymentReceipt::owedByClient)
                 .toList();
     }
 
@@ -330,13 +367,13 @@ public class ReportServiceImpl implements ReportService {
     // O "dia" do relatorio e o dia da LOJA, nao o dia UTC (backlog #33, residuo do BUG2b): com
     // atStartOfDay().atOffset(UTC) o dia comecava as 21h da vespera em America/Sao_Paulo, e o
     // atendimento das 22h aparecia no relatorio do dia seguinte.
-    private OffsetDateTime from(LocalDate dateFrom) {
-        return dateFrom != null ? BusinessClock.startOfDay(dateFrom) : DEFAULT_FROM;
+    private OffsetDateTime from(LocalDate dateFrom, java.time.ZoneId zone) {
+        return dateFrom != null ? BusinessClock.startOfDay(dateFrom, zone) : DEFAULT_FROM;
     }
 
-    private OffsetDateTime to(LocalDate dateTo) {
+    private OffsetDateTime to(LocalDate dateTo, java.time.ZoneId zone) {
         // dateTo inclusivo no dia: vira o inicio do dia seguinte (limite exclusivo).
-        return dateTo != null ? BusinessClock.endOfDayExclusive(dateTo) : DEFAULT_TO;
+        return dateTo != null ? BusinessClock.endOfDayExclusive(dateTo, zone) : DEFAULT_TO;
     }
 
     private BigDecimal totalRevenue(List<Attendance> attendances) {
@@ -399,11 +436,11 @@ public class ReportServiceImpl implements ReportService {
      * fica nulo enquanto algum turno do dia segue aberto, e os minutos sao a uniao dos turnos — dois
      * profissionais juntos das 9h as 10h contam 60 minutos de loja aberta, nao 120.
      */
-    private List<WorkdayResponse> workdays(List<ProfessionalShift> shifts) {
+    private List<WorkdayResponse> workdays(List<ProfessionalShift> shifts, java.time.ZoneId zone) {
         OffsetDateTime now = OffsetDateTime.now();
         Map<LocalDate, List<ProfessionalShift>> byDay = new TreeMap<>();
         for (ProfessionalShift shift : shifts) {
-            byDay.computeIfAbsent(BusinessClock.dateAt(shift.getStartedAt()), d -> new ArrayList<>()).add(shift);
+            byDay.computeIfAbsent(BusinessClock.dateAt(shift.getStartedAt(), zone), d -> new ArrayList<>()).add(shift);
         }
 
         List<WorkdayResponse> workdays = new ArrayList<>();

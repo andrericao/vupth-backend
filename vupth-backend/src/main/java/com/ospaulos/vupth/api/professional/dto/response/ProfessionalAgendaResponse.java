@@ -16,7 +16,10 @@ import java.util.UUID;
  * aparecem junto com o de hoje; o intervalo vai de hoje a, no maximo, {@value #MAX_DAYS} dias. {@code agenda_released}
  * (abrir-dia-sem-semana): o cliente agenda direto nesse dia; falso = so chegam solicitacoes, mesmo com o dia aberto.
  */
-public record ProfessionalAgendaResponse(List<Day> days) {
+public record ProfessionalAgendaResponse(
+        List<Day> days,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome; nulo sem loja
+        @JsonProperty("time_zone") String timeZone) {
 
     public static final int MAX_DAYS = 31;
 

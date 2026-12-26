@@ -2,7 +2,9 @@ package com.ospaulos.vupth.domain.queue.service;
 
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
+import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.interval.valueObject.IntervalType;
+import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.model.ProfessionalInterval;
 
 import java.time.Duration;
@@ -86,13 +88,43 @@ public class QueueUtils {
             Attendance current,
             OffsetDateTime now
     ) {
+        return professionalEta(waiting, intervals, current, List.of(), now);
+    }
+
+    /** @param beside os outros atendimentos em aberto do profissional: contam quem a revisao do corrente pausou e a finalizacao de quem age */
+    public static int professionalEta(
+            List<Attendance> waiting,
+            List<ProfessionalInterval> intervals,
+            Attendance current,
+            Collection<Attendance> beside,
+            OffsetDateTime now
+    ) {
         List<Attendance> queue = waiting != null ? waiting : List.of();
         List<ProfessionalInterval> meals = intervals != null ? intervals : List.of();
-        int eta = calculateWaitingTimeForPosition(queue, meals, now, queue.size());
-        if (current != null) {
-            eta += current.getRemainingMinutes(now);
+        return busyMinutes(current, beside, now)
+                + calculateWaitingTimeForPosition(queue, meals, now, queue.size(), current, beside);
+    }
+
+    /**
+     * Quanto falta para o profissional ficar livre do que ja comecou: o resto do corrente e, durante uma revisao, tambem o resto de
+     * quem ela pausou (deixar-agindo, DEC-539). Quem esta agindo nao conta.
+     */
+    public static int busyMinutes(Attendance current, Collection<Attendance> beside, OffsetDateTime now) {
+        if (current == null) {
+            return 0;
         }
-        return eta;
+        int minutes = current.getRemainingMinutes(now);
+        if (current.isInReview() && beside != null) {
+            minutes += beside.stream()
+                    .filter(a -> a.getStatus() == AttendanceStatus.PAUSED && current.getId().equals(a.getPausedByReviewOf()))
+                    .mapToInt(a -> a.getRemainingMinutes(now))
+                    .sum();
+        }
+        return minutes;
+    }
+
+    public static int busyMinutes(Professional professional, OffsetDateTime now) {
+        return busyMinutes(professional.getCurrentAttendance().orElse(null), professional.getAttendances(), now);
     }
 
     /**
@@ -114,7 +146,32 @@ public class QueueUtils {
             OffsetDateTime now,
             int positionX
     ) {
-        return simulate(queue, intervals, now, positionX).minutes();
+        return simulate(queue, intervals, now, positionX, List.of()).minutes();
+    }
+
+    /** Com as finalizacoes que os atendimentos em aberto ainda vao tomar do profissional (deixar-agindo, DEC-555). */
+    public static int calculateWaitingTimeForPosition(
+            List<Attendance> queue,
+            List<ProfessionalInterval> intervals,
+            OffsetDateTime now,
+            int positionX,
+            Attendance current,
+            Collection<Attendance> beside
+    ) {
+        OffsetDateTime freeAt = now.plusMinutes(busyMinutes(current, beside, now));
+        return simulate(queue, intervals, now, positionX,
+                FinishingTimeline.of(current, beside, freeAt).relativeTo(freeAt, now)).minutes();
+    }
+
+    public static int calculateWaitingTimeForPosition(List<Attendance> queue, OffsetDateTime now, int positionX,
+                                                      Professional professional) {
+        return calculateWaitingTimeForPosition(queue, professional.getIntervals(), now, positionX,
+                professional.getCurrentAttendance().orElse(null), professional.getAttendances());
+    }
+
+    /** As finalizacoes que faltam ao profissional, com ele livre a partir de {@code freeAt}. */
+    public static FinishingTimeline finishings(Professional professional, OffsetDateTime freeAt) {
+        return FinishingTimeline.of(professional.getCurrentAttendance().orElse(null), professional.getAttendances(), freeAt);
     }
 
     /**
@@ -127,7 +184,7 @@ public class QueueUtils {
             OffsetDateTime now,
             int positionX
     ) {
-        return simulate(queue, intervals, now, positionX).countedMealIds();
+        return simulate(queue, intervals, now, positionX, List.of()).countedMealIds();
     }
 
     /**
@@ -149,7 +206,7 @@ public class QueueUtils {
     ) {
         // sem a lista inteira nem o relogio, a supressao (Modelo B) olha so as travadas, no inicio do dia
         return lockedClientWait(ahead, currentRemainingMinutes, lockedMeals, lockedMeals,
-                BusinessClock.at(today, LocalTime.MIDNIGHT));
+                BusinessClock.at(today, LocalTime.MIDNIGHT, zoneOf(lockedMeals)));
     }
 
     /**
@@ -164,15 +221,29 @@ public class QueueUtils {
             Collection<ProfessionalInterval> allIntervals,
             OffsetDateTime now
     ) {
-        int total = Math.max(0, currentRemainingMinutes);
+        return lockedClientWait(ahead, currentRemainingMinutes, lockedMeals, allIntervals, now, FinishingTimeline.empty());
+    }
+
+    /** Com as finalizacoes de quem ja esta em aberto e de quem esta a frente (deixar-agindo, DEC-555). */
+    public static int lockedClientWait(
+            List<Attendance> ahead,
+            int currentRemainingMinutes,
+            Collection<ProfessionalInterval> lockedMeals,
+            Collection<ProfessionalInterval> allIntervals,
+            OffsetDateTime now,
+            FinishingTimeline finishings
+    ) {
+        OffsetDateTime cursor = finishings.drain(now.plusMinutes(Math.max(0, currentRemainingMinutes)));
         if (ahead != null) {
             // `ahead` e um prefixo da fila de espera ordenada (indices 0..N-1 = posicao real),
             // entao o indice do loop = quantos clientes estao a frente do encaixe AGORA
             // (length_atual), usado para rampar a contribuicao do encaixe (item #38).
             for (int i = 0; i < ahead.size(); i++) {
-                total += effectiveEstimatedMinutes(ahead.get(i), i);
+                finishings.serve(ahead.get(i), cursor);
+                cursor = finishings.drain(cursor.plusMinutes(effectiveEstimatedMinutes(ahead.get(i), i)));
             }
         }
+        int total = (int) Duration.between(now, cursor).toMinutes();
         if (lockedMeals != null) {
             for (ProfessionalInterval meal : lockedMeals) {
                 total += lockedMealContribution(meal, allIntervals, now);
@@ -204,7 +275,7 @@ public class QueueUtils {
         if (a == null) {
             return 0;
         }
-        int full = a.getEstimatedTotalMinutes();
+        int full = a.getOccupiedMinutes();
         if (!a.isFit()) {
             return full;
         }
@@ -299,6 +370,15 @@ public class QueueUtils {
         return candidate;
     }
 
+    /** O mesmo encaixe para quem tem finalizacao (DEC-555): nem a aplicacao nem a finalizacao cruzam um reservado. */
+    public static OffsetDateTime assignAgendaSlot(OffsetDateTime target, HandsOn mine, List<AgendaSlot> reserved) {
+        if (mine.finishing() <= 0) {
+            return assignAgendaSlot(target, mine.application(), reserved);
+        }
+        return !mine.collides(target, reserved) ? target
+                : mine.startsAfter(target, reserved).min(Comparator.naturalOrder()).orElse(target);
+    }
+
     /**
      * Horario-alvo que cai numa refeicao/pausa do profissional e EMPURRADO para o fim dela (Client 03/07,
      * regra do Andre: "se ele agendar 12:30, e avisado que sera atendido apos o intervalo"). Nao recusa:
@@ -312,7 +392,7 @@ public class QueueUtils {
         if (start == null || intervals == null || intervals.isEmpty()) {
             return start;
         }
-        List<OffsetDateTime[]> windows = breakWindowsOn(BusinessClock.dateAt(start), intervals);
+        List<OffsetDateTime[]> windows = breakWindowsOn(BusinessClock.dateAt(start, zoneOf(intervals)), intervals);
         OffsetDateTime candidate = start;
         boolean moved = true;
         while (moved) {
@@ -352,7 +432,7 @@ public class QueueUtils {
                     && iv.getDurationMinutes() != null
                     && !iv.isSkippedOn(day) && !iv.isDoneOn(day) && !iv.isStartedOn(day)) {
                 // recorrente prevista: projetada no dia do pedido (fora as puladas #41 e as ja feitas)
-                OffsetDateTime from = BusinessClock.at(day, iv.getFixedStartTime());
+                OffsetDateTime from = BusinessClock.at(day, iv.getFixedStartTime(), iv.zone());
                 windows.add(new OffsetDateTime[]{from, from.plusMinutes(iv.getDurationMinutes())});
             }
         }
@@ -384,8 +464,11 @@ public class QueueUtils {
 
     private static int lockedMealContribution(ProfessionalInterval meal, Collection<ProfessionalInterval> all,
                                               OffsetDateTime now) {
-        LocalDate today = BusinessClock.dateAt(now);
-        if (meal == null || meal.isSkippedOn(today) || meal.isDoneOn(today)) {
+        if (meal == null) {
+            return 0;
+        }
+        LocalDate today = BusinessClock.dateAt(now, meal.zone());
+        if (meal.isSkippedOn(today) || meal.isDoneOn(today)) {
             return 0; // pulada/removida do dia ou ja consumida hoje
         }
         if (isSuppressed(meal, all, now)) {
@@ -411,15 +494,15 @@ public class QueueUtils {
      */
     public static OffsetDateTime latestStart(ProfessionalInterval meal, Collection<ProfessionalInterval> all,
                                              LocalDate day) {
-        OffsetDateTime target = BusinessClock.at(day, meal.getFixedStartTime());
-        OffsetDateTime latest = BusinessClock.at(day.plusDays(1), LocalTime.MIDNIGHT);
+        OffsetDateTime target = BusinessClock.at(day, meal.getFixedStartTime(), meal.zone());
+        OffsetDateTime latest = BusinessClock.at(day.plusDays(1), LocalTime.MIDNIGHT, meal.zone());
         if (all != null) {
             for (ProfessionalInterval other : all) {
                 if (other != null && other != meal && other.getIntervalType() == IntervalType.RECURRENT
                         && other.getFixedStartTime() != null
                         && other.getFixedStartTime().isAfter(meal.getFixedStartTime())
                         && !other.isSkippedOn(day)) {
-                    OffsetDateTime bound = BusinessClock.at(day, other.getFixedStartTime())
+                    OffsetDateTime bound = BusinessClock.at(day, other.getFixedStartTime(), meal.zone())
                             .minusMinutes(MIN_GAP_TO_NEXT_MEAL_MINUTES);
                     if (bound.isBefore(latest)) {
                         latest = bound;
@@ -429,7 +512,7 @@ public class QueueUtils {
         }
         LocalTime closes = closingOf(meal, day);
         if (closes != null && meal.getDurationMinutes() != null) {
-            OffsetDateTime bound = BusinessClock.at(day, closes).minusMinutes(meal.getDurationMinutes());
+            OffsetDateTime bound = BusinessClock.at(day, closes, meal.zone()).minusMinutes(meal.getDurationMinutes());
             if (bound.isBefore(latest)) {
                 latest = bound;
             }
@@ -446,11 +529,17 @@ public class QueueUtils {
         if (meal == null || meal.getIntervalType() != IntervalType.RECURRENT || meal.getFixedStartTime() == null) {
             return false;
         }
-        LocalDate day = BusinessClock.dateAt(now);
+        LocalDate day = BusinessClock.dateAt(now, meal.zone());
         if (meal.isStartedOn(day) || meal.isDoneOn(day) || meal.isSkippedOn(day)) {
             return false;
         }
         return now.isAfter(latestStart(meal, all, day));
+    }
+
+    /** O fuso da loja (DEC-519) pelas refeicoes e pausas do profissional; sem nenhuma, o da operacao (nao ha hora de parede a projetar). */
+    public static java.time.ZoneId zoneOf(Collection<ProfessionalInterval> intervals) {
+        return intervals == null ? BusinessClock.zone() : intervals.stream().filter(java.util.Objects::nonNull).findFirst()
+                .map(ProfessionalInterval::zone).orElseGet(BusinessClock::zone);
     }
 
     /** Fechamento do dia da loja do profissional; nulo se desconhecido (sem loja, dia fechado, fora de sessao). */
@@ -470,7 +559,8 @@ public class QueueUtils {
             List<Attendance> queue,
             List<ProfessionalInterval> intervals,
             OffsetDateTime now,
-            int positionX
+            int positionX,
+            List<FinishingTimeline.Pending> finishings
     ) {
         // positionX == queue.size() e valido: "espera total da fila inteira".
         if (positionX < 0 || positionX > queue.size()) {
@@ -478,6 +568,7 @@ public class QueueUtils {
         }
         Set<UUID> counted = new HashSet<>();
         List<Block> blocks = buildBlocks(intervals, now);
+        finishings.forEach(f -> blocks.add(new Block(f.at(), f.minutes(), null, false, null)));
         if (positionX == 0) {
             // Ninguem a frente, mas a refeicao/pausa EM CURSO ainda esta entre o cliente e a cadeira:
             // devolver 0 aqui era o "agora" com o profissional almocando (Partner/Client, 17-25/09).
@@ -504,7 +595,8 @@ public class QueueUtils {
             cursor = d.cursor();
             total += d.added();
 
-            int duration = queue.get(i).getEstimatedTotalMinutes();
+            Attendance served = queue.get(i);
+            int duration = served.getOccupiedMinutes(); // DEC-540: o tempo agindo nao ocupa o profissional
             OffsetDateTime attEnd = cursor.plusMinutes(duration);
 
             // Intervalos que comecariam DURANTE este atendimento sao empurrados para depois dele.
@@ -514,6 +606,9 @@ public class QueueUtils {
                 }
             }
             blocks.removeIf(Block::disappeared); // some na proxima
+            if (served.getFinishingTotalMinutes() > 0) { // DEC-555: a finalizacao dele ocupa quando o tempo agindo acaba
+                blocks.add(new Block(attEnd.plusMinutes(served.getActingMinutes()), served.getFinishingTotalMinutes(), null, false, null));
+            }
 
             total += duration;
             cursor = attEnd;
@@ -558,8 +653,7 @@ public class QueueUtils {
     private static List<Block> buildBlocks(List<ProfessionalInterval> intervals, OffsetDateTime now) {
         // BUG2b: o dia e o horario das refeicoes sao do fuso da LOJA (fixedStartTime e relogio
         // de parede) — nao do UTC.
-        LocalDate today = BusinessClock.dateAt(now);
-        OffsetDateTime endOfDay = BusinessClock.at(today.plusDays(1), LocalTime.MIDNIGHT);
+        LocalDate today = BusinessClock.dateAt(now, zoneOf(intervals));
 
         // Recorrentes previstos (nao iniciados hoje), ordenados pelo horario projetado —
         // para calcular os deadlines de "some na proxima".
@@ -591,7 +685,7 @@ public class QueueUtils {
                 }
             } else if (iv.getIntervalType() == IntervalType.UNEXPECTED
                     && iv.getStartTime() != null
-                    && BusinessClock.dateAt(iv.getStartTime()).equals(today)) { // day-scoped: so unexpected de hoje
+                    && BusinessClock.dateAt(iv.getStartTime(), iv.zone()).equals(today)) { // day-scoped: so unexpected de hoje
                 OffsetDateTime start = iv.getStartTime();
                 OffsetDateTime end = start.plusMinutes(iv.getDurationMinutes());
                 if (end.isAfter(now)) {
@@ -611,7 +705,7 @@ public class QueueUtils {
         // inicio maximo da janela (Modelo B).
         for (int i = 0; i < previstos.size(); i++) {
             ProfessionalInterval iv = previstos.get(i);
-            OffsetDateTime projected = BusinessClock.at(today, iv.getFixedStartTime());
+            OffsetDateTime projected = BusinessClock.at(today, iv.getFixedStartTime(), iv.zone());
             OffsetDateTime start = projected.isBefore(now) ? now : projected; // nunca no passado
             OffsetDateTime disappearAt = latestStart(iv, intervals, today);
 
@@ -624,5 +718,33 @@ public class QueueUtils {
 
         blocks.sort(Comparator.comparing(b -> b.start));
         return blocks;
+    }
+
+    /**
+     * O primeiro horario livre a partir de {@code from}, sem passar de {@code latest} (DEC-515): o proprio, se ninguem o ocupa; senao,
+     * o fim de um ocupado. O app nunca adianta o cliente: so anda para depois. Vazio = nao ha.
+     */
+    public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, int minutes,
+                                                               List<AgendaSlot> busy,
+                                                               java.util.function.Predicate<OffsetDateTime> allowed) {
+        return firstFree(from, latest, HandsOn.common(minutes), busy, allowed);
+    }
+
+    public static java.util.Optional<OffsetDateTime> firstFree(OffsetDateTime from, OffsetDateTime latest, HandsOn mine,
+                                                               List<AgendaSlot> busy,
+                                                               java.util.function.Predicate<OffsetDateTime> allowed) {
+        if (!mine.collides(from, busy)) {
+            return java.util.Optional.of(from);
+        }
+        return mine.startsAfter(from, busy)
+                .filter(t -> !t.isAfter(latest))
+                .filter(allowed)
+                .min(java.util.Comparator.naturalOrder());
+    }
+
+    /** Os dois horarios se cruzam? Encostar (um termina quando o outro comeca) nao cruza; sem duracao conhecida, conta 1 minuto. */
+    public static boolean overlaps(OffsetDateTime aStart, int aMinutes, OffsetDateTime bStart, int bMinutes) {
+        return aStart.isBefore(bStart.plusMinutes(Math.max(1, bMinutes)))
+                && bStart.isBefore(aStart.plusMinutes(Math.max(1, aMinutes)));
     }
 }

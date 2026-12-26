@@ -302,7 +302,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
         SELECT a.professional.id, a
         FROM Attendance a
         WHERE a.professional.id IN :professionalIds
-          AND a.status IN ('IN_PROGRESS', 'PAUSED')
+          AND a.status IN ('IN_PROGRESS', 'PAUSED', 'PROCESSING')
     """)
     List<Object[]> findCurrentAttendancesByProfessionalIds(
             @Param("professionalIds") java.util.Collection<UUID> professionalIds
@@ -326,6 +326,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
             @Param("professionalId") UUID professionalId,
             @Param("status") AttendanceStatus status
     );
+
+    /** deixar-agindo (DEC-539): quem a revisao deste atendimento pausou e ainda espera. */
+    @Query("SELECT a FROM Attendance a WHERE a.pausedByReviewOf = :reviewedId AND a.status = 'PAUSED'")
+    List<Attendance> findPausedByReviewOf(@Param("reviewedId") UUID reviewedId);
 
     /**
      * Find attendances pausados (se precisar tratar separadamente)
@@ -487,13 +491,13 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
 
     /**
      * Conta os atendimentos ATIVOS de um establishment — fila de espera (SCHEDULED, LATE)
-     * mais os em curso (IN_PROGRESS, PAUSED). Base do gate que impede fechar a loja com
+     * mais os em curso (IN_PROGRESS, PAUSED, PROCESSING). Base do gate que impede fechar a loja com
      * cliente na fila ou em atendimento (Partner BUG6). FINISHED/CANCELLED nao contam.
      */
     @Query("""
         SELECT COUNT(a) FROM Attendance a
         WHERE a.establishment.id = :establishmentId
-          AND a.status IN ('SCHEDULED', 'LATE', 'IN_PROGRESS', 'PAUSED')
+          AND a.status IN ('SCHEDULED', 'LATE', 'IN_PROGRESS', 'PAUSED', 'PROCESSING')
     """)
     long countActiveByEstablishment(@Param("establishmentId") UUID establishmentId);
 
@@ -783,7 +787,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     }
 
     /**
-     * historico-relatorios-lento / SQL_SLOW da fila (09/11): o atendimento atual (IN_PROGRESS ou PAUSED) de TODOS os profissionais da
+     * historico-relatorios-lento / SQL_SLOW da fila (09/11): o atendimento atual (IN_PROGRESS ou PAUSED) e os que estao agindo (PROCESSING) de TODOS os profissionais da
      * loja numa consulta so. O snapshot da loja (broadcast de cada mudanca da fila, assinatura do WebSocket e detalhe) fazia duas
      * consultas por profissional.
      */
@@ -793,7 +797,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
         LEFT JOIN FETCH c.baseUser
         LEFT JOIN FETCH a.serviceItems
         WHERE a.establishment.id = :establishmentId
-          AND a.status IN ('IN_PROGRESS', 'PAUSED')
+          AND a.status IN ('IN_PROGRESS', 'PAUSED', 'PROCESSING')
     """)
     List<Attendance> findCurrentByEstablishment(@Param("establishmentId") UUID establishmentId);
 
@@ -805,4 +809,12 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
     """)
     List<Attendance> findPaidByAsaas(@Param("mode") String mode, @Param("from") java.time.OffsetDateTime from,
                                      @Param("to") java.time.OffsetDateTime to);
+
+    /**
+     * Trava a linha do atendimento ate o fim da transacao (DEC-488): dois estornos ao mesmo tempo, ou o aviso do Asaas durante o
+     * estorno, passam um de cada vez. Sem a trava os dois liam "ainda nao estornado", e o ultimo a gravar apagava o outro.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Attendance a WHERE a.id = :id")
+    Optional<Attendance> lockById(@Param("id") UUID id);
 }

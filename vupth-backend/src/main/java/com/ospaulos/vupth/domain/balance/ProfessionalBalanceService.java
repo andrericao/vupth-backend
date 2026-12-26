@@ -14,7 +14,6 @@ import com.ospaulos.vupth.domain.debt.model.DebtStatus;
 import com.ospaulos.vupth.domain.debt.model.ProfessionalDebt;
 import com.ospaulos.vupth.domain.debt.repository.ProfessionalDebtRepository;
 import com.ospaulos.vupth.domain.debt.service.ProfessionalDebtService;
-import com.ospaulos.vupth.domain.payment.PaymentStatus;
 import com.ospaulos.vupth.domain.referral.model.ProfessionalPayment;
 import com.ospaulos.vupth.domain.referral.model.ReferralCredit;
 import com.ospaulos.vupth.domain.referral.repository.ProfessionalPaymentRepository;
@@ -51,7 +50,7 @@ import java.util.stream.Collectors;
  * estorno dele.</p>
  *
  * <p><b>Balanco</b> (nao segue o periodo): a receber (bonificacao travada ou a pagar e reembolso de cupom em aberto, com a quarta do
- * pagamento, DEC-404) e a pagar (a divida real em aberto).</p>
+ * pagamento, DEC-404, e o atendimento que o cliente ainda deve, DEC-531) e a pagar (a divida real em aberto).</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -75,7 +74,8 @@ public class ProfessionalBalanceService {
             @JsonProperty("amount") BigDecimal amount) {
     }
 
-    public enum PendingType { BONUS, COUPON_REFUND, DEBT }
+    /** {@code ATTENDANCE}: o atendimento concluido que o cliente ainda nao pagou; quem deve e o cliente, nao o app (DEC-531). */
+    public enum PendingType { BONUS, COUPON_REFUND, DEBT, ATTENDANCE }
 
     private final AttendanceRepository attendanceRepository;
     private final ProfessionalDebtRepository debtRepository;
@@ -113,6 +113,23 @@ public class ProfessionalBalanceService {
             @JsonProperty("parts") List<Part> parts,
             @JsonProperty("reason") String reason) {
 
+        /** DEC-479: a parte do profissional no que o cliente pagou, ja somada; so o corte tem partes. */
+        @JsonProperty("professional_amount")
+        public BigDecimal professionalAmount() {
+            return partsOf(Owner.PROFESSIONAL);
+        }
+
+        /** DEC-479: a parte do app, ja somada; com a do profissional, da o {@code paid_amount}. */
+        @JsonProperty("app_amount")
+        public BigDecimal appAmount() {
+            return partsOf(Owner.APP);
+        }
+
+        private BigDecimal partsOf(Owner owner) {
+            return parts == null ? null : parts.stream().filter(p -> p.owner() == owner).map(Part::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
         Line(OffsetDateTime date, Origin origin, Type type, Direction direction, BigDecimal amount, String campaignName) {
             this(date, origin, type, direction, amount, null, null, campaignName, null, null, null, null, null, null);
         }
@@ -132,7 +149,13 @@ public class ProfessionalBalanceService {
             @JsonProperty("campaign_name") String campaignName,
             @JsonProperty("attendance_id") UUID attendanceId,
             @JsonProperty("created_at") OffsetDateTime createdAt,
-            @JsonProperty("expected_on") LocalDate expectedOn) {
+            @JsonProperty("expected_on") LocalDate expectedOn,
+            @JsonProperty("client_first_name") String clientFirstName) {
+
+        Pending(PendingType type, Origin origin, Direction direction, BigDecimal amount, String status, String campaignName,
+                UUID attendanceId, OffsetDateTime createdAt, LocalDate expectedOn) {
+            this(type, origin, direction, amount, status, campaignName, attendanceId, createdAt, expectedOn, null);
+        }
     }
 
     public record Balance(
@@ -145,7 +168,14 @@ public class ProfessionalBalanceService {
             @JsonProperty("to_receive") BigDecimal toReceive,
             @JsonProperty("to_pay") BigDecimal toPay,
             @JsonProperty("pending_count") int pendingCount,
-            @JsonProperty("pending") List<Pending> pending) {
+            @JsonProperty("pending") List<Pending> pending,
+            // totais-de-dinheiro-prontos (DEC-479): o a receber por origem, o total de cada uma (recebido no periodo + a receber de
+            // hoje) e o liquido do Balanco (a receber - a pagar)
+            @JsonProperty("services_to_receive") BigDecimal servicesToReceive,
+            @JsonProperty("bonus_to_receive") BigDecimal bonusToReceive,
+            @JsonProperty("services_total") BigDecimal servicesTotal,
+            @JsonProperty("bonus_total") BigDecimal bonusTotal,
+            @JsonProperty("net") BigDecimal net) {
     }
 
     public record Statement(
@@ -159,20 +189,25 @@ public class ProfessionalBalanceService {
     }
 
     /** O periodo pedido: dias inclusos, no fuso da loja; sem datas, o mes corrente. */
-    public record Period(LocalDate from, LocalDate to) {
+    public record Period(LocalDate from, LocalDate to, java.time.ZoneId zone) {
+        /** No fuso da operacao (bonificacao: campanha e pagamento do app). */
         public static Period of(LocalDate from, LocalDate to) {
-            LocalDate today = BusinessClock.today();
+            return of(from, to, null);
+        }
+
+        public static Period of(LocalDate from, LocalDate to, java.time.ZoneId zone) {
+            LocalDate today = BusinessClock.today(zone);
             LocalDate start = from != null ? from : (to != null ? to.withDayOfMonth(1) : today.withDayOfMonth(1));
             LocalDate end = to != null ? to : (from != null ? from.with(TemporalAdjusters.lastDayOfMonth()) : today.with(TemporalAdjusters.lastDayOfMonth()));
-            return start.isAfter(end) ? new Period(end, start) : new Period(start, end);
+            return start.isAfter(end) ? new Period(end, start, zone) : new Period(start, end, zone);
         }
 
         OffsetDateTime fromAt() {
-            return BusinessClock.at(from, LocalTime.MIDNIGHT);
+            return BusinessClock.at(from, LocalTime.MIDNIGHT, zone);
         }
 
         OffsetDateTime toAt() {
-            return BusinessClock.at(to.plusDays(1), LocalTime.MIDNIGHT);
+            return BusinessClock.at(to.plusDays(1), LocalTime.MIDNIGHT, zone);
         }
 
         boolean contains(OffsetDateTime at) {
@@ -186,24 +221,40 @@ public class ProfessionalBalanceService {
         return monday.plusDays(9);
     }
 
+    /** O fuso da loja (DEC-519): o extrato e o relatorio contam o mesmo dia. Opcional nos testes de unidade. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository professionalRepository;
+
+    private java.time.ZoneId zoneOf(UUID professionalId) {
+        return professionalRepository == null ? null : professionalRepository.findById(professionalId)
+                .map(com.ospaulos.vupth.domain.professional.model.Professional::zone).orElse(null);
+    }
+
     @Transactional(readOnly = true)
     public Balance balance(UUID professionalId, LocalDate from, LocalDate to, Origin origin) {
-        Period period = Period.of(from, to);
+        Period period = Period.of(from, to, zoneOf(professionalId));
         List<Line> lines = lines(professionalId, period);
         BigDecimal services = sum(lines, Origin.SERVICE);
         BigDecimal bonus = sum(lines, Origin.BONUS);
         BigDecimal balance = origin == null ? services.add(bonus) : (origin == Origin.SERVICE ? services : bonus);
         List<Pending> pending = pending(professionalId);
-        BigDecimal toReceive = pending.stream().filter(p -> p.direction() == Direction.IN).map(Pending::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal servicesToReceive = toReceive(pending, Origin.SERVICE);
+        BigDecimal bonusToReceive = toReceive(pending, Origin.BONUS);
+        BigDecimal toReceive = servicesToReceive.add(bonusToReceive);
         BigDecimal toPay = pending.stream().filter(p -> p.direction() == Direction.OUT).map(Pending::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Balance(period.from(), period.to(), origin, balance, services, bonus, toReceive, toPay, pending.size(), pending);
+        return new Balance(period.from(), period.to(), origin, balance, services, bonus, toReceive, toPay, pending.size(), pending,
+                servicesToReceive, bonusToReceive, services.add(servicesToReceive), bonus.add(bonusToReceive), toReceive.subtract(toPay));
+    }
+
+    private static BigDecimal toReceive(List<Pending> pending, Origin origin) {
+        return pending.stream().filter(p -> p.direction() == Direction.IN && p.origin() == origin).map(Pending::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     @Transactional(readOnly = true)
     public Statement statement(UUID professionalId, LocalDate from, LocalDate to, Origin origin, Integer page, Integer size) {
-        Period period = Period.of(from, to);
+        Period period = Period.of(from, to, zoneOf(professionalId));
         // page/size fora da faixa: 422, como na vitrine
         com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage pg =
                 com.ospaulos.vupth.domain.establishment.valueObject.ShowcasePage.from(page == null ? 0 : page, size);
@@ -233,8 +284,8 @@ public class ProfessionalBalanceService {
     }
 
     /**
-     * O corte pago no periodo (pelo fim do atendimento), com as partes do que o cliente pagou. Pagamento em aberto e estornado ficam de
-     * fora, e tambem a cobranca do Asaas sem split: o dinheiro nao chegou ao profissional.
+     * O corte recebido no periodo (pelo fim do atendimento), com as partes do que o cliente pagou. O nao recebido (DEC-531) e o estornado
+     * ficam de fora, e tambem a cobranca do Asaas sem split: o dinheiro nao chegou ao profissional.
      */
     private List<Line> cuts(UUID professionalId, Period period, List<ProfessionalDebt> debts) {
         // a consulta e pelo horario marcado: um dia de folga de cada lado, e o fim do atendimento decide
@@ -248,10 +299,7 @@ public class ProfessionalBalanceService {
         }
         Map<UUID, BigDecimal> owed = byAttendance(debts, DebtOrigin.PAID_OUTSIDE);
         Map<UUID, BigDecimal> abated = byAttendance(debts, DebtOrigin.ABATEMENT);
-        Map<UUID, BigDecimal> fines = new HashMap<>();
-        penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(finished.stream().map(Attendance::getId).toList()).stream()
-                .filter(p -> p.getAmount() != null && p.getAmount().signum() > 0)
-                .forEach(p -> fines.merge(p.getChargedAttendanceId(), p.getAmount(), BigDecimal::add));
+        Map<UUID, BigDecimal> fines = finesOf(finished);
         List<Line> lines = new ArrayList<>();
         for (Attendance a : finished) {
             BigDecimal fine = fines.getOrDefault(a.getId(), BigDecimal.ZERO);
@@ -272,10 +320,9 @@ public class ProfessionalBalanceService {
         return lines;
     }
 
-    /** O pagamento do corte vale no extrato: nem em aberto, nem estornado. */
+    /** O corte vale no extrato: concluido conta como recebido, salvo o "nao recebi" e o Pix do app nao pago (DEC-531). */
     private static boolean settled(Attendance a) {
-        PaymentStatus status = a.getEffectivePaymentStatus();
-        return status != PaymentStatus.REFUNDED && (status == null || !status.isOpen());
+        return com.ospaulos.vupth.domain.payment.PaymentReceipt.received(a);
     }
 
     /**
@@ -455,6 +502,7 @@ public class ProfessionalBalanceService {
             receive.add(new Pending(PendingType.COUPON_REFUND, Origin.SERVICE, Direction.IN, c.getAmount(), "TO_PAY",
                     name(campaigns, c.getCampaignId()), c.getAttendanceId(), c.getCreatedAt(), payoutWednesday(c.getCreatedAt())));
         }
+        receive.addAll(owedByClients(professionalId));
         receive.sort(Comparator.comparing(Pending::createdAt, Comparator.nullsLast(Comparator.naturalOrder())));
         List<Pending> all = new ArrayList<>(receive);
         BigDecimal openDebt = debtRepository.sumOpen(professionalId, false);
@@ -465,6 +513,33 @@ public class ProfessionalBalanceService {
             all.add(new Pending(PendingType.DEBT, Origin.SERVICE, Direction.OUT, openDebt, "OPEN", null, null, since, null));
         }
         return all;
+    }
+
+    /** DEC-531: os concluidos que o cliente ainda deve. Pelo app, a parte dele (o split); por fora, o que o cliente tem a pagar. */
+    private List<Pending> owedByClients(UUID professionalId) {
+        List<Attendance> owed = attendanceRepository.findOpenPaymentsOfProfessional(professionalId).stream()
+                .filter(a -> a.getStatus() == com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED)
+                .filter(com.ospaulos.vupth.domain.payment.PaymentReceipt::owedByClient).toList();
+        if (owed.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, BigDecimal> fines = finesOf(owed);
+        return owed.stream().map(a -> {
+            boolean viaApp = ProfessionalDebtService.paidViaGateway(a) && a.getAsaasSplitAmount() != null;
+            boolean notChargedYet = Boolean.TRUE.equals(a.getPaymentViaApp()) && a.getProReceives() != null;
+            BigDecimal amount = viaApp ? a.getAsaasSplitAmount() : notChargedYet ? a.getProReceives()
+                    : a.getAmountDue().add(paymentMode.splitPix() ? BigDecimal.ZERO : fines.getOrDefault(a.getId(), BigDecimal.ZERO));
+            return new Pending(PendingType.ATTENDANCE, Origin.SERVICE, Direction.IN, amount, "CLIENT_OWES", null, a.getId(), endOf(a), null,
+                    a.getClient() != null ? a.getClient().getFirstName() : a.getGuestName());
+        }).toList();
+    }
+
+    private Map<UUID, BigDecimal> finesOf(List<Attendance> cuts) {
+        Map<UUID, BigDecimal> fines = new HashMap<>();
+        penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(cuts.stream().map(Attendance::getId).toList()).stream()
+                .filter(p -> p.getAmount() != null && p.getAmount().signum() > 0)
+                .forEach(p -> fines.merge(p.getChargedAttendanceId(), p.getAmount(), BigDecimal::add));
+        return fines;
     }
 
     private static String name(Map<UUID, Campaign> campaigns, UUID id) {

@@ -155,6 +155,7 @@ class ProfessionalBalanceServiceTest {
         gateway(asaas, "42.90");
         outside = cut(at(13, 10), "40.00", "34.00", PaymentStatus.PAID);
         Attendance open = cut(at(14, 11), "30.00", "25.00", PaymentStatus.AWAITING_CONFIRMATION);
+        when(open.getPaymentNotReceivedAt()).thenReturn(at(14, 12)); // DEC-531: sem o "nao recebi" contaria como recebido
         Attendance otherMonth = cut(at(1, 10).minusDays(2), "30.00", "25.00", PaymentStatus.PAID);
         List<Attendance> finished = List.of(asaas, outside, open, otherMonth);
         when(attendances.findFinishedByProfessionalBetween(eq(pro), any(), any())).thenReturn(finished);
@@ -199,6 +200,7 @@ class ProfessionalBalanceServiceTest {
         assertThat(st.items().get(5).amount()).as("por fora: o valor cheio").isEqualByComparingTo("40.00");
         assertThat(st.items().get(1).amount()).as("acerto: 6 menos 5 abatidos").isEqualByComparingTo("1.00");
         assertThat(st.items().get(1).direction()).isEqualTo(Direction.OUT);
+        assertThat(st.items().get(1).professionalAmount()).as("so o corte tem partes").isNull();
         assertThat(st.items().get(0).origin()).as("DEC-400: cupom e servico").isEqualTo(Origin.SERVICE);
         assertThat(st.items().get(3).campaignName()).isEqualTo("Verao 2026");
         assertThat(st.total()).isEqualTo(6);
@@ -212,6 +214,13 @@ class ProfessionalBalanceServiceTest {
         assertThat(all.services()).isEqualByComparingTo("83.90");
         assertThat(all.bonus()).isEqualByComparingTo("30.00");
         assertThat(all.balance()).isEqualByComparingTo("113.90");
+        // DEC-479: os totais prontos; o a receber de servicos e o reembolso do cupom, e o de bonificacao, o premio travado
+        assertThat(all.servicesToReceive()).isEqualByComparingTo("4.00");
+        assertThat(all.bonusToReceive()).isEqualByComparingTo("40.00");
+        assertThat(all.servicesTotal()).isEqualByComparingTo("87.90");
+        assertThat(all.bonusTotal()).isEqualByComparingTo("70.00");
+        assertThat(all.net()).as("44,00 a receber - 3,00 a pagar").isEqualByComparingTo("41.00");
+        assertThat(all.servicesToReceive().add(all.bonusToReceive())).isEqualByComparingTo(all.toReceive());
         assertThat(service.balance(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), Origin.BONUS).balance())
                 .isEqualByComparingTo("30.00");
         assertThat(service.statement(pro, day.withDayOfMonth(1), day.withDayOfMonth(31), Origin.BONUS, 0, 20).items())
@@ -232,6 +241,37 @@ class ProfessionalBalanceServiceTest {
         assertThat(b.toPay()).isEqualByComparingTo("3.00");
         assertThat(b.pendingCount()).isEqualTo(3);
         assertThat(b.balance()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("DEC-531: concluido sem resposta entra no extrato, com o valor cheio; o nao recebi e o Pix do app nao pago vao para o a receber, com o cliente")
+    void receivedUnlessNotReceived() {
+        Attendance silent = cut(at(14, 11), "30.00", "25.00", PaymentStatus.PENDING);
+        assertThat(only(silent)).singleElement().satisfies(l -> {
+            assertThat(l.amount()).isEqualByComparingTo("30.00");
+            assertThat(l.paidOutside()).isTrue();
+        });
+
+        Attendance refused = cut(at(14, 12), "40.00", "34.00", PaymentStatus.PENDING);
+        when(refused.getPaymentNotReceivedAt()).thenReturn(at(14, 13));
+        assertThat(only(refused)).isEmpty();
+        Attendance pix = cut(at(14, 13), "50.00", "42.90", PaymentStatus.PENDING);
+        gateway(pix, "42.90");
+        when(pix.getAsaasStatus()).thenReturn("PENDING");
+        assertThat(only(pix)).isEmpty();
+
+        List.of(silent, refused, pix).forEach(a -> when(a.getStatus())
+                .thenReturn(com.ospaulos.vupth.domain.attendance.AttendanceStatus.FINISHED));
+        when(attendances.findOpenPaymentsOfProfessional(pro)).thenReturn(List.of(silent, refused, pix));
+        var b = service.balance(pro, day, day, null);
+        assertThat(b.pending()).filteredOn(p -> p.type() == PendingType.ATTENDANCE).satisfiesExactly(
+                p -> {
+                    assertThat(p.amount()).isEqualByComparingTo("40.00");
+                    assertThat(p.status()).isEqualTo("CLIENT_OWES");
+                    assertThat(p.clientFirstName()).isEqualTo("Joao");
+                },
+                p -> assertThat(p.amount()).as("pelo app, so a parte dele").isEqualByComparingTo("42.90"));
+        assertThat(b.servicesToReceive()).as("40,00 + 42,90 + cupom 4,00").isEqualByComparingTo("86.90");
     }
 
     @Test
@@ -264,6 +304,8 @@ class ProfessionalBalanceServiceTest {
         assertThat(l.paidOutside()).isTrue();
         assertThat(l.amount()).isEqualByComparingTo("37.90");
         assertThat(parts(l)).containsExactly("SERVICE PROFESSIONAL 30.00", "APP_FEE APP 2.90", "PENALTY APP 5.00");
+        assertThat(l.professionalAmount()).isEqualByComparingTo("30.00");
+        assertThat(l.appAmount()).isEqualByComparingTo("7.90");
         assertThat(l.discount()).isNull();
     }
 

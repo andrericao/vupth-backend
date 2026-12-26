@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # sair-do-painel-encerra-o-login (DEC-488): a sessao do login (o sid do token de acesso) com que a pessoa entrou no painel.
+  # Ao sair do painel, o servidor encerra as duas. So acrescenta: coluna anulavel; a sessao antiga segue como antes.
+  - changeSet:
+      id: 098-admin-session-login
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: admin_session
+                columnName: login_session_id
+      changes:
+        - addColumn:
+            tableName: admin_session
+            columns:
+              - column: {name: login_session_id, type: uuid, constraints: {nullable: true}}

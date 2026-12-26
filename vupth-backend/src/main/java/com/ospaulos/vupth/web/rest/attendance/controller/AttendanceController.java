@@ -156,6 +156,9 @@ public class AttendanceController {
         if (termsReading != null) {
             termsReading.assertRead(principal.getUserId()); // DEC-362: 409 TERMS_NOT_READ
         }
+        if (clientCpf != null) {
+            clientCpf.assertInformed(principal.getUserId()); // DEC-522: 409 CPF_REQUIRED
+        }
         paymentService.assertNoPendingPayment(principal.getUserId());
         // limite-de-duas-multas (DEC-83): com 2 multas devidas, so marca depois de quitar (409 PENALTY_LIMIT_REACHED)
         clientPenaltyService.assertWithinLimit(principal.getUserId());
@@ -453,7 +456,7 @@ public class AttendanceController {
      * PATCH /attendances/{attendanceId}/late
      *
      * Marca um cliente que nao chegou como LATE (item #19): ele cai uma posicao na fila
-     * (atras do proximo) mas NAO sai. Pode ser chamado de novo para cair mais.
+     * (atras do proximo). Pode ser chamado de novo para cair mais; no 3o atraso contado, multa e SAI da fila (DEC-499).
      * O profissional logado deve ser o dono do attendance. Requer PROFESSIONAL role.
      */
     @PatchMapping("/{attendanceId}/late")
@@ -464,6 +467,12 @@ public class AttendanceController {
         log.info("ATTENDANCE CONTROLLER LATE {} by user={}", attendanceId, principal.getUserId());
 
         QueueResponse response = professionalService.markAttendanceLate(principal.getUserId(), attendanceId);
+
+        // DEC-499: no 3o atraso ele saiu da fila; os pedidos de troca dele morrem, como no /no-show
+        if (response.attendancesInQueue().stream().noneMatch(a -> attendanceId.equals(a.id()))) {
+            queueSwapService.expirePendingForAttendance(attendanceId);
+            swapOfferService.expireOpenOffersForAttendance(attendanceId);
+        }
 
         // WS: a fila mudou (cliente caiu de posicao) → atualiza a fila ao vivo da loja
         queuePublisher.broadcastQueue(response.establishmentId());
@@ -591,6 +600,9 @@ public class AttendanceController {
         boolean paidNow = finishRequest != null && finishRequest.received()
                 && paymentService.confirmOnFinish(attendanceId, principal.getUserId(),
                 finishRequest.paymentMethod(), finishRequest.receivedAmount());
+        if (finishRequest != null && finishRequest.notReceived()) {
+            paymentService.notReceivedOnFinish(attendanceId, principal.getUserId()); // DEC-531
+        }
         // finish-com-payment-status (S47): a fila volta com o pagamento de quem acabou de terminar
         response = response.withPaymentStatus(paymentService.statusOf(attendanceId));
 
@@ -709,6 +721,10 @@ public class AttendanceController {
             log.warn("[EarlierTurn] aviso de horario adiantado falhou apos a saida de {}: {}", leaver.id(), e.getMessage());
         }
     }
+
+    /** cpf-do-cliente (DEC-522): com o Asaas ligado, sem o CPF nao entra (409 CPF_REQUIRED). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.client.service.ClientCpfService clientCpf;
 
     /** termos-como-pendencia (DEC-362): sem ler a versao exigida dos termos, nao entra (409 TERMS_NOT_READ). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)

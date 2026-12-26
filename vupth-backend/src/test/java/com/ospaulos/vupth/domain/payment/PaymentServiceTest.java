@@ -96,6 +96,7 @@ class PaymentServiceTest {
         a.setPaymentStatus(payment);
         a.setEndTime(OffsetDateTime.now());
         when(attendanceRepository.findById(a.getId())).thenReturn(Optional.of(a));
+        when(attendanceRepository.lockById(a.getId())).thenReturn(Optional.of(a));
         return a;
     }
 
@@ -289,17 +290,70 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("estorno-pelo-aviso-do-asaas: o aviso grava o estorno com o efeito do normal, uma vez so, sem chamar o Asaas")
+    void gatewayNoticeRecordsTheRefund() {
+        var gateway = gatewayMock();
+        Attendance lost = gatewayPaid("RECEIVED"); // o app pediu e a resposta se perdeu, ou o estorno foi feito no proprio Asaas
+        var penalty = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent();
+        penalty.setChargedAttendanceId(lost.getId());
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(penalty));
+
+        assertThat(service.onGatewayEvent(lost.getId(), "pay_1", "REFUND_IN_PROGRESS", false)).isFalse();
+        assertThat(lost.getRefundedAt()).as("em andamento ainda nao e estorno").isNull();
+
+        assertThat(service.onGatewayEvent(lost.getId(), "pay_1", "REFUNDED", false)).isFalse();
+        assertThat(lost.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(lost.getRefundReason()).as("o motivo nao e conhecido").isNull();
+        assertThat(penalty.getChargedAttendanceId()).as("a multa volta a pendente").isNull();
+        OffsetDateTime first = lost.getRefundedAt();
+        assertThat(first).isNotNull();
+
+        // aviso repetido: nada muda, nem a multa que ja foi para outro atendimento
+        UUID next = UUID.randomUUID();
+        penalty.setChargedAttendanceId(next);
+        service.onGatewayEvent(lost.getId(), "pay_1", "REFUNDED", false);
+        assertThat(lost.getRefundedAt()).isEqualTo(first);
+        assertThat(penalty.getChargedAttendanceId()).isEqualTo(next);
+        verify(gateway, times(1)).recordRefund(lost, "REFUNDED");
+        verify(gateway, never()).refundCharge(any());
+        // e o segundo toque do ADMIN recebe "ja foi estornado"
+        assertThatThrownBy(() -> service.refund(lost.getId(), com.ospaulos.vupth.domain.payment.RefundReason.DISPUTED))
+                .hasMessageContaining("já foi estornado");
+    }
+
+    @Test
+    @DisplayName("estorno-pelo-aviso-do-asaas: depois da resposta o aviso nao mexe no motivo; quitado a mao, so o do Asaas voltou e segue PAID")
+    void gatewayNoticeAfterTheAnswerAndDoublePayment() {
+        var gateway = gatewayMock();
+        Attendance answered = gatewayPaid("RECEIVED");
+        service.refund(answered.getId(), com.ospaulos.vupth.domain.payment.RefundReason.CLIENT_CANCELLED);
+        service.onGatewayEvent(answered.getId(), "pay_1", "REFUNDED", false);
+        assertThat(answered.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.CLIENT_CANCELLED);
+        verify(gateway, never()).recordRefund(any(), any());
+
+        Attendance manual = gatewayPaid("RECEIVED");
+        manual.setPaymentMarkedBy(UUID.randomUUID());
+        service.onGatewayEvent(manual.getId(), "pay_1", "REFUNDED", false);
+        assertThat(manual.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(manual.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT);
+    }
+
+    @Test
     @DisplayName("estorno-asaas-casos (caso 3): Pix do Asaas pago DEPOIS do Recebi manual e estornado; aviso repetido de cobranca ja paga pelo Asaas nao estorna")
     void doublePaymentRefundsOnlyTheSecond() {
         var gateway = gatewayMock();
         Attendance manual = attendance(AttendanceStatus.FINISHED, PaymentStatus.PAID);
         manual.setAsaasPaymentId("pay_2");
         manual.setAsaasStatus("DELETED");
+        var paidFine = new com.ospaulos.vupth.domain.client.model.ClientPenaltyEvent();
+        paidFine.setChargedAttendanceId(manual.getId());
+        when(penaltyRepository.findByChargedAttendanceIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(paidFine));
 
         assertThat(service.onGatewayEvent(manual.getId(), "pay_2", "RECEIVED", true)).isFalse();
         verify(gateway).refundCharge(manual);
         assertThat(manual.getRefundReason()).isEqualTo(com.ospaulos.vupth.domain.payment.RefundReason.DOUBLE_PAYMENT);
         assertThat(manual.getPaymentStatus()).as("pagamento duplo: o Recebi manual vale, segue PAID").isEqualTo(PaymentStatus.PAID);
+        assertThat(paidFine.getChargedAttendanceId()).as("a multa paga na mao continua paga (DEC-498)").isEqualTo(manual.getId());
 
         Attendance viaAsaas = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
         viaAsaas.setAsaasPaymentId("pay_3");
@@ -413,7 +467,10 @@ class PaymentServiceTest {
     @DisplayName("Pendencia do cliente e o portao: 409 PAYMENT_PENDING com os itens; sem pendencia passa")
     void clientPendingAndGate() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
-        when(attendanceRepository.findOpenPaymentsOfClient(clientId)).thenReturn(List.of(a));
+        a.setPaymentNotReceivedAt(OffsetDateTime.now());
+        // DEC-531: sem resposta do profissional, conta como recebido e nao e pendencia
+        Attendance silent = attendance(AttendanceStatus.FINISHED, PaymentStatus.AWAITING_CONFIRMATION);
+        when(attendanceRepository.findOpenPaymentsOfClient(clientId)).thenReturn(List.of(a, silent));
         when(attendanceRepository.findOpenPaymentsOfClient(strangerId)).thenReturn(List.of());
 
         PendingPaymentsResponse pending = service.pendingOfClient(clientId);
@@ -540,8 +597,10 @@ class PaymentServiceTest {
     @DisplayName("push-pagamento-pendente: os lembretes trazem cliente, atendimento, loja e o valor com a multa")
     void reminders() {
         Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setPaymentNotReceivedAt(OffsetDateTime.now());
+        Attendance silent = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING); // DEC-531: conta como recebido
         OffsetDateTime before = OffsetDateTime.now();
-        when(attendanceRepository.findPendingPaymentsFinishedBefore(before)).thenReturn(List.of(a));
+        when(attendanceRepository.findPendingPaymentsFinishedBefore(before)).thenReturn(List.of(a, silent));
 
         var reminders = service.remindersFinishedBefore(before);
 
@@ -738,6 +797,75 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("DEC-531: o nao recebi vale no concluido sem o Ja paguei; na fila, nao; o Recebi limpa")
+    void notReceivedWithoutClaim() {
+        Attendance finished = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(finished)).isTrue();
+        assertThat(service.refuse(finished.getId(), professionalId).status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(finished.getPaymentNotReceivedAt()).isNotNull();
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(finished)).isTrue();
+        assertThatThrownBy(() -> service.refuse(finished.getId(), professionalId)).isInstanceOf(PaymentInvalidStatusException.class);
+
+        service.confirm(finished.getId(), professionalId);
+        assertThat(finished.getPaymentNotReceivedAt()).isNull();
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(finished)).isTrue();
+
+        Attendance inQueue = attendance(AttendanceStatus.SCHEDULED, PaymentStatus.PENDING);
+        assertThatThrownBy(() -> service.refuse(inQueue.getId(), professionalId)).isInstanceOf(PaymentInvalidStatusException.class);
+    }
+
+    @Test
+    @DisplayName("contestar-some-ao-fechar (DEC-304): refused_at diz ao cliente que houve recusa; some no Ja paguei, volta na nova recusa e some no Recebi")
+    void refusedAtShown() {
+        Attendance finished = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThat(service.getPayment(finished.getId(), clientId).refusedAt()).isNull();
+
+        assertThat(service.refuse(finished.getId(), professionalId).refusedAt()).isNotNull();
+        var shown = service.getPayment(finished.getId(), clientId);
+        assertThat(shown.refusedAt()).isEqualTo(finished.getPaymentNotReceivedAt());
+        assertThat(shown.claimedAt()).isNull();
+
+        assertThat(service.claim(finished.getId(), clientId).refusedAt()).isNull();
+        assertThat(service.refuse(finished.getId(), professionalId).refusedAt()).isNotNull();
+        assertThat(service.confirm(finished.getId(), professionalId).refusedAt()).isNull();
+
+        Attendance inQueue = attendance(AttendanceStatus.SCHEDULED, PaymentStatus.AWAITING_CONFIRMATION);
+        assertThat(service.refuse(inQueue.getId(), professionalId).refusedAt()).as("na fila ainda nao se contesta").isNull();
+    }
+
+    @Test
+    @DisplayName("DEC-531: o Nao do Finalizar guarda a resposta; ja pago nao muda; o cliente nao responde por ele")
+    void notReceivedOnFinish() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThatThrownBy(() -> service.notReceivedOnFinish(a.getId(), clientId)).isInstanceOf(PaymentAccessDeniedException.class);
+        service.notReceivedOnFinish(a.getId(), professionalId);
+        assertThat(a.getPaymentNotReceivedAt()).isNotNull();
+
+        Attendance paid = attendance(AttendanceStatus.FINISHED, PaymentStatus.PAID);
+        service.notReceivedOnFinish(paid.getId(), professionalId);
+        assertThat(paid.getPaymentNotReceivedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("DEC-531: Pix do app em aberto nao e recebido; cobranca apagada conta como por fora; estornado nao e recebido nem devido")
+    void receiptWithGateway() {
+        Attendance a = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        a.setAsaasPaymentId("pay_1");
+        a.setAsaasStatus("PENDING");
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(a)).isTrue();
+        a.setAsaasStatus("DELETED");
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(a)).isTrue();
+
+        Attendance notCharged = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        notCharged.setPaymentViaApp(true);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(notCharged)).as("o cliente ainda nao abriu o Pix do app").isTrue();
+
+        Attendance refunded = attendance(AttendanceStatus.FINISHED, PaymentStatus.REFUNDED);
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.received(refunded)).isFalse();
+        assertThat(com.ospaulos.vupth.domain.payment.PaymentReceipt.owedByClient(refunded)).isFalse();
+    }
+
+    @Test
     @DisplayName("pagamento-manual-e-asaas: o Recebi manual cancela a cobranca do Asaas (botao e Finalizar); sem cobranca nao chama o Asaas")
     void manualReceiptCancelsGatewayCharge() {
         com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway =
@@ -834,5 +962,36 @@ class PaymentServiceTest {
                 proReceives == null ? null : new BigDecimal(proReceives));
         service.confirm(a.getId(), professionalId);
         return a.getReceivedAmount();
+    }
+
+    @Test
+    @DisplayName("DEC-525: cliente sem app — o profissional e o dono veem o copia-e-cola e a chave por extenso; com app, a chave e so do cliente")
+    void guestKeyForTheProfessional() {
+        withPixKey();
+        Attendance guest = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        guest.setClient(null);
+        guest.setGuestName("Visitante");
+        for (UUID viewer : List.of(professionalId, ownerId)) {
+            var payment = service.getPayment(guest.getId(), viewer);
+            assertThat(payment.pixKey()).isEqualTo("beto@mail.com");
+            assertThat(payment.pixCopyPaste()).startsWith("000201").contains("beto@mail.com");
+            assertThat(payment.holderName()).isEqualTo("Beto");
+        }
+        assertThatThrownBy(() -> service.getPayment(guest.getId(), strangerId)).isInstanceOf(PaymentAccessDeniedException.class);
+
+        Attendance withApp = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        assertThat(service.getPayment(withApp.getId(), professionalId).pixKey()).isNull();
+        assertThat(service.getPayment(withApp.getId(), clientId).pixKey()).isEqualTo("beto@mail.com");
+    }
+
+    @Test
+    @DisplayName("DEC-525: cliente sem app e ninguem com chave Pix — sem QR e sem chave, so o valor")
+    void guestWithoutKey() {
+        Attendance guest = attendance(AttendanceStatus.FINISHED, PaymentStatus.PENDING);
+        guest.setClient(null);
+        var payment = service.getPayment(guest.getId(), professionalId);
+        assertThat(payment.pixKey()).isNull();
+        assertThat(payment.pixCopyPaste()).isNull();
+        assertThat(payment.amount()).isEqualByComparingTo("40.00");
     }
 }

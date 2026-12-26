@@ -45,7 +45,7 @@ public class ProfessionalInterval {
 
     // BUG2b: LocalTime (relogio de parede no fuso da loja), NAO OffsetTime — a coluna e TIME (sem
     // timezone) e o Hibernate normalizava o offset para UTC (12:00-03:00 gravava 15:00). A projecao
-    // do horario no dia usa BusinessClock.at(dia, fixedStartTime).
+    // do horario no dia usa BusinessClock.at(dia, fixedStartTime, fuso da loja).
     @Column
     private LocalTime fixedStartTime;
 
@@ -115,6 +115,15 @@ public class ProfessionalInterval {
         this.updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 
+    /** O fuso da loja do profissional (DEC-519); fora de sessao, com a loja por carregar, o da operacao. */
+    public java.time.ZoneId zone() {
+        try {
+            return BusinessClock.orDefault(professional != null ? professional.zone() : null);
+        } catch (org.hibernate.LazyInitializationException e) {
+            return BusinessClock.zone();
+        }
+    }
+
     /**
      * Estado de execucao day-scoped (spec item #11d): so e considerado "iniciado"
      * se o inicio real foi na data informada. Estado de outro dia NAO carrega
@@ -123,7 +132,7 @@ public class ProfessionalInterval {
     public boolean isStartedOn(java.time.LocalDate date) {
         return Boolean.TRUE.equals(this.isActive)
                 && this.actualStartTime != null
-                && BusinessClock.dateAt(this.actualStartTime).equals(date);
+                && BusinessClock.dateAt(this.actualStartTime, zone()).equals(date);
     }
 
     /**
@@ -132,7 +141,7 @@ public class ProfessionalInterval {
      */
     public boolean isDoneOn(java.time.LocalDate date) {
         return this.actualEndTime != null
-                && BusinessClock.dateAt(this.actualEndTime).equals(date);
+                && BusinessClock.dateAt(this.actualEndTime, zone()).equals(date);
     }
 
     /** True se a refeicao foi marcada como "pular" (Nao almocar) na data informada (item #41). */

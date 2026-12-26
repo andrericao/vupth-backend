@@ -143,7 +143,7 @@ public class AdminAccessFilter extends OncePerRequestFilter {
     }
 
     private static void deny(HttpServletResponse response, AdminPermission required) throws IOException {
-        String message = new com.ospaulos.vupth.domain.admin.exception.AdminPermissionDeniedException(required).getMessage();
+        String message = com.ospaulos.vupth.domain.admin.exception.AdminPermissionDeniedException.messageFor(required);
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");

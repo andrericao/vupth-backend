@@ -48,20 +48,25 @@ public record ClientAttendanceResponse(
         // relatorio-explica-valores (DEC-166): servico, multa e total (o cliente paga o valor cheio; sem as taxas); so no historico
         com.ospaulos.vupth.api.report.dto.response.ValueComposition composition,
         // campanha-no-corte (DEC-202): o nome da campanha do desconto; nulo sem campanha
-        @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName
+        @com.fasterxml.jackson.annotation.JsonProperty("campaign_name") String campaignName,
+        // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone,
+        // deixar-agindo (DEC-559): quando o produto termina de agir ("Faltam cerca de N min."); so enquanto age
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        OffsetDateTime processingEndsAt
 ) {
     public ClientAttendanceResponse withCampaign(String name) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, notRealizedReason,
-                lateArrival, discount, composition, name);
+                lateArrival, discount, composition, name, timeZone, processingEndsAt);
     }
 
     public ClientAttendanceResponse withComposition(com.ospaulos.vupth.api.report.dto.response.ValueComposition value) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, notRealizedReason,
-                lateArrival, discount, value, campaignName);
+                lateArrival, discount, value, campaignName, timeZone, processingEndsAt);
     }
 
 
@@ -72,20 +77,25 @@ public record ClientAttendanceResponse(
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, charged, total, rated, paymentStatus, notRealizedReason,
-                lateArrival, discount, composition, campaignName);
+                lateArrival, discount, composition, campaignName, timeZone, processingEndsAt);
     }
 
     public ClientAttendanceResponse withRated(boolean isRated) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
                 startTime, endTime, durationInMinutes, penalties, penaltyTotal, isRated, paymentStatus,
-                notRealizedReason, lateArrival, discount, composition, campaignName);
+                notRealizedReason, lateArrival, discount, composition, campaignName, timeZone, processingEndsAt);
     }
 
     public ClientAttendanceResponse withReason(String reason, boolean late) {
         return new ClientAttendanceResponse(id, clientId, clientName, professionalId, professionalName,
                 establishmentId, establishmentName, establishmentStatus, services, status, totalValue, scheduledTime,
-                startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, reason, late, discount, composition, campaignName);
+                startTime, endTime, durationInMinutes, penalties, penaltyTotal, rated, paymentStatus, reason, late, discount, composition, campaignName, timeZone, processingEndsAt);
+    }
+
+    /** DEC-545: enquanto a quimica age, o cliente segue vendo "em atendimento"; o app antigo nem conhece PROCESSING. */
+    private static AttendanceStatus shownToClient(AttendanceStatus status) {
+        return status == AttendanceStatus.PROCESSING ? AttendanceStatus.IN_PROGRESS : status;
     }
 
     public static ClientAttendanceResponse fromEntity(Attendance attendance) {
@@ -106,7 +116,7 @@ public record ClientAttendanceResponse(
                 attendance.getServiceItems().stream()
                         .map(AttendanceInQueueResponse.ServiceItemSummary::fromEntity)
                         .collect(Collectors.toList()),
-                attendance.getStatus(),
+                shownToClient(attendance.getStatus()),
                 attendance.getAmountDue(),
                 attendance.getScheduledTime(),
                 attendance.getStartTime(),
@@ -120,7 +130,9 @@ public record ClientAttendanceResponse(
                 null,
                 attendance.getDiscount(),
                 null,
-                null
+                null,
+                attendance.getEstablishment().getTimeZone(),
+                attendance.getProcessingEndsAt()
         );
     }
 }

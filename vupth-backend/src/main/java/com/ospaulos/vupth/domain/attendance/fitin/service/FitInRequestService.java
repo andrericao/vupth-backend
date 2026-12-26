@@ -10,6 +10,7 @@ import com.ospaulos.vupth.domain.attendance.service.AttendanceService;
 import com.ospaulos.vupth.domain.client.model.Client;
 import com.ospaulos.vupth.domain.client.repository.ClientRepository;
 import com.ospaulos.vupth.domain.professional.exception.ProfessionalNotFoundException;
+import com.ospaulos.vupth.domain.queue.service.QueueUtils;
 import com.ospaulos.vupth.domain.professional.model.Professional;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalRepository;
 import com.ospaulos.vupth.domain.professional.service.ProfessionalService;
@@ -103,11 +104,12 @@ public class FitInRequestService {
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (cmd.desiredTime() == null || cmd.desiredTime().isBefore(now)
-                || !BusinessClock.dateAt(cmd.desiredTime()).equals(BusinessClock.dateAt(now))) {
+                || !BusinessClock.dateAt(cmd.desiredTime(), professional.zone())
+                .equals(BusinessClock.dateAt(now, professional.zone()))) {
             throw FitInException.onlyToday();
         }
         List<ServiceItem> items = cmd.serviceItemIds() == null ? List.of() : serviceItemRepository.findAllById(cmd.serviceItemIds());
-        if (items.isEmpty() || items.stream().anyMatch(i -> i.getProfessional() == null
+        if (items.isEmpty() || items.stream().anyMatch(i -> i.isRemoved() || i.getProfessional() == null
                 || !professional.getId().equals(i.getProfessional().getId()))) {
             throw FitInException.invalid("Escolha serviços deste profissional.");
         }
@@ -192,6 +194,19 @@ public class FitInRequestService {
         return view(req);
     }
 
+    /** O servico foi apagado (DEC-507): o pedido aberto com ele e recusado, com aviso. */
+    public void declineForRemovedService(UUID professionalId, UUID serviceItemId) {
+        for (FitInRequest req : repository.findByProfessionalIdOrderByCreatedAtDesc(professionalId)) {
+            if (!req.getStatus().open() || !req.serviceItems().contains(serviceItemId)
+                    || !repository.lockStatus(req.getId()).map(s -> FitInStatus.valueOf(s).open()).orElse(false)) {
+                continue;
+            }
+            finish(req, FitInStatus.DECLINED);
+            tell(req.getClientId(), "Encaixe recusado", "O serviço que você pediu não está mais disponível. Escolha outro.", req,
+                    "FIT_IN_DECLINED");
+        }
+    }
+
     /** So o cliente cancela. */
     public View cancel(UUID id, UUID userId) {
         FitInRequest req = openFor(id, userId);
@@ -235,25 +250,26 @@ public class FitInRequestService {
         List<Attendance> waiting = attendanceRepository.findWaitingQueueByProfessionalAndEstablishment(
                 pro.getId(), req.getEstablishmentId());
         OffsetDateTime now = OffsetDateTime.now(clock);
-        int duration = durationOf(serviceItemRepository.findAllById(req.serviceItems()));
+        int duration = serviceItemRepository.findAllById(req.serviceItems()).stream() // DEC-540: quanto ocupa o profissional
+                .mapToInt(i -> i.getEstimatedMinutes() == null ? 30
+                        : i.getOccupiedMinutes() + (i.getFinishingMinutes() != null ? i.getFinishingMinutes() : 0)).sum();
         int ahead = Math.min(req.getAheadCount(), waiting.size());
         int slice = ahead > 0 ? (int) Math.ceil(duration / (double) ahead) : duration;
-        int currentRemaining = pro.getCurrentAttendance().map(c -> c.getRemainingMinutes(now)).orElse(0);
-        int queueMinutes = currentRemaining + waiting.stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum();
-        OffsetDateTime finishBefore = now.plusMinutes(queueMinutes);
+        int currentRemaining = QueueUtils.busyMinutes(pro, now);
+        OffsetDateTime freeAt = now.plusMinutes(currentRemaining);
+        OffsetDateTime finishBefore = QueueUtils.finishings(pro, freeAt).afterServing(waiting, freeAt);
         OffsetDateTime finish = finishBefore.plusMinutes(duration);
         AffectedClient mostAffected = null;
         if (ahead < waiting.size()) {
             Attendance first = waiting.get(ahead);
-            OffsetDateTime before = now.plusMinutes(currentRemaining
-                    + waiting.subList(0, ahead).stream().mapToInt(Attendance::getEstimatedTotalMinutes).sum());
+            OffsetDateTime before = QueueUtils.finishings(pro, freeAt).afterServing(waiting.subList(0, ahead), freeAt);
             mostAffected = new AffectedClient(nameOf(first), before, before.plusMinutes(duration));
         }
         // sem horario configurado (loja e profissional) nao ha fechamento a respeitar: on() devolve nulo
         var hours = pro.getEffectiveHours();
-        var today = hours.isConfigured() ? hours.on(BusinessClock.dateAt(now)) : null;
+        var today = hours.isConfigured() ? hours.on(BusinessClock.dateAt(now, pro.zone())) : null;
         LocalTime closes = today == null || today.closed() ? null : today.closes();
-        boolean passes = closes != null && finish.atZoneSameInstant(BusinessClock.zone()).toLocalTime().isAfter(closes);
+        boolean passes = closes != null && BusinessClock.timeAt(finish, pro.zone()).isAfter(closes);
         return new Support(ahead, waiting.size() - ahead, duration, slice, ahead > 0 && slice <= UNNOTICED_SLICE_MINUTES,
                 finish, closes, passes, finishBefore, mostAffected);
     }
@@ -288,6 +304,7 @@ public class FitInRequestService {
 
     private FitInRequest openFor(UUID id, UUID userId) {
         requireEnabled(userId);
+        repository.lockStatus(id); // antes de ler: o segundo toque ao mesmo tempo ve o que o primeiro gravou
         FitInRequest req = load(id, userId);
         expireIfDue(req);
         if (!req.getStatus().open()) {
