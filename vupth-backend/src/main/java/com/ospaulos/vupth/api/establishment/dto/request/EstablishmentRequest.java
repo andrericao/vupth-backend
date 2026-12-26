@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public record EstablishmentRequest(
-        @NotNull UUID ownerId,
+        UUID ownerId, // aceito e ignorado: o dono e sempre quem esta logado
         @NotNull Set<ServiceType> services,
         @NotNull String name,
         @NotNull String urlImage,
