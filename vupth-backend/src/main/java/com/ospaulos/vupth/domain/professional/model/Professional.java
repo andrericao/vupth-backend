@@ -332,6 +332,17 @@ public class Professional extends AbstractAggregateRoot<Professional> {
                 && date.equals(com.ospaulos.vupth.domain.shared.BusinessClock.today(zone()));
     }
 
+    /**
+     * Abrir a loja (de Fora para em expediente) libera a agenda de hoje de quem so usa agenda, mesmo que ele a tenha fechado antes: e o
+     * que a confirmacao do app diz (DEC-582/587). Voltar do intervalo nao e abrir. Com fila, quem manda e o toggle da fila (DEC-585).
+     */
+    public void releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus target) {
+        if (operationMode == com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY
+                && target.countsAsOpen() && (workStatus == null || !workStatus.countsAsOpen())) {
+            agendaClosedOn = null;
+        }
+    }
+
     /** O dia esta aberto na agenda, sem olhar o toggle: vale para quem ja agendou e muda o horario. */
     public boolean isAgendaOpenOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();

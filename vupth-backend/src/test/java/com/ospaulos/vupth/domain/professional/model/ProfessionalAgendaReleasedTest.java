@@ -123,4 +123,24 @@ class ProfessionalAgendaReleasedTest {
         p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
         assertTrue(p.isAgendaReleasedOn(TODAY));
     }
+
+    /** DEC-582/587: so agenda, abrir a loja de novo libera hoje; voltar do intervalo nao; com fila, quem manda e o toggle da fila. */
+    @Test
+    void abrirALojaLiberaHojeDeQuemSoUsaAgenda() {
+        Professional p = professional(OpenStatus.OPEN);
+        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY);
+        p.setAgendaClosedOn(TODAY);
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.ON_BREAK);
+        p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertFalse(p.isAgendaReleasedOn(TODAY));
+
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
+        p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertTrue(p.isAgendaReleasedOn(TODAY));
+
+        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.QUEUE);
+        p.setAgendaClosedOn(TODAY);
+        p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertFalse(p.isAgendaReleasedOn(TODAY));
+    }
 }
