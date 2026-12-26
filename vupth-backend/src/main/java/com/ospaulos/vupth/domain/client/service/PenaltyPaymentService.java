@@ -44,9 +44,13 @@ public class PenaltyPaymentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LateArrivalService lateArrivalService;
 
+    /** Opcional (testes de unidade): com o gateway valendo o app ja cobra, mesmo sem o SPLIT_PIX. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway;
+
     /** Gera o Pix das multas pendentes; sem multa pendente devolve o pagamento vigente, se houver. */
     public PenaltyPaymentResponse pay(UUID clientId) {
-        if (!paymentMode.splitPix()) {
+        if (!ClientPenaltyService.appCharges(paymentMode, gateway)) {
             // fase de testes sem gateway (DEC-85): a multa so se paga no proximo corte, junto com o servico
             throw new PenaltyPaymentException(HttpStatus.CONFLICT, "PENALTY_PAY_DISABLED",
                     "A multa é paga no próximo atendimento, junto com o serviço.");
