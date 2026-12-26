@@ -43,16 +43,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Integration tests — S1 (fatia 3): "fechar fila" ({@code accepting_new}) + drenagem + auto-OFF.
+ * Integration tests — S1 (fatia 3): "fechar fila" ({@code accepting_new}) + drenagem.
  *
  * <p>Contrato (decisao Andre 2026-07-22): {@code PATCH /professional/me/accepting-new} com
  * {@code value=false} fecha a fila para CLIENTES NOVOS (walk-in imediato -> 409
  * {@code PROFESSIONAL_NOT_ACCEPTING_NEW}); quem ja esta segue sendo atendido (drenagem) e recebe o
  * anuncio {@code QUEUE_CLOSING}. O intent de fila (#40, {@code targetTime}) tambem e barrado
  * (nasce SCHEDULED na fila viva e prenderia a drenagem); agendar data futura segue livre via
- * INTENTION (#4, fora da fila). Ao finalizar o ultimo
- * atendimento com a fila fechada (ou fechar sem nada ativo), o profissional vira {@code OFF}
- * sozinho e — sendo o ultimo presente — a loja fecha (derivacao da fatia 2).</p>
+ * INTENTION (#4, fora da fila). Fechar a fila,
+ * mesmo vazia, ou acabar o ultimo dela nao tira o profissional da loja (DEC-586): ele segue
+ * {@code WORKING} e a loja aberta.</p>
  *
  * <p><b>Atualizado pela decisao de 09/09:</b> voltar de {@code OFF} para expediente <b>nao reabre</b>
  * a fila sozinha — quem fechou decide quando abrir. A listagem segue mostrando quem esta {@code OFF}
@@ -225,8 +225,8 @@ class AcceptingNewDrainIntegrationTest {
 
     @Test
     @Order(30)
-    @DisplayName("drenagem: finish do ULTIMO atendimento com fila fechada -> auto-OFF e loja fecha")
-    void drainEnd_autoOffClosesShop() throws Exception {
+    @DisplayName("drenagem: finish do ULTIMO atendimento com fila fechada -> ele segue na loja e ela aberta (DEC-586)")
+    void drainEnd_keepsShopOpen() throws Exception {
         // Atende o unico da fila (start -> finish).
         mvc.perform(patch("/attendances/" + queuedAttendanceId + "/start")
                         .header("Authorization", ownerProfToken))
@@ -237,20 +237,23 @@ class AcceptingNewDrainIntegrationTest {
                         .header("Authorization", ownerProfToken))
                 .andExpect(status().isOk());
 
-        // Drenagem concluida: prof OFF sozinho; ultimo presente -> loja CLOSED (derivacao).
+        // Acabou a fila: ele so sai quando toca em Fora ou no fechamento automatico.
         mvc.perform(get("/professional/me")
                         .header("Authorization", ownerProfToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.work_status").value("OFF"))
+                .andExpect(jsonPath("$.work_status").value("WORKING"))
                 .andExpect(jsonPath("$.accepting_new").value(false));
-        assertOpenStatus("CLOSED");
-        assertAvailability("INDISPONIVEL"); // fatia 4: OFF
+        assertOpenStatus("OPEN");
+        assertAvailability("ENCERRANDO");
     }
 
     @Test
     @Order(40)
     @DisplayName("voltar de OFF para WORKING abre a LOJA, mas nao reabre a fila sozinha")
     void backToWork_doesNotReopenQueue() throws Exception {
+        patchStatus("OFF");
+        assertOpenStatus("CLOSED");
+        assertAvailability("INDISPONIVEL"); // fatia 4: OFF
         mvc.perform(patch("/professional/me/status")
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", ownerProfToken)
@@ -263,13 +266,13 @@ class AcceptingNewDrainIntegrationTest {
 
     @Test
     @Order(50)
-    @DisplayName("fechar fila SEM nada ativo: auto-OFF imediato (drena vazio e sai na hora)")
-    void closeEmptyQueue_immediateAutoOff() throws Exception {
+    @DisplayName("fechar fila SEM nada ativo: ele segue na loja e ela aberta (DEC-586)")
+    void closeEmptyQueue_keepsShopOpen() throws Exception {
         patchAcceptingNew(false)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accepting_new").value(false))
-                .andExpect(jsonPath("$.work_status").value("OFF")); // nada ativo -> ja sai
-        assertOpenStatus("CLOSED");
+                .andExpect(jsonPath("$.work_status").value("WORKING"));
+        assertOpenStatus("OPEN");
     }
 
     @Test

@@ -23966,7 +23966,7 @@
      "response": []
     },
     {
-     "name": "fatia 3: drenagem — finish do ULTIMO -> auto-OFF",
+     "name": "fatia 3: drenagem — finish do ULTIMO",
      "event": [
       {
        "listen": "test",
@@ -24008,7 +24008,7 @@
      "response": []
     },
     {
-     "name": "fatia 3: /me apos drenagem — OFF e fila fechada",
+     "name": "fatia 3: /me apos o ultimo — segue WORKING, fila fechada (DEC-586)",
      "event": [
       {
        "listen": "test",
@@ -24016,7 +24016,7 @@
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const r = pm.response.json();",
-         "pm.test(\"auto-OFF no fim da drenagem\", () => pm.expect(r.work_status).to.equal(\"OFF\"));",
+         "pm.test(\"acabar a fila nao tira da loja\", () => pm.expect(r.work_status).to.equal(\"WORKING\"));",
          "pm.test(\"accepting_new segue false ate o turno novo\", () => pm.expect(r.accepting_new).to.be.false);"
         ],
         "type": "text/javascript"
@@ -24044,14 +24044,14 @@
      "response": []
     },
     {
-     "name": "fatia 3: loja fechou sozinha -> CLOSED",
+     "name": "fatia 3: a loja segue aberta -> OPEN (DEC-586)",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"open_status CLOSED (ultimo presente saiu)\", () => pm.expect(pm.response.json().open_status).to.equal(\"CLOSED\"));"
+         "pm.test(\"open_status OPEN\", () => pm.expect(pm.response.json().open_status).to.equal(\"OPEN\"));"
         ],
         "type": "text/javascript"
        }
@@ -24151,7 +24151,7 @@
      "response": []
     },
     {
-     "name": "fatia 3: fechar fila SEM nada ativo -> auto-OFF imediato",
+     "name": "fatia 3: fechar fila SEM nada ativo -> segue WORKING (DEC-586)",
      "event": [
       {
        "listen": "test",
@@ -24160,7 +24160,7 @@
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const r = pm.response.json();",
          "pm.test(\"accepting_new=false\", () => pm.expect(r.accepting_new).to.be.false);",
-         "pm.test(\"sem nada ativo ja vira OFF na hora\", () => pm.expect(r.work_status).to.equal(\"OFF\"));"
+         "pm.test(\"fechar a fila vazia nao tira da loja\", () => pm.expect(r.work_status).to.equal(\"WORKING\"));"
         ],
         "type": "text/javascript"
        }
@@ -24199,7 +24199,7 @@
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "pm.test(\"accepting_new=true\", () => pm.expect(pm.response.json().accepting_new).to.be.true);",
-         "pm.test(\"reabrir NAO mexe no work_status (segue OFF)\", () => pm.expect(pm.response.json().work_status).to.equal(\"OFF\"));"
+         "pm.test(\"reabrir NAO mexe no work_status (segue WORKING)\", () => pm.expect(pm.response.json().work_status).to.equal(\"WORKING\"));"
         ],
         "type": "text/javascript"
        }
@@ -24225,6 +24225,43 @@
       "body": {
        "mode": "raw",
        "raw": "{\"value\":true}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "fatia 3: prof sai (Fora) antes da abertura real",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ps_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/status",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"status\":\"OFF\"}"
       }
      },
      "response": []
