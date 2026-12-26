@@ -16,6 +16,15 @@ public enum AdminPermission {
     AUDIT,
     ADMIN_USERS;
 
+    /** So o dono muda, mesmo que o convidado tenha a permissao de ler: a conexao do Asaas e a divida real. */
+    private static final java.util.Set<String> OWNER_WRITES =
+            java.util.Set.of("/admin/settings/asaas-connection", "/admin/settings/debt");
+
+    /** A permissao que o pedido precisa, ou {@code null} se so o dono pode. */
+    public static AdminPermission forRequest(String method, String path) {
+        return !"GET".equals(method) && path != null && OWNER_WRITES.contains(path) ? null : forPath(path);
+    }
+
     /** A permissao que a rota pede, ou {@code null} se a rota nao esta mapeada (so o dono entra). */
     public static AdminPermission forPath(String path) {
         if (path == null) {
