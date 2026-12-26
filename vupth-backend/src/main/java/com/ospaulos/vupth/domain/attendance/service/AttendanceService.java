@@ -25,6 +25,9 @@ public interface AttendanceService {
 
     public AttendanceInQueueResponse getById(UUID attendanceId);
 
+    /** O mesmo, para quem pede pela API: so o cliente, o profissional do atendimento e o dono da loja. */
+    AttendanceInQueueResponse getById(UUID attendanceId, UUID userId);
+
     public Attendance createAttendance(AttendanceRequest request,
                                        Professional professional,
                                        Establishment establishment,
