@@ -9,6 +9,7 @@
 #   bash testar.sh --so-essencial       # so o teste de fumaca (DEC-157): sobe o backend e roda postman/essencial.collection.json
 #   bash testar.sh --so-codigo          # so o codigo de inicio com a chave ligada (DEC-434): postman/codigo-de-inicio.collection.json
 #   bash testar.sh --so-agindo          # so o deixar agindo com a chave ligada (DEC-539): postman/deixar-agindo.collection.json
+#   bash testar.sh --so-chaves-ligadas  # so a colecao completa com as chaves de Recursos ligadas, como no staging (DEC-569)
 #
 # Falhou: o log vai para .logs-teste/<AAAA-MM-DD_HHMMSS>_<mvn|newman>_FALHA.txt — o hook do vupth-docs
 # le essa pasta e acorda a sessao do Backend. Verde: apaga as falhas antigas do mesmo tipo.
@@ -71,6 +72,7 @@ ESSENCIAL=0
 CONTAS=0
 CODIGO=0
 AGINDO=0
+LIGADAS=0
 MVN_ARGS=()
 for a in "$@"; do
   if [[ "$a" == "--sem-newman" ]]; then NEWMAN=0
@@ -78,6 +80,7 @@ for a in "$@"; do
   elif [[ "$a" == "--so-contas" ]]; then CONTAS=1
   elif [[ "$a" == "--so-codigo" ]]; then CODIGO=1
   elif [[ "$a" == "--so-agindo" ]]; then AGINDO=1
+  elif [[ "$a" == "--so-chaves-ligadas" ]]; then LIGADAS=1
   else MVN_ARGS+=("$a"); fi
 done
 
@@ -101,7 +104,7 @@ passou() {
   echo "✅ $1 verde"
 }
 
-if (( ! ESSENCIAL && ! CONTAS && ! CODIGO && ! AGINDO )); then
+if (( ! ESSENCIAL && ! CONTAS && ! CODIGO && ! AGINDO && ! LIGADAS )); then
 # --- 1. mvn test (o banco de teste e o container vupth_postgres_test, na 5432) ---
 # testar-sem-banco (10/10): o container pode nao existir no PC (so o vupth_postgres_dev, na 5433). Sem ele,
 # o mvn caia em "Connection to localhost:5432 refused" e o log parecia falha de codigo. Agora o script cria o
@@ -181,7 +184,7 @@ fi
 
 (( NEWMAN )) || exit 0
 
-(( CONTAS || CODIGO || AGINDO )) || banco_vivo || caiu mvn newman
+(( CONTAS || CODIGO || AGINDO || LIGADAS )) || banco_vivo || caiu mvn newman
 # --- 2. newman local: refaz a imagem do backend_dev com o codigo da pasta e espera o readiness ---
 docker compose -f docker-compose.dev.yml -f docker-compose.contas.yml up -d --build backend || { echo "❌ docker compose nao subiu o backend_dev"; exit 1; }
 
@@ -239,6 +242,21 @@ agindo() {
   passou agindo
 }
 (( AGINDO )) && { agindo; exit 0; }
+
+# --- 5c. a colecao do staging com as chaves de Recursos ligadas (DEC-569): o Newman pos-deploy nao pode depender de elas estarem
+# desligadas, senao ligar uma no Painel derruba (rollback) o proximo deploy. So a pedido: a suite completa roda com elas desligadas.
+chaves_ligadas() {
+  local tmp ok chave=(docker exec -i vupth_postgres_dev psql -q -v ON_ERROR_STOP=1 -U postgres -d vupth_db_dev)
+  tmp=$(mktemp)
+  "${chave[@]}" -v ligada=true < scripts/chaves-de-recursos.sql >"$tmp" 2>&1 || falhou chaves "$tmp"
+  newman run postman/collection.json --env-var "base_url=http://localhost:8080" --reporters cli 2>&1 | tee "$tmp"
+  ok=${PIPESTATUS[0]}
+  "${chave[@]}" -v ligada=false < scripts/chaves-de-recursos.sql
+  [[ $ok -eq 0 ]] || falhou chaves "$tmp"
+  rm -f "$tmp"
+  passou chaves
+}
+(( LIGADAS )) && { chaves_ligadas; exit 0; }
 
 # --- 6. codigo de inicio com a chave ligada (DEC-434/435): reinicia o backend_dev com VUPTH_STARTCODE_REQUIRED=true.
 # Roda por ultimo: a regressao acima prova a chave desligada, e o conteiner sai no fim (derrubar).

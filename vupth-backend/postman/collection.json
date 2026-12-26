@@ -6392,7 +6392,7 @@
      }
     },
     {
-     "name": "[ERRO] chave desligada: servico com tempo de aplicacao: PROCESSING_DISABLED -> 404",
+     "name": "[ERRO] servico com aplicacao maior que o total: 404 PROCESSING_DISABLED com a chave desligada, 422 com ela ligada",
      "request": {
       "method": "POST",
       "header": [
@@ -6411,7 +6411,7 @@
       "url": "{{base_url}}/establishment/{{owner_establishment_id}}/service-items",
       "body": {
        "mode": "raw",
-       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Pintura\",\"price\":30.0,\"estimatedMinutes\":60,\"client_price\":45.0,\"uses_platform_pricing\":true,\"application_minutes\":15}"
+       "raw": "{\"serviceItemType\":\"CORTE_MAQUINA\",\"customName\":\"Pintura\",\"price\":30.0,\"estimatedMinutes\":60,\"client_price\":45.0,\"uses_platform_pricing\":true,\"application_minutes\":60}"
       }
      },
      "event": [
@@ -6420,8 +6420,13 @@
        "script": {
         "type": "text/javascript",
         "exec": [
-         "pm.test(\"404\", () => pm.expect(pm.response.code, pm.response.text()).to.equal(404));",
-         "pm.test(\"PROCESSING_DISABLED\", () => pm.expect(pm.response.json().code).to.eql(\"PROCESSING_DISABLED\"));"
+         "// DEC-569: no staging a chave pode estar ligada. O esperado sai de GET /features/me da mesma conta; nos dois casos nada e criado.",
+         "pm.sendRequest({ url: pm.variables.replaceIn('{{base_url}}/features/me'), method: 'GET', header: { Authorization: 'Bearer ' + pm.variables.replaceIn('{{prof_token}}') } }, (err, res) => {",
+         "  pm.test('leu as chaves da conta', () => { pm.expect(err).to.eql(null); pm.expect(res.code).to.eql(200); });",
+         "  const ligada = res.json().enabled.includes('deixar_agindo');",
+         "  if (ligada) pm.test('ligada: 422 SERVICE_APPLICATION_TIME_INVALID', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(422); pm.expect(pm.response.json().code).to.eql('SERVICE_APPLICATION_TIME_INVALID'); });",
+         "  else pm.test('desligada: 404 PROCESSING_DISABLED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(404); pm.expect(pm.response.json().code).to.eql('PROCESSING_DISABLED'); });",
+         "});"
         ]
        }
       }
@@ -24689,15 +24694,20 @@
      "response": []
     },
     {
-     "name": "encaixe com a chave desligada (DEC-190) -> 404 FIT_IN_DISABLED",
+     "name": "[ERRO] encaixe com adicional negativo (DEC-190): 404 FIT_IN_DISABLED com a chave desligada, 422 com ela ligada",
      "event": [
       {
        "listen": "test",
        "script": {
         "type": "text/javascript",
         "exec": [
-         "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
-         "pm.test(\"code FIT_IN_DISABLED\", () => pm.expect(pm.response.json().code).to.eql(\"FIT_IN_DISABLED\"));"
+         "// DEC-569: no staging a chave pode estar ligada. O esperado sai de GET /features/me da mesma conta; nos dois casos nada e criado.",
+         "pm.sendRequest({ url: pm.variables.replaceIn('{{base_url}}/features/me'), method: 'GET', header: { Authorization: 'Bearer ' + pm.variables.replaceIn('{{so_owner_token}}') } }, (err, res) => {",
+         "  pm.test('leu as chaves da conta', () => { pm.expect(err).to.eql(null); pm.expect(res.code).to.eql(200); });",
+         "  const ligada = res.json().enabled.includes('encaixe');",
+         "  if (ligada) pm.test('ligada: 422 FIT_IN_INVALID', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(422); pm.expect(pm.response.json().code).to.eql('FIT_IN_INVALID'); });",
+         "  else pm.test('desligada: 404 FIT_IN_DISABLED', () => { pm.expect(pm.response.code, pm.response.text()).to.eql(404); pm.expect(pm.response.json().code).to.eql('FIT_IN_DISABLED'); });",
+         "});"
         ]
        }
       }
@@ -24721,7 +24731,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professional_id\":\"{{so_prof_id}}\",\"service_item_ids\":[\"{{so_service_item_id}}\"],\"ahead_count\":0,\"desired_time\":\"{{$isoTimestamp}}\",\"extra\":10}"
+       "raw": "{\"professional_id\":\"{{so_prof_id}}\",\"service_item_ids\":[\"{{so_service_item_id}}\"],\"ahead_count\":0,\"desired_time\":\"{{$isoTimestamp}}\",\"extra\":-10}"
       }
      },
      "response": []
@@ -31190,14 +31200,16 @@
      "response": []
     },
     {
-     "name": "GET /features/me com login → 200, tudo desligado (recursos-infraestrutura)",
+     "name": "GET /features/me com login → 200, so chaves conhecidas (recursos-infraestrutura)",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"nasce tudo desligado\", () => pm.expect(pm.response.json().enabled.filter(k => k !== 'codigo_de_inicio')).to.eql([]));"
+         "// DEC-569: no staging o Andre liga as chaves no Painel; que elas nascem desligadas, o AppFeatureIntegrationTest prova.",
+         "const conhecidas = ['asaas_split', 'codigo_de_inicio', 'deixar_agindo', 'encaixe', 'profissional_paga_taxa'];",
+         "pm.test(\"so chaves conhecidas, sem repetir\", () => { const e = pm.response.json().enabled; pm.expect(e).to.be.an('array'); pm.expect(e.filter(k => !conhecidas.includes(k))).to.eql([]); pm.expect(new Set(e).size).to.eql(e.length); });"
         ],
         "type": "text/javascript"
        }
