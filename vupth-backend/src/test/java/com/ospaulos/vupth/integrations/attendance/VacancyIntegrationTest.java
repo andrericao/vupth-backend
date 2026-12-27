@@ -6,6 +6,7 @@ import com.ospaulos.vupth.VupthApplication;
 import com.ospaulos.vupth.api.attendance.dto.request.AttendanceRequest;
 import com.ospaulos.vupth.api.serviceItem.dto.request.ServiceItemRequest;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
+import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.professional.repository.ProfessionalIntervalRepository;
@@ -62,6 +63,7 @@ class VacancyIntegrationTest {
     @Autowired VacancyRepository vacancyRepository;
     @Autowired VacancyWatchRepository watchRepository;
     @Autowired VacancyNoticeRepository noticeRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @MockBean PushNotificationPublisher pushPublisher;
 
@@ -316,6 +318,131 @@ class VacancyIntegrationTest {
                         .put("service_types", new JSONArray(List.of("BARBA", "CORTE_TESOURA"))).toString()))
                 .andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(422);
+    }
+
+    private void leave(Q q) throws Exception {
+        assertThat(mvc.perform(delete("/attendances/{id}/leave-queue", q.id()).header("Authorization", q.token())).andReturn()
+                .getResponse().getStatus()).isEqualTo(200);
+    }
+
+    private List<Vacancy> openOnes() {
+        return vacancyRepository.findAll().stream()
+                .filter(v -> v.getStatus() == VacancyStatus.OPEN && v.getProfessionalId().toString().equals(professionalId)).toList();
+    }
+
+    /** O push da vaga sai em ate 3 s (jitter). */
+    private void assertPush(String clientId, String type) {
+        org.mockito.Mockito.verify(pushPublisher, org.mockito.Mockito.timeout(6000)).notifyUser(
+                org.mockito.ArgumentMatchers.eq(UUID.fromString(clientId)), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.argThat((java.util.Map<String, Object> d) -> type.equals(d.get("type"))));
+    }
+
+    @Test
+    @DisplayName("desistencia (DEC-591): A sai da fila, a vaga abre e avisa quem esta atras; ele leva, e quem subiu recebe 'Vaga preenchida'")
+    void leavingOpensAndNotifies() throws Exception {
+        String w = watcher();
+        Q a = enqueue(corte);
+        Q b = enqueue(corte);
+        Q c = enqueue(barba);
+        leave(a);
+
+        assertThat(openOnes()).singleElement().satisfies(v -> assertThat(v.getSourceAttendanceId().toString()).isEqualTo(b.id()));
+        assertThat(mine(w).length()).as("quem monitora recebe").isEqualTo(1);
+        assertPush(c.clientId(), "VACANCY_OPEN");
+
+        assertThat(accept(c.token(), openOnes().get(0).getId().toString(), null).getResponse().getStatus()).isEqualTo(200);
+        assertPush(b.clientId(), "VACANCY_FILLED");
+    }
+
+    @Test
+    @DisplayName("quem subiu tambem sai: a vaga dele fecha (409 VACANCY_FILLED) e nao trava a proxima do profissional")
+    void sourceLeavingDoesNotBlockTheNext() throws Exception {
+        String w = watcher();
+        List<Q> q = dropOpensVacancy();
+        String first = myVacancy().getId().toString();
+        for (Attendance waiting : attendanceRepository.findAll()) { // a fila esvazia sem ninguem olhar a vaga
+            waiting.setStatus(AttendanceStatus.CANCELLED);
+            attendanceRepository.save(waiting);
+        }
+
+        Q d = enqueue(corte);
+        Q e = enqueue(corte);
+        leave(d);
+
+        assertThat(openOnes()).singleElement().satisfies(v -> assertThat(v.getSourceAttendanceId().toString()).isEqualTo(e.id()));
+        assertThat(vacancyRepository.findById(UUID.fromString(first)).orElseThrow().getStatus()).isEqualTo(VacancyStatus.CLOSED);
+        MvcResult late = accept(w, first, barba);
+        assertThat(late.getResponse().getStatus()).isEqualTo(409);
+        assertThat(new JSONObject(late.getResponse().getContentAsString()).getString("code")).isEqualTo("VACANCY_FILLED");
+        assertThat(q).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("o horario da vaga passou sem ninguem aceitar: some da lista, o aceite da 409 e a proxima desistencia abre outra")
+    void expiredDoesNotBlockTheNext() throws Exception {
+        String w = watcher();
+        dropOpensVacancy();
+        Vacancy old = myVacancy();
+        old.setStartsAt(OffsetDateTime.now().minusHours(2));
+        old.setEndsAt(OffsetDateTime.now().minusHours(1));
+        vacancyRepository.save(old);
+        attendanceRepository.deleteAll();
+
+        Q d = enqueue(corte);
+        enqueue(corte);
+        leave(d);
+
+        assertThat(openOnes()).hasSize(1).noneMatch(v -> v.getId().equals(old.getId()));
+        assertThat(accept(w, old.getId().toString(), barba).getResponse().getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("o servico nao cabe na vaga: 422 VACANCY_DOES_NOT_FIT; aviso com a validade vencida nao recebe vaga")
+    void doesNotFitAndExpiredWatch() throws Exception {
+        String w = watcher();
+        String late = watcher();
+        var newest = watchRepository.findAll().stream().max(java.util.Comparator.comparing(x -> x.getCreatedAt())).orElseThrow();
+        newest.setUntil(OffsetDateTime.now().minusMinutes(1));
+        watchRepository.save(newest);
+        dropOpensVacancy();
+        assertThat(mine(late).length()).isZero();
+
+        Vacancy v = myVacancy();
+        v.setEndsAt(v.getStartsAt().plusMinutes(25)); // cabe a barba (20), nao o corte (40)
+        vacancyRepository.save(v);
+        MvcResult r = accept(w, v.getId().toString(), corte);
+        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code")).isEqualTo("VACANCY_DOES_NOT_FIT");
+    }
+
+    /** A e B entram; passam {@code minutes} com o profissional parado; A desiste. So servicos de 40 min na loja. Devolve B. */
+    private Q leaveAfter(int minutes) throws Exception {
+        Q a = enqueue(corte);
+        Q b = enqueue(corte);
+        for (Attendance waiting : attendanceRepository.findAll()) {
+            waiting.setScheduledTime(waiting.getScheduledTime().minusMinutes(minutes));
+            attendanceRepository.save(waiting);
+        }
+        leave(a);
+        return b;
+    }
+
+    @Test
+    @DisplayName("servicos iguais: na hora a vaga abre; com o profissional parado ha 7 min a folga e de 33 e nao cabe um de 40: nao abre, e so quem subiu e avisado")
+    void sameDurationAfterAFewMinutes() throws Exception {
+        jdbc.update("UPDATE service_item SET estimated_minutes = 40 WHERE id = ?", barba);
+        try {
+            leaveAfter(0);
+            assertThat(openOnes()).as("saiu na hora: cabe outro de 40").hasSize(1);
+            clear();
+
+            Q b = leaveAfter(7);
+            assertThat(openOnes()).as("a folga vai ate o horario prometido a quem subiu").isEmpty();
+            assertThat(attendanceRepository.findById(UUID.fromString(b.id())).orElseThrow().isSuddenDropNotified()).isTrue();
+        } finally {
+            jdbc.update("UPDATE service_item SET estimated_minutes = 20 WHERE id = ?", barba);
+        }
     }
 
     /** A vaga deste profissional (a mais antiga). */

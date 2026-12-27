@@ -166,6 +166,7 @@ class AgendaReleasedAndRequestIntegrationTest {
     @Order(4)
     @DisplayName("aviso diario: pedido para daqui a 3 dias conta em pending_soon; o nao ver mais fica guardado")
     void dailyReminder() throws Exception {
+        target = target.minusDays(1); // DEC-484: o aceite do caso anterior ja liberou o terceiro dia
         id(ask(a, LocalTime.of(16, 0)));
         mvc.perform(get("/professional/me/agenda-reminder").header("Authorization", profToken))
                 .andExpect(status().isOk())

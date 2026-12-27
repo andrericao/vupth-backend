@@ -106,8 +106,8 @@ public class CutRequestServiceImpl implements CutRequestService {
             throw new ProfessionalNotAffiliatedException(professional.getId());
         }
 
-        // D9 (25/09): pedido de corte vira entrada na fila — nao existe para quem trabalha so com agenda.
-        if (professional.getOperationMode() == com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY) {
+        // DEC-484 (altera a D9 de 25/09): so agenda recebe solicitacao com dia e hora; sem horario seria entrada na fila.
+        if (request.desiredTime() == null && professional.getOperationMode() == com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY) {
             throw new com.ospaulos.vupth.domain.professional.exception.ProfessionalAgendaOnlyException(professional.getId());
         }
         // DEC-27 (Andre, 05/10): o cliente SEMPRE pode pedir — loja aberta ou fechada, profissional em Fora,
@@ -162,7 +162,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         CutRequest saved = cutRequestRepository.save(cut);
 
         notifyProfessional(saved);
-        if (firstAgendaRequest) {
+        // fechou o dia de proposito (DEC-583/585): nao pedir que ele libere a agenda
+        if (firstAgendaRequest && !professional.hasClosedAgendaOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
             notifyAgendaRelease(saved);
         }
 
@@ -209,7 +210,7 @@ public class CutRequestServiceImpl implements CutRequestService {
         // Pedido para outro dia (aceite-vira-agendamento): vira agendamento (INTENTION) naquele dia e
         // horario. Para hoje ou sem dia: aceite explicito = autorizacao, nasce um SCHEDULED na cauda
         // (bypassa o gate C1).
-        boolean otherDay = isForAnotherDay(cut.getDesiredTime(), now, cut.getEstablishment().zone());
+        boolean otherDay = becomesAppointment(cut.getProfessional(), cut.getDesiredTime(), now, cut.getEstablishment().zone());
         if (otherDay && cut.isAgendaRequested()) {
             openAgendaDay(cut); // solicitar-agendamento: aceitar o pedido libera a agenda daquele dia
         }
@@ -492,6 +493,17 @@ public class CutRequestServiceImpl implements CutRequestService {
         return cutRequestRepository.lockStatus(cutRequestId).map(CutRequestStatus.PENDING.name()::equals).orElse(true);
     }
 
+    /** Aceito, vira agendamento: pedido para outro dia ou, para quem so usa agenda (DEC-484), qualquer pedido com horario. */
+    static boolean becomesAppointment(Professional professional, OffsetDateTime desiredTime, OffsetDateTime now,
+                                      java.time.ZoneId zone) {
+        return isForAnotherDay(desiredTime, now, zone) || desiredTime != null && isAgendaOnly(professional);
+    }
+
+    private static boolean isAgendaOnly(Professional professional) {
+        return professional != null && professional.getOperationMode()
+                == com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY;
+    }
+
     /** Carrega o pedido (eager nos serviceItems), valida dono e estado PENDING. */
     private CutRequest loadOwnedPending(UUID cutRequestId, UUID professionalId) {
         CutRequest cut = cutRequestRepository.findByIdEager(cutRequestId)
@@ -548,14 +560,19 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /**
      * O dia do horario pedido esta fechado na agenda do profissional (a dele ou a da loja)? Sem horario pedido, nao.
-     * abrir-dia-sem-semana: sem a semana montada, todo dia depois de hoje tambem conta como nao liberado.
+     * abrir-dia-sem-semana: sem a semana montada, todo dia depois de hoje que ele nao abriu tambem conta como nao liberado; para quem
+     * so usa agenda, hoje tambem (DEC-484).
      */
     static boolean isAgendaClosedOn(Professional professional, OffsetDateTime desiredTime) {
         if (desiredTime == null) {
             return false;
         }
         java.time.LocalDate date = BusinessClock.dateAt(desiredTime, professional.zone());
-        if (!professional.getWorkingHours().isConfigured() && date.isAfter(BusinessClock.today(professional.zone()))) {
+        if (professional.hasClosedAgendaOn(date)) {
+            return true; // DEC-583: fechou o dia para clientes novos
+        }
+        if (!professional.getWorkingHours().isConfigured() && !professional.isAgendaReleasedOn(date)
+                && (date.isAfter(BusinessClock.today(professional.zone())) || isAgendaOnly(professional))) {
             return true;
         }
         DayHours day = professional.getEffectiveHours().on(date);
@@ -570,15 +587,15 @@ public class CutRequestServiceImpl implements CutRequestService {
         Professional professional = cut.getProfessional();
         java.time.LocalDate date = BusinessClock.dateAt(cut.getDesiredTime(), professional.zone());
         DayHours current = professional.getEffectiveHours().on(date);
-        if (current == null || !current.closed()) {
-            return; // ja aberto
+        if (professional.isAgendaOpenOn(date) && (current == null || !current.closed())) {
+            return; // ja aberto; fechado so no toggle (DEC-583), o aceite nao o religa nem troca o horario dele
         }
         DayHours store = cut.getEstablishment().getBusinessHours().on(date);
         if (store != null && store.closed()) {
             return;
         }
         DayHours hours = store != null ? store : DayHours.open(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.MIDNIGHT);
-        professional.applyWorkingHours(professional.getWorkingHours().withException(date, hours, BusinessClock.today(professional.zone())));
+        professional.applyWorkingHours(professional.getWorkingHours().withOpenDay(date, hours, BusinessClock.today(professional.zone())));
         professionalRepository.save(professional);
         log.info("[CutRequest] agenda aberta pelo aceite — professional={} dia={}", professional.getId(), date);
     }
@@ -636,7 +653,7 @@ public class CutRequestServiceImpl implements CutRequestService {
 
     /** Os outros pedidos pendentes de dia sem agenda no mesmo dia do pedido, pelo horario. Vazio se o pedido nao abre dia. */
     private List<CutRequest> sameDayRequests(CutRequest cut) {
-        if (!cut.isAgendaRequested() || !isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock), cut.getEstablishment().zone())) {
+        if (!cut.isAgendaRequested() || !becomesAppointment(cut.getProfessional(), cut.getDesiredTime(), OffsetDateTime.now(clock), cut.getEstablishment().zone())) {
             return List.of();
         }
         java.time.ZoneId zone = cut.getEstablishment().zone();
@@ -751,7 +768,8 @@ public class CutRequestServiceImpl implements CutRequestService {
                 "Um cliente solicitou um atendimento — aceite ou recuse.").withCutRequestId(cut.getId()));
         String clientName = cut.getClient().getFirstName();
         boolean named = clientName != null && !clientName.isBlank();
-        boolean scheduling = cut.isAgendaRequested() && isForAnotherDay(cut.getDesiredTime(), OffsetDateTime.now(clock), cut.getEstablishment().zone());
+        boolean scheduling = cut.isAgendaRequested()
+                && becomesAppointment(cut.getProfessional(), cut.getDesiredTime(), OffsetDateTime.now(clock), cut.getEstablishment().zone());
         pushPublisher.notifyUser(profId, scheduling ? "Solicitação de agendamento" : "Novo pedido de atendimento",
                 scheduling ? scheduleRequestPushBody(clientName, cut.getDesiredTime(), cut.getEstablishment().zone()) : requestPushBody(clientName),
                 Map.of("type", "CUT_REQUESTED",

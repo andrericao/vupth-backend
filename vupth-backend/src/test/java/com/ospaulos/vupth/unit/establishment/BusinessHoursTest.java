@@ -325,4 +325,18 @@ class BusinessHoursTest {
             assertThat(hours.isWithin(MONDAY_21, t("10:00"))).isFalse();
         }
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("union: cobre os dois horarios, com fechado, virada da meia-noite e 24 h")
+    void unionCoversBoth() {
+        var day = com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0));
+        var night = com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.of(17, 0), java.time.LocalTime.of(1, 0));
+        var all = com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.MIDNIGHT);
+        var morning = com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.of(12, 0));
+        org.junit.jupiter.api.Assertions.assertEquals(day, com.ospaulos.vupth.domain.establishment.valueObject.DayHours.union(com.ospaulos.vupth.domain.establishment.valueObject.DayHours.closedDay(), day));
+        org.junit.jupiter.api.Assertions.assertEquals(day, com.ospaulos.vupth.domain.establishment.valueObject.DayHours.union(day, null));
+        org.junit.jupiter.api.Assertions.assertEquals(com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.of(9, 0), java.time.LocalTime.of(1, 0)), com.ospaulos.vupth.domain.establishment.valueObject.DayHours.union(day, night));
+        org.junit.jupiter.api.Assertions.assertEquals(all, com.ospaulos.vupth.domain.establishment.valueObject.DayHours.union(all, day));
+        org.junit.jupiter.api.Assertions.assertEquals(all, com.ospaulos.vupth.domain.establishment.valueObject.DayHours.union(morning, night));
+    }
 }

@@ -80,6 +80,31 @@ class CutRequestDayRuleTest {
     }
 
     @Test
+    @DisplayName("sem semana (DEC-484): a data aberta a mao e liberada, no horario dela; as outras seguem solicitacao")
+    void dayOpenedByHandIsReleased() {
+        Professional p = professional(OpenStatus.CLOSED, week(null));
+        p.applyWorkingHours(BusinessHours.notConfigured().withOpenDay(FAR, DayHours.open(LocalTime.of(9, 0), LocalTime.of(12, 0)), TODAY));
+        assertThat(code(p, FAR)).isEqualTo("CUT_REQUEST_DAY_RELEASED");
+        assertThat(CutRequestServiceImpl.isAgendaClosedOn(p, at(FAR))).isFalse();
+        assertThat(p.getEffectiveHours().isWithin(FAR, LocalTime.of(10, 0))).isTrue();
+        assertThat(p.getEffectiveHours().isWithin(FAR, LocalTime.of(15, 0))).isFalse();
+        assertThat(code(p, FAR.plusDays(1))).isNull();
+        assertThat(CutRequestServiceImpl.isAgendaClosedOn(p, at(FAR.plusDays(1)))).isTrue();
+        assertThat(p.getEffectiveHours().isWithin(FAR.plusDays(1), LocalTime.of(15, 0))).isTrue();
+    }
+
+    @Test
+    @DisplayName("so agenda (DEC-484): pedido de hoje com horario vira agendamento; com fila, entra na fila")
+    void agendaOnlyTurnsTodayIntoAppointment() {
+        Professional p = professional(OpenStatus.CLOSED, null);
+        OffsetDateTime now = at(TODAY);
+        assertThat(CutRequestServiceImpl.becomesAppointment(p, now.plusHours(1), now, p.zone())).isFalse();
+        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY);
+        assertThat(CutRequestServiceImpl.becomesAppointment(p, now.plusHours(1), now, p.zone())).isTrue();
+        assertThat(CutRequestServiceImpl.becomesAppointment(p, null, now, p.zone())).isFalse();
+    }
+
+    @Test
     @DisplayName("semana montada: dia fechado nela e folga -> 422 CUT_REQUEST_DAY_OFF (DEC-461)")
     void dayOff() {
         Professional p = professional(OpenStatus.CLOSED, null);
@@ -95,6 +120,38 @@ class CutRequestDayRuleTest {
         p.applyWorkingHours(week(TODAY.getDayOfWeek()));
         assertThat(code(p, TODAY)).isNull();
         assertThat(p.isDayOffOn(TODAY)).isFalse();
+    }
+
+    @Test
+    @DisplayName("DEC-577: folga hoje, mas ELE esta em expediente com a loja aberta -> liberado, no horario da loja; outro dia fechado segue folga")
+    void openedOnClosedDay() {
+        Professional p = professional(OpenStatus.OPEN, week(null));
+        p.applyWorkingHours(week(TODAY.getDayOfWeek()));
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertThat(p.isAgendaReleasedOn(TODAY)).isTrue();
+        assertThat(p.isDayOffOn(TODAY)).isFalse();
+        assertThat(p.getEffectiveHours().on(TODAY).opens()).isEqualTo(LocalTime.of(8, 0));
+        assertThat(p.getEffectiveHours().on(TODAY).closes()).isEqualTo(LocalTime.of(20, 0));
+        assertThat(code(p, TODAY)).isEqualTo("CUT_REQUEST_DAY_RELEASED");
+        assertThat(p.isAgendaReleasedOn(TODAY.plusDays(7))).isFalse();
+        assertThat(code(p, TODAY.plusDays(7))).isEqualTo("CUT_REQUEST_DAY_OFF");
+        assertThat(p.getWorkingHours().on(TODAY).closed()).as("a semana dele nao muda").isTrue();
+    }
+
+    @Test
+    @DisplayName("DEC-577: loja sem horario -> o dia todo; loja que tambem fecha hoje -> sem horario para marcar, segue nao liberado")
+    void openedOnClosedDayStoreHours() {
+        Professional p = professional(OpenStatus.OPEN, null);
+        p.applyWorkingHours(week(TODAY.getDayOfWeek()));
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertThat(p.isAgendaReleasedOn(TODAY)).isTrue();
+        assertThat(p.getEffectiveHours().on(TODAY).closes()).isEqualTo(LocalTime.of(23, 59));
+
+        Professional both = professional(OpenStatus.OPEN, week(TODAY.getDayOfWeek()));
+        both.applyWorkingHours(week(TODAY.getDayOfWeek()));
+        both.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        assertThat(both.isAgendaReleasedOn(TODAY)).isFalse();
+        assertThat(both.getEffectiveHours().on(TODAY).closed()).isTrue();
     }
 
     @Test

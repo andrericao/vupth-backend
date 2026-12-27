@@ -146,6 +146,26 @@ class AdminInvitationIntegrationTest {
     }
 
     @Test
+    @DisplayName("o que nao existe: revogar outro convite 404; mudar ou remover quem nao usa o painel 404, e a conta dela segue igual")
+    void unknownTargets() throws Exception {
+        var owner = owner();
+        mvc.perform(delete("/admin/invitations/{id}", UUID.randomUUID()).header("Authorization", owner.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ADMIN_INVITATION_NOT_FOUND"));
+
+        var outsider = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(patch("/admin/users-admin/{id}", outsider.id()).header("Authorization", owner.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"permissions\":[\"USERS\"]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_NOT_FOUND"));
+        mvc.perform(delete("/admin/users-admin/{id}", outsider.id()).header("Authorization", owner.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_NOT_FOUND"));
+        mvc.perform(get("/admin/users").header("Authorization", login(outsider.email(), outsider.password())))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("gestao: lista com o dono, muda as permissoes, remove o acesso; dono e a si mesmo ficam protegidos")
     void manage() throws Exception {
         var owner = owner();

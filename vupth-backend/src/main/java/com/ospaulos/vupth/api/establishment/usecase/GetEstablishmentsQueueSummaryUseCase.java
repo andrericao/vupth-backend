@@ -1,5 +1,9 @@
 package com.ospaulos.vupth.api.establishment.usecase;
 
+import java.util.Set;
+import java.util.HashSet;
+import com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus;
+import com.ospaulos.vupth.domain.professional.valueObject.OperationMode;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
 import com.ospaulos.vupth.domain.attendance.model.Attendance;
 import com.ospaulos.vupth.domain.attendance.repository.AttendanceRepository;
@@ -67,9 +71,12 @@ public class GetEstablishmentsQueueSummaryUseCase {
     private final AttendanceRepository attendanceRepository;
     private final ProfessionalIntervalRepository intervalRepository;
 
-    /** Menor tempo de espera (null quando a loja nao tem profissional com servico) + a contagem. */
-    public record QueueSummary(Integer minWaitMinutes, int availableProfessionals) {
-        public static final QueueSummary EMPTY = new QueueSummary(null, 0);
+    /**
+     * Menor tempo de espera (null quando a loja nao tem profissional com servico) + a contagem. {@code queueOpen}: alguem recebe na fila
+     * agora (Trabalhando, fila aberta, nao e so agenda); com alguem, a espera e so de quem recebe (DEC-585).
+     */
+    public record QueueSummary(Integer minWaitMinutes, int availableProfessionals, boolean queueOpen) {
+        public static final QueueSummary EMPTY = new QueueSummary(null, 0, false);
     }
 
     /** Chave do par profissional+loja — o mesmo alcance da consulta de fila que foi substituida. */
@@ -83,10 +90,14 @@ public class GetEstablishmentsQueueSummaryUseCase {
 
         // (1) quem entra na conta: profissional afiliado COM ao menos um servico (#31).
         Map<UUID, List<UUID>> professionalsByEstablishment = new LinkedHashMap<>();
+        Set<UUID> receiving = new HashSet<>();
         for (Object[] row : professionalRepository.findWithServiceByEstablishmentIds(establishmentIds)) {
             professionalsByEstablishment
                     .computeIfAbsent((UUID) row[0], k -> new ArrayList<>())
                     .add((UUID) row[1]);
+            if (receives((Boolean) row[2], (ProfessionalStatus) row[3], (OperationMode) row[4])) {
+                receiving.add((UUID) row[1]);
+            }
         }
 
         List<UUID> professionalIds = professionalsByEstablishment.values().stream()
@@ -108,16 +119,21 @@ public class GetEstablishmentsQueueSummaryUseCase {
             List<UUID> professionals =
                     professionalsByEstablishment.getOrDefault(establishmentId, List.of());
             summaries.put(establishmentId,
-                    summaryOf(establishmentId, professionals, waitingQueues, openAttendances,
+                    summaryOf(establishmentId, professionals, receiving, waitingQueues, openAttendances,
                             intervals, now));
         }
         return summaries;
+    }
+
+    private static boolean receives(Boolean acceptingNew, ProfessionalStatus workStatus, OperationMode mode) {
+        return Boolean.TRUE.equals(acceptingNew) && workStatus != null && workStatus.countsAsOpen() && mode != OperationMode.AGENDA_ONLY;
     }
 
     /** Resumo de UMA loja. O {@code catch} aqui e o que impede uma loja de derrubar a lista. */
     private QueueSummary summaryOf(
             UUID establishmentId,
             List<UUID> professionals,
+            Set<UUID> receiving,
             Map<ProfessionalAtEstablishment, List<Attendance>> waitingQueues,
             Map<UUID, List<Attendance>> openAttendances,
             Map<UUID, List<ProfessionalInterval>> intervals,
@@ -125,7 +141,8 @@ public class GetEstablishmentsQueueSummaryUseCase {
     ) {
         try {
             Integer minWait = null;
-            for (UUID professionalId : professionals) {
+            List<UUID> receivers = professionals.stream().filter(receiving::contains).toList();
+            for (UUID professionalId : receivers.isEmpty() ? professionals : receivers) {
                 // S10: a vitrine mostra a espera com a folga de -10 min (so exibicao)
                 List<Attendance> open = openAttendances.getOrDefault(professionalId, List.of());
                 int eta = QueueUtils.displayedWait(QueueUtils.professionalEta(
@@ -140,7 +157,7 @@ public class GetEstablishmentsQueueSummaryUseCase {
                     minWait = eta;
                 }
             }
-            return new QueueSummary(minWait, professionals.size());
+            return new QueueSummary(minWait, professionals.size(), !receivers.isEmpty());
         } catch (Exception e) {
             log.warn("[Establishment] resumo de fila falhou para {}: {}", establishmentId, e.getMessage());
             return QueueSummary.EMPTY;
