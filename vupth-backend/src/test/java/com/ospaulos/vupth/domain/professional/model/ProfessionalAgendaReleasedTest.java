@@ -77,4 +77,17 @@ class ProfessionalAgendaReleasedTest {
         assertFalse(p.isStoreOpenOn(TODAY.plusDays(1)));
         assertFalse(professional(OpenStatus.CLOSED).isStoreOpenOn(TODAY));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("closes_today: a hora dele no dia; na madrugada, a da vespera; Fora ou sem hora, null (PAR-19)")
+    void closingTime() {
+        Professional p = professional(OpenStatus.OPEN);
+        p.applyWorkingHours(p.getWorkingHours().withOpenDay(TODAY, com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.of(18, 0), java.time.LocalTime.of(2, 0)), TODAY));
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
+        org.junit.jupiter.api.Assertions.assertNull(p.closingTimeAt(TODAY, java.time.LocalTime.of(19, 0)));
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.LocalTime.of(2, 0), p.closingTimeAt(TODAY, java.time.LocalTime.of(19, 0)));
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.LocalTime.of(2, 0), p.closingTimeAt(TODAY.plusDays(1), java.time.LocalTime.of(1, 0)));
+        org.junit.jupiter.api.Assertions.assertNull(p.closingTimeAt(TODAY.plusDays(1), java.time.LocalTime.of(3, 0)));
+    }
 }

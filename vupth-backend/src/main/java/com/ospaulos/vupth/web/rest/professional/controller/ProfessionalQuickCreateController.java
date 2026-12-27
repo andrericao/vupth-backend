@@ -90,6 +90,7 @@ public class ProfessionalQuickCreateController {
     private final PushNotificationPublisher      pushPublisher;
     private final com.ospaulos.vupth.domain.establishment.service.EstablishmentAutoCloseScheduler autoCloseScheduler;
     private final com.ospaulos.vupth.api.professional.usecase.UpdateOperationModeUseCase operationModeUseCase;
+    private final com.ospaulos.vupth.api.professional.usecase.OpenTodayUseCase openTodayUseCase;
 
     /**
      * GET /professional?name=&specialty=
@@ -156,7 +157,8 @@ public class ProfessionalQuickCreateController {
                 professional.getRatingAverage(),
                 professional.getRatingCount()
         ).withCpf(com.ospaulos.vupth.domain.user.Cpf.mask(professional.getBaseUser().getCpf()))
-                .withInstagram(professional.getInstagram()));
+                .withInstagram(professional.getInstagram())
+                .withClosesToday(openTodayUseCase.closesToday(professional.getId())));
     }
 
     /**

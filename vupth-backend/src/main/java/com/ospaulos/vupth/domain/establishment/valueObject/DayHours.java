@@ -83,6 +83,18 @@ public record DayHours(boolean closed, LocalTime opens, LocalTime closes) {
         return intersect(this, inner).equals(inner);
     }
 
+    /** O menor horario que cobre os dois (fechado nao soma nada); 24 h ou mais vira o dia inteiro. */
+    public static DayHours union(DayHours a, DayHours b) {
+        if (a == null || a.closed) return b;
+        if (b == null || b.closed) return a;
+        if (a.isAllDay()) return a;
+        if (b.isAllDay()) return b;
+        int from = Math.min(a.startMinute(), b.startMinute());
+        int to = Math.max(a.endMinute(), b.endMinute());
+        if (to - from >= MINUTES_PER_DAY) return open(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT);
+        return open(LocalTime.ofSecondOfDay(from * 60L), LocalTime.ofSecondOfDay((to % MINUTES_PER_DAY) * 60L));
+    }
+
     private int startMinute() {
         return opens.toSecondOfDay() / 60;
     }

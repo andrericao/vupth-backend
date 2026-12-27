@@ -21900,6 +21900,165 @@
       }
      },
      "response": []
+    },
+    {
+     "name": "setup: loja fechada todos os dias (sa)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const days=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'].map(d=>({day:d,closed:true}));",
+         "pm.collectionVariables.set('sa_store_week', JSON.stringify({days}));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{sa_estab_id}}/hours/weekly",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{{sa_store_week}}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "abrir hoje: dia fechado -> closed_today true (DEC-473)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('closed_today true', () => pm.expect(pm.response.json().closed_today).to.eql(true));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir hoje com refeicao fora do horario -> 422",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"opens\":\"10:00\",\"closes\":\"23:59\",\"lunch\":{\"start\":\"08:00\",\"end\":\"09:00\"}}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "abrir hoje com horario e almoco do dia -> 200 WORKING, fila e agenda abertas (DEC-473/476)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test('aberta hoje', () => { pm.expect(b.closed_today).to.eql(false); pm.expect(b.work_status).to.eql('WORKING'); });",
+         "pm.test('fila e agenda abertas', () => { pm.expect(b.accepting_new).to.eql(true); pm.expect(b.agenda_released).to.eql(true); });",
+         "pm.test('almoco guardado', () => pm.expect(b.last_lunch.start).to.match(/^13:00/));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"opens\":\"00:00\",\"closes\":\"23:59\",\"lunch\":{\"start\":\"13:00\",\"end\":\"13:30\"}}"
+      }
+     },
+     "response": []
     }
    ]
   },
