@@ -65,6 +65,10 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     @Column(name = "accepting_new", nullable = false)
     private Boolean acceptingNew = false;
 
+    /** DEC-583: o dia que ele fechou para clientes novos no toggle "Agenda liberada"; so vale nessa data. Quem ja agendou continua. */
+    @Column(name = "agenda_closed_on")
+    private java.time.LocalDate agendaClosedOn;
+
     /**
      * pix-so-confirma (DEC-129/138): o profissional escolhe oferecer a chave Pix do dono quando nao tem a propria. Padrao
      * desligado: sem chave propria e sem o interruptor, o pagamento nao mostra Pix e o cliente so confirma "ja paguei".
@@ -310,6 +314,27 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      * DEC-577 (Andre, 26/12): quem montou a semana e abriu num dia fechado dela tambem libera o dia ({@link #openedOnClosedDay}).
      */
     public boolean isAgendaReleasedOn(java.time.LocalDate date) {
+        return !hasClosedAgendaOn(date) && isAgendaOpenOn(date);
+    }
+
+    /**
+     * Ele fechou este dia para clientes novos: agendar vira solicitar. Ganha da loja aberta e da semana. So agenda: o toggle "Agenda
+     * liberada" (DEC-583). Fila e agenda: fechar a fila na mao (DEC-585). A fila que ainda nao abriu nao conta: abrir a loja sempre
+     * libera a agenda do dia (DEC-577).
+     */
+    public boolean hasClosedAgendaOn(java.time.LocalDate date) {
+        return date.equals(agendaClosedOn);
+    }
+
+    /** Abrir a loja (de Fora para em expediente) libera a agenda de hoje, mesmo fechada antes (DEC-577/587). Voltar do intervalo nao e abrir. */
+    public void releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus target) {
+        if (target.countsAsOpen() && (workStatus == null || !workStatus.countsAsOpen())) {
+            agendaClosedOn = null;
+        }
+    }
+
+    /** O dia esta aberto na agenda, sem olhar o toggle: vale para quem ja agendou e muda o horario. */
+    public boolean isAgendaOpenOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();
         DayHours day = own.on(date);
         return day != null && !day.closed()

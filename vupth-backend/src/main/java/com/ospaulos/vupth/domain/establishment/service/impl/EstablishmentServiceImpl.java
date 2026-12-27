@@ -470,6 +470,7 @@ public class EstablishmentServiceImpl implements EstablishmentService {
                 .filter(prof -> prof.getServices() != null && !prof.getServices().isEmpty())
                 .findFirst()
                 .ifPresent(prof -> {
+                    prof.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
                     prof.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
                     professionalRepository.save(prof);
                     // abre pela derivacao, que tambem grava a hora real da abertura (19/09)
