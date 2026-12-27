@@ -29,6 +29,7 @@ public class EstablishmentAddressServiceImpl implements EstablishmentAddressServ
     private final EstablishmentAddressRepository establishmentAddressRepository;
     private final AddressMapper addressMapper;
     private final AddressGeocodingService addressGeocodingService;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Override
     @Transactional
@@ -48,6 +49,9 @@ public class EstablishmentAddressServiceImpl implements EstablishmentAddressServ
 
         Address address = addressMapper.toAddressEntity(request);
         address.markGpsIfCoordinatesSent(request.latitude(), request.longitude());
+
+        Address current = establishment.getMainAddress();
+        followZone(establishment, current != null ? current : address);
 
         EstablishmentAddress estAddress = new EstablishmentAddress(address);
         estAddress.setEstablishment(establishment);
@@ -87,7 +91,7 @@ public class EstablishmentAddressServiceImpl implements EstablishmentAddressServ
 
         // A posse e checada aqui, nao no SecurityConfig: dono de uma loja nao pode editar o endereco
         // de outra, e a role sozinha nao diz de quem e a loja.
-        establishmentRepository.findByIdAndOwnerId(establishmentId, ownerId)
+        Establishment establishment = establishmentRepository.findByIdAndOwnerId(establishmentId, ownerId)
                 .orElseThrow(() -> new EntityNotFoundException("Establishment not found or not owned by this user"));
 
         EstablishmentAddress estAddress = establishmentAddressRepository
@@ -97,6 +101,10 @@ public class EstablishmentAddressServiceImpl implements EstablishmentAddressServ
         estAddress.getAddress().update(request);
         // A correcao e uma nova chance: ate o worker responder, o dono ve PENDING, nao o UNRESOLVED antigo.
         estAddress.getAddress().setGeocodingFailed(false);
+        Address main = establishment.getMainAddress();
+        if (main != null) {
+            followZone(establishment, main);
+        }
 
         EstablishmentAddress saved = establishmentAddressRepository.save(estAddress);
 
@@ -108,5 +116,13 @@ public class EstablishmentAddressServiceImpl implements EstablishmentAddressServ
         addressGeocodingService.geocodeAfterCommit(addressId);
 
         return EstablishmentAddressResponse.fromEntity(saved);
+    }
+
+    /** O fuso da loja e o do endereco principal (DEC-575); mudou, o fechamento automatico recalcula a hora. */
+    private void followZone(Establishment establishment, Address address) {
+        if (establishment.followZoneOf(address)) {
+            log.info("[StoreZone] loja {} passa a {}", establishment.getId(), establishment.getTimeZone());
+            events.publishEvent(new com.ospaulos.vupth.domain.establishment.event.StoreTimeZoneChangedEvent(establishment.getId()));
+        }
     }
 }
