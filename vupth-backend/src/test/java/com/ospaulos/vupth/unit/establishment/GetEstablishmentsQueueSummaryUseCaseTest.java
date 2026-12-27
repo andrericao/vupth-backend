@@ -1,5 +1,7 @@
 package com.ospaulos.vupth.unit.establishment;
 
+import com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus;
+import com.ospaulos.vupth.domain.professional.valueObject.OperationMode;
 import com.ospaulos.vupth.api.establishment.usecase.GetEstablishmentsQueueSummaryUseCase;
 import com.ospaulos.vupth.api.establishment.usecase.GetEstablishmentsQueueSummaryUseCase.QueueSummary;
 import com.ospaulos.vupth.domain.attendance.AttendanceStatus;
@@ -69,8 +71,8 @@ class GetEstablishmentsQueueSummaryUseCaseTest {
         void minWaitAndCount() {
             when(professionalRepository.findWithServiceByEstablishmentIds(anyCollection()))
                     .thenReturn(List.<Object[]>of(
-                            new Object[]{ESTAB_A, PROF_1},
-                            new Object[]{ESTAB_A, PROF_2}));
+                            new Object[]{ESTAB_A, PROF_1, true, ProfessionalStatus.WORKING, OperationMode.QUEUE},
+                            new Object[]{ESTAB_A, PROF_2, true, ProfessionalStatus.WORKING, OperationMode.QUEUE}));
             // PROF_1 com 2 clientes de 30min (=60); PROF_2 com 1 de 10min (=10).
             when(attendanceRepository.findWaitingQueuesByProfessionalIds(anyCollection()))
                     .thenReturn(List.<Object[]>of(
@@ -85,14 +87,14 @@ class GetEstablishmentsQueueSummaryUseCaseTest {
 
             assertThat(summaries.get(ESTAB_A))
                     .as("a vitrine mostra a fila mais curta da loja, nao a soma — com a folga de -10 (S10)")
-                    .isEqualTo(new QueueSummary(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(10), 2));
+                    .isEqualTo(new QueueSummary(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(10), 2, true));
         }
 
         @Test
         @DisplayName("o atendimento em curso entra no tempo — IN_PROGRESS manda sobre PAUSED (BUG7)")
         void currentAttendanceCounts() {
             when(professionalRepository.findWithServiceByEstablishmentIds(anyCollection()))
-                    .thenReturn(List.<Object[]>of(new Object[]{ESTAB_A, PROF_1}));
+                    .thenReturn(List.<Object[]>of(new Object[]{ESTAB_A, PROF_1, true, ProfessionalStatus.WORKING, OperationMode.QUEUE}));
             when(attendanceRepository.findWaitingQueuesByProfessionalIds(anyCollection()))
                     .thenReturn(List.<Object[]>of());
             // PAUSED chega primeiro de proposito: a precedencia nao pode depender da ordem das linhas.
@@ -107,6 +109,28 @@ class GetEstablishmentsQueueSummaryUseCaseTest {
             assertThat(summaries.get(ESTAB_A).minWaitMinutes())
                     .as("fila vazia + 20min do atendimento em curso, exibido com a folga (S10)")
                     .isEqualTo(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(20));
+        }
+
+        @Test
+        @DisplayName("a espera e so de quem recebe na fila: Fora, fila fechada e so agenda nao contam (DEC-585)")
+        void onlyReceiversCount() {
+            when(professionalRepository.findWithServiceByEstablishmentIds(anyCollection()))
+                    .thenReturn(List.<Object[]>of(
+                            new Object[]{ESTAB_A, PROF_1, true, ProfessionalStatus.WORKING, OperationMode.QUEUE},
+                            new Object[]{ESTAB_A, PROF_2, false, ProfessionalStatus.WORKING, OperationMode.QUEUE},
+                            new Object[]{ESTAB_B, UUID.randomUUID(), true, ProfessionalStatus.OFF, OperationMode.QUEUE},
+                            new Object[]{ESTAB_B, UUID.randomUUID(), true, ProfessionalStatus.WORKING, OperationMode.AGENDA_ONLY}));
+            when(attendanceRepository.findWaitingQueuesByProfessionalIds(anyCollection()))
+                    .thenReturn(List.<Object[]>of(new Object[]{PROF_1, ESTAB_A, attendance(40, AttendanceStatus.SCHEDULED)}));
+            when(attendanceRepository.findCurrentAttendancesByProfessionalIds(anyCollection())).thenReturn(List.<Object[]>of());
+            when(intervalRepository.findByProfessionalIds(anyCollection())).thenReturn(List.<Object[]>of());
+
+            Map<UUID, QueueSummary> summaries = useCase.execute(List.of(ESTAB_A, ESTAB_B));
+
+            assertThat(summaries.get(ESTAB_A)).as("o PROF_2, sem ninguem e com a fila fechada, nao zera a espera")
+                    .isEqualTo(new QueueSummary(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(40), 2, true));
+            assertThat(summaries.get(ESTAB_B).queueOpen()).isFalse();
+            assertThat(summaries.get(ESTAB_B).availableProfessionals()).as("seguem na conta: da para agendar ou solicitar").isEqualTo(2);
         }
 
         @Test
@@ -136,8 +160,8 @@ class GetEstablishmentsQueueSummaryUseCaseTest {
 
             when(professionalRepository.findWithServiceByEstablishmentIds(anyCollection()))
                     .thenReturn(List.<Object[]>of(
-                            new Object[]{ESTAB_A, PROF_1},
-                            new Object[]{ESTAB_B, PROF_2}));
+                            new Object[]{ESTAB_A, PROF_1, true, ProfessionalStatus.WORKING, OperationMode.QUEUE},
+                            new Object[]{ESTAB_B, PROF_2, true, ProfessionalStatus.WORKING, OperationMode.QUEUE}));
             when(attendanceRepository.findWaitingQueuesByProfessionalIds(anyCollection()))
                     .thenReturn(List.<Object[]>of(
                             new Object[]{PROF_1, ESTAB_A, corrompido},
@@ -153,14 +177,14 @@ class GetEstablishmentsQueueSummaryUseCaseTest {
                     .isEqualTo(QueueSummary.EMPTY);
             assertThat(summaries.get(ESTAB_B))
                     .as("a lista segue inteira")
-                    .isEqualTo(new QueueSummary(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(15), 1));
+                    .isEqualTo(new QueueSummary(com.ospaulos.vupth.domain.queue.service.QueueUtils.displayedWait(15), 1, true));
         }
 
         @Test
         @DisplayName("a fila de outra loja do mesmo profissional nao entra no resumo")
         void queueIsScopedByProfessionalAndEstablishment() {
             when(professionalRepository.findWithServiceByEstablishmentIds(anyCollection()))
-                    .thenReturn(List.<Object[]>of(new Object[]{ESTAB_A, PROF_1}));
+                    .thenReturn(List.<Object[]>of(new Object[]{ESTAB_A, PROF_1, true, ProfessionalStatus.WORKING, OperationMode.QUEUE}));
             when(attendanceRepository.findWaitingQueuesByProfessionalIds(anyCollection()))
                     .thenReturn(List.<Object[]>of(
                             new Object[]{PROF_1, ESTAB_B, attendance(90, AttendanceStatus.SCHEDULED)}));
