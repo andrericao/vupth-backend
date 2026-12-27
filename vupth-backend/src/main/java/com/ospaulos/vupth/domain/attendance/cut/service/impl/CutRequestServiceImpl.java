@@ -162,7 +162,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         CutRequest saved = cutRequestRepository.save(cut);
 
         notifyProfessional(saved);
-        if (firstAgendaRequest) {
+        // fechou o dia de proposito (DEC-583/585): nao pedir que ele libere a agenda
+        if (firstAgendaRequest && !professional.hasClosedAgendaOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
             notifyAgendaRelease(saved);
         }
 
@@ -567,6 +568,9 @@ public class CutRequestServiceImpl implements CutRequestService {
             return false;
         }
         java.time.LocalDate date = BusinessClock.dateAt(desiredTime, professional.zone());
+        if (professional.hasClosedAgendaOn(date)) {
+            return true; // DEC-583: fechou o dia para clientes novos
+        }
         if (!professional.getWorkingHours().isConfigured() && !professional.isAgendaReleasedOn(date)
                 && (date.isAfter(BusinessClock.today(professional.zone())) || isAgendaOnly(professional))) {
             return true;
@@ -583,8 +587,8 @@ public class CutRequestServiceImpl implements CutRequestService {
         Professional professional = cut.getProfessional();
         java.time.LocalDate date = BusinessClock.dateAt(cut.getDesiredTime(), professional.zone());
         DayHours current = professional.getEffectiveHours().on(date);
-        if (professional.isAgendaReleasedOn(date) && (current == null || !current.closed())) {
-            return; // ja aberto
+        if (professional.isAgendaOpenOn(date) && (current == null || !current.closed())) {
+            return; // ja aberto; fechado so no toggle (DEC-583), o aceite nao o religa nem troca o horario dele
         }
         DayHours store = cut.getEstablishment().getBusinessHours().on(date);
         if (store != null && store.closed()) {

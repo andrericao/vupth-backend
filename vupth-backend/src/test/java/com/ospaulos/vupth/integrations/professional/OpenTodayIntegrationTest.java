@@ -51,10 +51,17 @@ class OpenTodayIntegrationTest {
     @Autowired ProfessionalRepository professionalRepository;
     @Autowired ProfessionalIntervalRepository intervalRepository;
     @Autowired TransactionTemplate tx;
+    @Autowired com.ospaulos.vupth.domain.attendance.cut.repository.CutRequestRepository cutRequests;
 
     private final Faker faker = new Faker();
     private final LocalDate today = BusinessClock.today();
     private String owner, ownerId, storeId;
+
+    /** O pedido aceito aponta para o atendimento: sem isto, a classe seguinte nao consegue limpar os atendimentos. */
+    @org.junit.jupiter.api.AfterEach
+    void clearRequests() {
+        cutRequests.deleteAll();
+    }
 
     @BeforeEach
     void setup() throws Exception {
@@ -220,5 +227,123 @@ class OpenTodayIntegrationTest {
         mvc.perform(get(TODAY)).andExpect(status().isUnauthorized());
         var client = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
         mvc.perform(get(TODAY).header("Authorization", client.token())).andExpect(status().isForbidden());
+    }
+
+    private ResultActions toggle(String token, String body) throws Exception {
+        return mvc.perform(patch(TODAY).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private void switchToAgendaOnly() throws Exception {
+        mvc.perform(patch("/professional/me/operation-mode").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"AGENDA_ONLY\"}")).andExpect(status().isOk());
+    }
+
+    private ResultActions queue(boolean value) throws Exception {
+        return mvc.perform(patch("/professional/me/accepting-new").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"value\":" + value + "}")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("fila e agenda (DEC-585): fechar a fila fecha a agenda de hoje para clientes novos; reabrir libera; o toggle da agenda da 409")
+    void queueToggleClosesTodaysAgenda() throws Exception {
+        open(owner, HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.agenda_released").value(true));
+        toggle(owner, "{\"agenda_released\":false}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_TOGGLE_WITH_QUEUE"));
+
+        queue(false);
+        mvc.perform(get(TODAY).header("Authorization", owner)).andExpect(jsonPath("$.agenda_released").value(false))
+                .andExpect(jsonPath("$.agenda_closed_today").value(true));
+        mvc.perform(get("/attendances/intentions/professional/{id}", ownerId))
+                .andExpect(jsonPath("$.days[0].agenda_released").value(false))
+                .andExpect(jsonPath("$.days[1].agenda_released").value(true));
+
+        mvc.perform(patch("/professional/me/status").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"WORKING\"}")).andExpect(status().isOk());
+        queue(true);
+        mvc.perform(get(TODAY).header("Authorization", owner)).andExpect(jsonPath("$.agenda_released").value(true));
+    }
+
+    private ResultActions book(String client, String service, java.time.OffsetDateTime when) throws Exception {
+        return mvc.perform(post("/attendances/intentions").header("Authorization", client).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"professionalId\":\"" + ownerId + "\",\"serviceItemIds\":[\"" + service + "\"],\"desiredTime\":\"" + when + "\"}"));
+    }
+
+    /** O proximo dia, 10h: o relogio da bateria nao deixa um horario certo de hoje. O toggle e posto nesse dia, direto no banco. */
+    private void closeAgendaOn(LocalDate date) {
+        tx.executeWithoutResult(t -> {
+            var p = professionalRepository.findById(UUID.fromString(ownerId)).orElseThrow();
+            p.setAgendaClosedOn(date);
+            professionalRepository.save(p);
+        });
+    }
+
+    @Test
+    @DisplayName("toggle Agenda liberada: fecha so hoje, sem mudar o horario; ligar ou abrir hoje de novo libera (DEC-583)")
+    void toggleClosesOnlyToday() throws Exception {
+        switchToAgendaOnly();
+        open(owner, HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.agenda_released").value(true));
+
+        toggle(owner, "{\"agenda_released\":false}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.agenda_released").value(false))
+                .andExpect(jsonPath("$.agenda_closed_today").value(true))
+                .andExpect(jsonPath("$.work_status").value("WORKING"))
+                .andExpect(jsonPath("$.accepting_new").value(false)); // o campo da fila nao muda
+        mvc.perform(get("/attendances/intentions/professional/{id}", ownerId))
+                .andExpect(jsonPath("$.days[0].agenda_released").value(false))
+                .andExpect(jsonPath("$.days[0].closed").value(false))
+                .andExpect(jsonPath("$.days[0].day_off").value(false))
+                .andExpect(jsonPath("$.days[1].agenda_released").value(true));
+
+        toggle(owner, "{\"agenda_released\":true}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.agenda_released").value(true)).andExpect(jsonPath("$.agenda_closed_today").value(false));
+        toggle(owner, "{\"agenda_released\":false}").andExpect(status().isOk());
+        open(owner, HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.agenda_released").value(true));
+
+        toggle(owner, "{}").andExpect(status().isUnprocessableEntity());
+        toggle(TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token(), "{\"agenda_released\":false}")
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("ligar o toggle num dia fechado nao abre o dia: para isso existe abrir hoje")
+    void toggleDoesNotOpenClosedDay() throws Exception {
+        switchToAgendaOnly();
+        toggle(owner, "{\"agenda_released\":true}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.agenda_released").value(false)).andExpect(jsonPath("$.closed_today").value(true));
+    }
+
+    @Test
+    @DisplayName("dia fechado no toggle: cliente novo recebe 409 e solicita; quem ja agendou muda o horario; o aceite nao religa o dia")
+    void closedDayOnlyForNewClients() throws Exception {
+        String service = TestUserUtils.createServiceItem(mvc, mapper, storeId, owner, ServiceItemType.CORTE_MAQUINA, "Barba",
+                BigDecimal.valueOf(20)).id();
+        LocalDate day = today.plusDays(1);
+        String booked = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        String fresh = TestUserUtils.registerAndLoginUser(mvc, mapper, faker).token();
+        String mine = new org.json.JSONObject(book(booked, service, BusinessClock.at(day, LocalTime.of(10, 0)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).getString("id");
+        closeAgendaOn(day);
+
+        book(fresh, service, BusinessClock.at(day, LocalTime.of(14, 0))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_NOT_ACCEPTING_NEW"));
+        mvc.perform(patch("/attendances/intentions/{id}", mine).header("Authorization", booked)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"desiredTime\":\"" + BusinessClock.at(day, LocalTime.of(11, 0)) + "\"}"))
+                .andExpect(status().isOk());
+
+        String request = new org.json.JSONObject(mvc.perform(post("/attendances/cut-requests").header("Authorization", fresh)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"professionalId\":\"" + ownerId + "\",\"establishmentId\":\"" + storeId
+                                + "\",\"serviceItemIds\":[\"" + service + "\"],\"desiredTime\":\""
+                                + BusinessClock.at(day, LocalTime.of(14, 0)) + "\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.agenda_requested").value(true))
+                .andReturn().getResponse().getContentAsString()).getString("id");
+        mvc.perform(patch("/attendances/cut-requests/{id}/accept", request).header("Authorization", owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        tx.executeWithoutResult(t -> {
+            var p = professionalRepository.findById(UUID.fromString(ownerId)).orElseThrow();
+            org.assertj.core.api.Assertions.assertThat(p.isAgendaReleasedOn(day)).isFalse();
+            org.assertj.core.api.Assertions.assertThat(p.getWorkingHours().hasExceptionOn(day)).isFalse();
+        });
     }
 }

@@ -1,6 +1,7 @@
 package com.ospaulos.vupth.web.rest.professional.controller;
 
 import com.ospaulos.vupth.api.professional.dto.request.OpenTodayRequest;
+import com.ospaulos.vupth.api.professional.dto.request.ReleaseAgendaRequest;
 import com.ospaulos.vupth.api.professional.dto.response.OpenTodayResponse;
 import com.ospaulos.vupth.api.professional.usecase.OpenTodayUseCase;
 import com.ospaulos.vupth.domain.establishment.service.EstablishmentAutoCloseScheduler;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,5 +40,12 @@ public class OpenTodayController {
         queuePublisher.broadcastQueue(result.establishmentId());
         autoCloseScheduler.reschedule(); // o fechamento automatico segue a hora de hoje
         return ResponseEntity.ok(result.response());
+    }
+
+    /** O toggle "Agenda liberada": so hoje e so para clientes novos (DEC-583). */
+    @PatchMapping
+    public ResponseEntity<OpenTodayResponse> releaseAgenda(@RequestBody @Valid ReleaseAgendaRequest request,
+                                                           @AuthenticationPrincipal UserDetailsImpl user) {
+        return ResponseEntity.ok(useCase.releaseAgenda(user.getUserId(), request.agendaReleased()));
     }
 }

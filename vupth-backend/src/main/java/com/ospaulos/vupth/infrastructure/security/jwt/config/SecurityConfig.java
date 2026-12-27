@@ -313,6 +313,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/professional/me/agenda").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.POST, "/professional/me/hours/**").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PUT, "/professional/me/hours/**").hasRole("PROFESSIONAL")
+                        .requestMatchers(HttpMethod.PATCH, "/professional/me/hours/**").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.DELETE, "/professional/me/hours/**").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PATCH, "/professional/me/status").hasRole("PROFESSIONAL")
                         .requestMatchers(HttpMethod.PATCH, "/professional/me/accepting-new").hasRole("PROFESSIONAL")

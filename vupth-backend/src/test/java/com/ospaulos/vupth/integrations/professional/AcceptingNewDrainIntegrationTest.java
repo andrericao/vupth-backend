@@ -170,7 +170,7 @@ class AcceptingNewDrainIntegrationTest {
 
     @Test
     @Order(20)
-    @DisplayName("fechar fila: walk-in e intent targetTime 409, INTENTION futura 201, quem ja esta recebe QUEUE_CLOSING")
+    @DisplayName("fechar fila: walk-in e intent targetTime 409, agendar hoje 409 e amanha 201, quem ja esta recebe QUEUE_CLOSING")
     void closeQueue_blocksNewAnnouncesQueued() throws Exception {
         clearInvocations(pushPublisher);
 
@@ -200,9 +200,18 @@ class AcceptingNewDrainIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PROFESSIONAL_NOT_ACCEPTING_NEW"));
 
-        // "Agendar data futura" que segue livre = INTENTION (#4, fora da fila viva).
+        // DEC-585: fila e agenda tem um toggle so; fechou a fila, hoje o cliente solicita em vez de agendar.
+        mvc.perform(post("/attendances/intentions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", scheduler.token())
+                        .content(mapper.writeValueAsString(new CreateIntentionRequest(
+                                UUID.fromString(professionalId), serviceItemIds, OffsetDateTime.now().plusMinutes(1)))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENDA_NOT_ACCEPTING_NEW"));
+
+        // Os outros dias seguem livres = INTENTION (#4, fora da fila viva).
         CreateIntentionRequest intentionRequest = new CreateIntentionRequest(
-                UUID.fromString(professionalId), serviceItemIds, OffsetDateTime.now().plusMinutes(120));
+                UUID.fromString(professionalId), serviceItemIds, OffsetDateTime.now().plusDays(1));
         var intentionResult = mvc.perform(post("/attendances/intentions")
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", scheduler.token())
