@@ -98,6 +98,12 @@ class IntentionUpdateCancelIntegrationTest {
         log.info("[IntentionUpdateCancel] setup — estab={} prof={}", establishmentId, professionalId);
     }
 
+    /** Cada caso agenda no mesmo horario, e horario ocupado e recusado (DEC-492). */
+    @org.junit.jupiter.api.AfterEach
+    void freeTheSlots() {
+        attendanceRepository.deleteAll();
+    }
+
     /** Uma intenção criada + o token do cliente dono (para exercitar dono vs. não-dono). */
     private record OwnedIntention(String ownerClientToken, UUID id) {}
 

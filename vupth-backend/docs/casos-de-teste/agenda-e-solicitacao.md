@@ -36,6 +36,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 13 | Sem semana, hoje com a loja aberta: 201 (DEC-456) | — | ✅ * | ❌ |
 | 14 | Data com folga marcada (exceção fechada): 422 | — | ✅ `ProfessionalHoursIntegrationTest` | ❌ |
 | 15 | Não cabe antes do fechamento: 409 `PROFESSIONAL_AGENDA_FULL` | — | ✅ | ✅ |
+| 32 | Agendar ou remarcar num horário que invade outro, de cliente ou marcado pelo profissional: 409 `AGENDA_SLOT_TAKEN`, sem empurrar; colado vale; dois no mesmo instante, um 201 e um 409 (DEC-492) | — | ✅ `AgendaSlotTakenIntegrationTest` | ✅ `08j` |
 
 ## Solicitar (`POST /attendances/cut-requests` com `desiredTime`)
 
