@@ -304,14 +304,16 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     }
 
     /**
-     * abrir-dia-sem-semana (Andre, 06/11): o cliente agenda direto nesta data? Com a semana montada e o dia aberto na agenda
-     * dele. Abrir o dia nao e disponibilizar a agenda: sem semana, o cliente so solicita.
+     * O cliente agenda direto nesta data? Com a semana montada, se o dia esta aberto nela. DEC-484 (Andre, 23/12, altera o
+     * abrir-dia-sem-semana): sem a semana, se ele abriu a data a mao ou aceitou uma solicitacao dela.
      * DEC-456 (Andre, 22/12, altera a DEC-302): a loja aberta hoje libera a agenda de hoje de quem nao montou a semana.
      * DEC-577 (Andre, 26/12): quem montou a semana e abriu num dia fechado dela tambem libera o dia ({@link #openedOnClosedDay}).
      */
     public boolean isAgendaReleasedOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();
-        return own.isConfigured() ? !own.on(date).closed() || openedOnClosedDay(own, date) : isStoreOpenOn(date);
+        DayHours day = own.on(date);
+        return day != null && !day.closed()
+                || (own.isConfigured() ? openedOnClosedDay(own, date) : isStoreOpenOn(date));
     }
 
     /**

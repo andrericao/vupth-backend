@@ -186,7 +186,8 @@ class ScheduleRequestIntegrationTest {
     @Order(5)
     @DisplayName("B monta a semana sem aceitar: o pedido do dia que abriu vence e o cliente agenda direto")
     void buildingTheWeekExpiresTheRequest() throws Exception {
-        String id = request(b, clientToken, target, 11);
+        // o dia seguinte ao alvo: o aceite do terceiro caso ja liberou o alvo para B (DEC-484)
+        String id = request(b, clientToken, target.plusDays(1), 11);
         assertThat(cutRequestRepository.findById(UUID.fromString(id)).orElseThrow().isAgendaRequested()).isTrue();
 
         mvc.perform(put("/professional/me/hours/weekly").contentType(MediaType.APPLICATION_JSON)

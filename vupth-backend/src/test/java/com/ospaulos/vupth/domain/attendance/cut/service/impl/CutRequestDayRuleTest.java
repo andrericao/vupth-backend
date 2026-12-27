@@ -80,6 +80,31 @@ class CutRequestDayRuleTest {
     }
 
     @Test
+    @DisplayName("sem semana (DEC-484): a data aberta a mao e liberada, no horario dela; as outras seguem solicitacao")
+    void dayOpenedByHandIsReleased() {
+        Professional p = professional(OpenStatus.CLOSED, week(null));
+        p.applyWorkingHours(BusinessHours.notConfigured().withOpenDay(FAR, DayHours.open(LocalTime.of(9, 0), LocalTime.of(12, 0)), TODAY));
+        assertThat(code(p, FAR)).isEqualTo("CUT_REQUEST_DAY_RELEASED");
+        assertThat(CutRequestServiceImpl.isAgendaClosedOn(p, at(FAR))).isFalse();
+        assertThat(p.getEffectiveHours().isWithin(FAR, LocalTime.of(10, 0))).isTrue();
+        assertThat(p.getEffectiveHours().isWithin(FAR, LocalTime.of(15, 0))).isFalse();
+        assertThat(code(p, FAR.plusDays(1))).isNull();
+        assertThat(CutRequestServiceImpl.isAgendaClosedOn(p, at(FAR.plusDays(1)))).isTrue();
+        assertThat(p.getEffectiveHours().isWithin(FAR.plusDays(1), LocalTime.of(15, 0))).isTrue();
+    }
+
+    @Test
+    @DisplayName("so agenda (DEC-484): pedido de hoje com horario vira agendamento; com fila, entra na fila")
+    void agendaOnlyTurnsTodayIntoAppointment() {
+        Professional p = professional(OpenStatus.CLOSED, null);
+        OffsetDateTime now = at(TODAY);
+        assertThat(CutRequestServiceImpl.becomesAppointment(p, now.plusHours(1), now, p.zone())).isFalse();
+        p.setOperationMode(com.ospaulos.vupth.domain.professional.valueObject.OperationMode.AGENDA_ONLY);
+        assertThat(CutRequestServiceImpl.becomesAppointment(p, now.plusHours(1), now, p.zone())).isTrue();
+        assertThat(CutRequestServiceImpl.becomesAppointment(p, null, now, p.zone())).isFalse();
+    }
+
+    @Test
     @DisplayName("semana montada: dia fechado nela e folga -> 422 CUT_REQUEST_DAY_OFF (DEC-461)")
     void dayOff() {
         Professional p = professional(OpenStatus.CLOSED, null);

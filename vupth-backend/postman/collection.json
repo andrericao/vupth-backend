@@ -21755,14 +21755,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] solicitar o horario que ja tem dono -> 409 AGENDA_SLOT_TAKEN (DEC-515)",
+     "name": "[ERRO] pedir no dia que ganhou um aceite -> 422 CUT_REQUEST_DAY_RELEASED (DEC-484)",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test('Status 409', () => pm.response.to.have.status(409));",
-         "pm.test('AGENDA_SLOT_TAKEN', () => pm.expect(pm.response.json().code).to.equal('AGENDA_SLOT_TAKEN'));"
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('CUT_REQUEST_DAY_RELEASED'));"
         ],
         "type": "text/javascript"
        }
@@ -21793,7 +21793,171 @@
      "response": []
     },
     {
-     "name": "cliente solicita outro horario do mesmo dia (15h) -> 201 PENDING",
+     "name": "so agenda (profissional) -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('modo AGENDA_ONLY', () => pm.expect(pm.response.json().operation_mode).to.eql('AGENDA_ONLY'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/operation-mode",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"mode\":\"AGENDA_ONLY\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "so agenda: solicitar com dia e hora -> 201 agenda_requested (DEC-484)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const o = new Date(pm.collectionVariables.get('sa_closed_day') + 'T12:00:00Z'); o.setUTCDate(o.getUTCDate() + 1);",
+         "pm.collectionVariables.set('sa_other_day', o.toISOString().slice(0, 10));",
+         "o.setUTCDate(o.getUTCDate() + 1);",
+         "pm.collectionVariables.set('sa_slot_day', o.toISOString().slice(0, 10));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "pm.test('agenda_requested', () => pm.expect(pm.response.json().agenda_requested).to.eql(true));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_other_day}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] so agenda: pedir sem horario -> 409 PROFESSIONAL_AGENDA_ONLY",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('PROFESSIONAL_AGENDA_ONLY'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"]}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "volta a fila e agenda (profissional) -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('modo QUEUE', () => pm.expect(pm.response.json().operation_mode).to.eql('QUEUE'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/operation-mode",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"mode\":\"QUEUE\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "cliente solicita as 15h de outro dia nao liberado -> 201 PENDING",
      "event": [
       {
        "listen": "test",
@@ -21825,7 +21989,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T15:00:00-03:00\"}"
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_slot_day}}T15:00:00-03:00\"}"
       }
      },
      "response": []
@@ -21862,7 +22026,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"client_name\":\"Seu Ze\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T15:00:00-03:00\"}"
+       "raw": "{\"client_name\":\"Seu Ze\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_slot_day}}T15:00:00-03:00\"}"
       }
      },
      "response": []
@@ -21897,6 +22061,44 @@
       "url": "{{base_url}}/attendances/cut-requests/mine",
       "auth": {
        "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] solicitar o horario que ja tem dono -> 409 AGENDA_SLOT_TAKEN (DEC-515)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('AGENDA_SLOT_TAKEN', () => pm.expect(pm.response.json().code).to.equal('AGENDA_SLOT_TAKEN'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_slot_day}}T15:00:00-03:00\"}"
       }
      },
      "response": []
