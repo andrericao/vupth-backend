@@ -51,10 +51,17 @@ class OpenTodayIntegrationTest {
     @Autowired ProfessionalRepository professionalRepository;
     @Autowired ProfessionalIntervalRepository intervalRepository;
     @Autowired TransactionTemplate tx;
+    @Autowired com.ospaulos.vupth.domain.attendance.cut.repository.CutRequestRepository cutRequests;
 
     private final Faker faker = new Faker();
     private final LocalDate today = BusinessClock.today();
     private String owner, ownerId, storeId;
+
+    /** O pedido aceito aponta para o atendimento: sem isto, a classe seguinte nao consegue limpar os atendimentos. */
+    @org.junit.jupiter.api.AfterEach
+    void clearRequests() {
+        cutRequests.deleteAll();
+    }
 
     @BeforeEach
     void setup() throws Exception {
