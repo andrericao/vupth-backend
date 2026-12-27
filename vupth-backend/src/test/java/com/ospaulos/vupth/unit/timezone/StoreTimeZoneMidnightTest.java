@@ -69,6 +69,7 @@ class StoreTimeZoneMidnightTest {
             "America/Sao_Paulo,  2026-12-24, 23:30",
             "America/Manaus,     2026-12-24, 22:30",
             "America/Rio_Branco, 2026-12-24, 21:30",
+            "America/Eirunepe,   2026-12-24, 21:30",
             "America/Noronha,    2026-12-25, 00:30"})
     void today(String zone, LocalDate day, LocalTime time) {
         nowIs(BASE);
@@ -82,6 +83,7 @@ class StoreTimeZoneMidnightTest {
             "America/Sao_Paulo,  2026-12-24T03:00:00Z",
             "America/Manaus,     2026-12-24T04:00:00Z",
             "America/Rio_Branco, 2026-12-24T05:00:00Z",
+            "America/Eirunepe,   2026-12-24T05:00:00Z",
             "America/Noronha,    2026-12-24T02:00:00Z"})
     void dayBounds(String zone, String start) {
         LocalDate day = LocalDate.of(2026, 12, 24);

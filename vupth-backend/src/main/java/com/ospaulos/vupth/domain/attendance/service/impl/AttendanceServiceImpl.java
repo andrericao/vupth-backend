@@ -667,7 +667,7 @@ public class AttendanceServiceImpl implements AttendanceService {
      * nao passa por aqui: e o proprio profissional autorizando aquele horario. DEC-456: a loja aberta hoje libera hoje.
      */
     private void requireReleasedAgenda(Professional professional, OffsetDateTime desiredTime) {
-        if (!professional.getWorkingHours().isConfigured() && !professional.isStoreOpenOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
+        if (!professional.getWorkingHours().isConfigured() && !professional.isAgendaReleasedOn(BusinessClock.dateAt(desiredTime, professional.zone()))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
         }
     }
@@ -695,7 +695,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
         // agenda-do-profissional: dentro da loja, mas tambem dentro da agenda dele (sem agenda = a da loja).
         BusinessHours effectiveHours = BusinessHours.effective(
-                establishment.getBusinessHours(), professional.getWorkingHours());
+                establishment.getBusinessHours(), professional.getBookableHours());
         if (!effectiveHours.isWithin(BusinessClock.dateAt(desiredTime, establishment.zone()),
                 BusinessClock.timeAt(desiredTime, establishment.zone()))) {
             throw new IntentionOutsideProfessionalHoursException(desiredTime);
@@ -795,17 +795,17 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     private boolean fitsBeforeClosing(BusinessHours hours, OffsetDateTime start, int durationMinutes,
                                       java.time.ZoneId zone) {
-        if (!hours.isConfigured()) {
-            return true;
-        }
         java.time.LocalDate day = BusinessClock.dateAt(start, zone);
         java.time.LocalTime time = BusinessClock.timeAt(start, zone);
         DayHours eve = hours.on(day.minusDays(1));
         OffsetDateTime closing;
-        if (eve.crossesMidnight() && time.isBefore(eve.closes())) {
+        if (eve != null && eve.crossesMidnight() && time.isBefore(eve.closes())) {
             closing = BusinessClock.at(day, eve.closes(), zone);
         } else {
             DayHours today = hours.on(day);
+            if (today == null) { // sem horario nesta data
+                return true;
+            }
             if (today.closed()) {
                 return false;
             }

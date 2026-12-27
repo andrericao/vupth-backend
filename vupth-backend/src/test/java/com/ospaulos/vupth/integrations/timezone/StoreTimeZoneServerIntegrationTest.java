@@ -115,6 +115,7 @@ class StoreTimeZoneServerIntegrationTest {
             "America/Sao_Paulo,  08:00, 23:00, 422", // 23:30, fechada
             "America/Manaus,     08:00, 23:00, 201", // 22:30, cabe ate as 23:00
             "America/Rio_Branco, 08:00, 23:00, 201", // 21:30
+            "America/Eirunepe,   08:00, 21:45, 409", // comeca 21:30 e nao cabe ate as 21:45
             "America/Noronha,    08:00, 23:00, 422", // 00:30, fechada
             "America/Sao_Paulo,  18:00, 02:00, 201", // vira a meia-noite
             "America/Noronha,    18:00, 02:00, 201", // 00:30, no expediente da vespera

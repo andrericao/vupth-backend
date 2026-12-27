@@ -195,6 +195,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/users", "/users/email/**", "/users/id/**").denyAll()
                         .requestMatchers(HttpMethod.GET, "/professional/*/service-items").permitAll()
                         // Agenda do profissional (agenda-do-profissional): leitura publica, o Client le no Agendar
+                        .requestMatchers("/professional/me/hours/today").hasRole("PROFESSIONAL") // DEC-473/476
                         .requestMatchers(HttpMethod.GET, "/professional/*/hours").permitAll()
                         .requestMatchers(HttpMethod.GET, "/service-types/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/professional-queue/add-quest-attendance").permitAll()

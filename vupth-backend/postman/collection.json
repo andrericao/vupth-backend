@@ -1423,6 +1423,7 @@
          "});",
          "pm.test(\"#11: itens trazem estimated_wait_minutes\", () => {",
          "  pm.response.json().forEach(e => pm.expect(e).to.have.property(\"estimated_wait_minutes\"));",
+         "  pm.response.json().forEach(e => pm.expect(e.queue_open, 'queue_open').to.be.a('boolean'));",
          "});",
          "pm.test(\"campos-do-historico: itens trazem rating_average, rating_count e rating_best\", () => {",
          "  pm.response.json().forEach(e => {",
@@ -2971,11 +2972,15 @@
          "    pm.expect(viFechada).to.eql(false);",
          "  });",
          "});",
-         "pm.test(\"espera nao-decrescente entre as abertas (null por ultimo)\", () => {",
-         "  const esperas = pm.response.json().filter(e => e.is_open)",
+         "pm.test(\"DEC-585: entre as abertas, quem recebe na fila vem antes de quem nao recebe\", () => {",
+         "  const recebe = pm.response.json().filter(e => e.is_open).map(e => e.queue_open ? 0 : 1);",
+         "  for (let i = 1; i < recebe.length; i++) pm.expect(recebe[i]).to.be.at.least(recebe[i - 1]);",
+         "});",
+         "[true, false].forEach(aberta => pm.test(`espera nao-decrescente entre as abertas com queue_open ${aberta} (null por ultimo)`, () => {",
+         "  const esperas = pm.response.json().filter(e => e.is_open && e.queue_open === aberta)",
          "    .map(e => e.estimated_wait_minutes === null ? Number.MAX_SAFE_INTEGER : e.estimated_wait_minutes);",
          "  for (let i = 1; i < esperas.length; i++) pm.expect(esperas[i]).to.be.at.least(esperas[i - 1]);",
-         "});"
+         "}));"
         ],
         "type": "text/javascript"
        }
@@ -21755,14 +21760,14 @@
      "response": []
     },
     {
-     "name": "[ERRO] solicitar o horario que ja tem dono -> 409 AGENDA_SLOT_TAKEN (DEC-515)",
+     "name": "[ERRO] pedir no dia que ganhou um aceite -> 422 CUT_REQUEST_DAY_RELEASED (DEC-484)",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
-         "pm.test('Status 409', () => pm.response.to.have.status(409));",
-         "pm.test('AGENDA_SLOT_TAKEN', () => pm.expect(pm.response.json().code).to.equal('AGENDA_SLOT_TAKEN'));"
+         "pm.test('Status 422', () => pm.response.to.have.status(422));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('CUT_REQUEST_DAY_RELEASED'));"
         ],
         "type": "text/javascript"
        }
@@ -21793,7 +21798,171 @@
      "response": []
     },
     {
-     "name": "cliente solicita outro horario do mesmo dia (15h) -> 201 PENDING",
+     "name": "so agenda (profissional) -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('modo AGENDA_ONLY', () => pm.expect(pm.response.json().operation_mode).to.eql('AGENDA_ONLY'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/operation-mode",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"mode\":\"AGENDA_ONLY\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "so agenda: solicitar com dia e hora -> 201 agenda_requested (DEC-484)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const o = new Date(pm.collectionVariables.get('sa_closed_day') + 'T12:00:00Z'); o.setUTCDate(o.getUTCDate() + 1);",
+         "pm.collectionVariables.set('sa_other_day', o.toISOString().slice(0, 10));",
+         "o.setUTCDate(o.getUTCDate() + 1);",
+         "pm.collectionVariables.set('sa_slot_day', o.toISOString().slice(0, 10));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 201', () => pm.response.to.have.status(201));",
+         "pm.test('agenda_requested', () => pm.expect(pm.response.json().agenda_requested).to.eql(true));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_other_day}}T10:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] so agenda: pedir sem horario -> 409 PROFESSIONAL_AGENDA_ONLY",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('PROFESSIONAL_AGENDA_ONLY'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"]}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "volta a fila e agenda (profissional) -> 200",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('modo QUEUE', () => pm.expect(pm.response.json().operation_mode).to.eql('QUEUE'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/operation-mode",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"mode\":\"QUEUE\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "cliente solicita as 15h de outro dia nao liberado -> 201 PENDING",
      "event": [
       {
        "listen": "test",
@@ -21825,7 +21994,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T15:00:00-03:00\"}"
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_slot_day}}T15:00:00-03:00\"}"
       }
      },
      "response": []
@@ -21862,7 +22031,7 @@
       },
       "body": {
        "mode": "raw",
-       "raw": "{\"client_name\":\"Seu Ze\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_closed_day}}T15:00:00-03:00\"}"
+       "raw": "{\"client_name\":\"Seu Ze\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_slot_day}}T15:00:00-03:00\"}"
       }
      },
      "response": []
@@ -21897,6 +22066,203 @@
       "url": "{{base_url}}/attendances/cut-requests/mine",
       "auth": {
        "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] solicitar o horario que ja tem dono -> 409 AGENDA_SLOT_TAKEN (DEC-515)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 409', () => pm.response.to.have.status(409));",
+         "pm.test('AGENDA_SLOT_TAKEN', () => pm.expect(pm.response.json().code).to.equal('AGENDA_SLOT_TAKEN'));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_client_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/attendances/cut-requests",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"professionalId\":\"{{sa_owner_id}}\",\"establishmentId\":\"{{sa_estab_id}}\",\"serviceItemIds\":[\"{{sa_service_item_id}}\"],\"desiredTime\":\"{{sa_slot_day}}T15:00:00-03:00\"}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "setup: loja fechada todos os dias (sa)",
+     "event": [
+      {
+       "listen": "prerequest",
+       "script": {
+        "exec": [
+         "const days=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'].map(d=>({day:d,closed:true}));",
+         "pm.collectionVariables.set('sa_store_week', JSON.stringify({days}));"
+        ],
+        "type": "text/javascript"
+       }
+      },
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{sa_estab_id}}/hours/weekly",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{{sa_store_week}}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "abrir hoje: dia fechado -> closed_today true (DEC-473)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('closed_today true', () => pm.expect(pm.response.json().closed_today).to.eql(true));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "[ERRO] abrir hoje com refeicao fora do horario -> 422",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 422', () => pm.response.to.have.status(422));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"opens\":\"10:00\",\"closes\":\"23:59\",\"lunch\":{\"start\":\"08:00\",\"end\":\"09:00\"}}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "abrir hoje com horario e almoco do dia -> 200 WORKING, fila e agenda abertas (DEC-473/476)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "const b = pm.response.json();",
+         "pm.test('aberta hoje', () => { pm.expect(b.closed_today).to.eql(false); pm.expect(b.work_status).to.eql('WORKING'); });",
+         "pm.test('fila e agenda abertas', () => { pm.expect(b.accepting_new).to.eql(true); pm.expect(b.agenda_released).to.eql(true); });",
+         "pm.test('almoco guardado', () => pm.expect(b.last_lunch.start).to.match(/^13:00/));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"opens\":\"00:00\",\"closes\":\"23:59\",\"lunch\":{\"start\":\"13:00\",\"end\":\"13:30\"}}"
       }
      },
      "response": []
@@ -23966,7 +24332,7 @@
      "response": []
     },
     {
-     "name": "fatia 3: drenagem — finish do ULTIMO -> auto-OFF",
+     "name": "fatia 3: drenagem — finish do ULTIMO",
      "event": [
       {
        "listen": "test",
@@ -24008,7 +24374,7 @@
      "response": []
     },
     {
-     "name": "fatia 3: /me apos drenagem — OFF e fila fechada",
+     "name": "fatia 3: /me apos o ultimo — segue WORKING, fila fechada (DEC-586)",
      "event": [
       {
        "listen": "test",
@@ -24016,7 +24382,7 @@
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const r = pm.response.json();",
-         "pm.test(\"auto-OFF no fim da drenagem\", () => pm.expect(r.work_status).to.equal(\"OFF\"));",
+         "pm.test(\"acabar a fila nao tira da loja\", () => pm.expect(r.work_status).to.equal(\"WORKING\"));",
          "pm.test(\"accepting_new segue false ate o turno novo\", () => pm.expect(r.accepting_new).to.be.false);"
         ],
         "type": "text/javascript"
@@ -24044,14 +24410,14 @@
      "response": []
     },
     {
-     "name": "fatia 3: loja fechou sozinha -> CLOSED",
+     "name": "fatia 3: a loja segue aberta -> OPEN (DEC-586)",
      "event": [
       {
        "listen": "test",
        "script": {
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-         "pm.test(\"open_status CLOSED (ultimo presente saiu)\", () => pm.expect(pm.response.json().open_status).to.equal(\"CLOSED\"));"
+         "pm.test(\"open_status OPEN\", () => pm.expect(pm.response.json().open_status).to.equal(\"OPEN\"));"
         ],
         "type": "text/javascript"
        }
@@ -24151,7 +24517,7 @@
      "response": []
     },
     {
-     "name": "fatia 3: fechar fila SEM nada ativo -> auto-OFF imediato",
+     "name": "fatia 3: fechar fila SEM nada ativo -> segue WORKING (DEC-586)",
      "event": [
       {
        "listen": "test",
@@ -24160,7 +24526,7 @@
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "const r = pm.response.json();",
          "pm.test(\"accepting_new=false\", () => pm.expect(r.accepting_new).to.be.false);",
-         "pm.test(\"sem nada ativo ja vira OFF na hora\", () => pm.expect(r.work_status).to.equal(\"OFF\"));"
+         "pm.test(\"fechar a fila vazia nao tira da loja\", () => pm.expect(r.work_status).to.equal(\"WORKING\"));"
         ],
         "type": "text/javascript"
        }
@@ -24199,7 +24565,7 @@
         "exec": [
          "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
          "pm.test(\"accepting_new=true\", () => pm.expect(pm.response.json().accepting_new).to.be.true);",
-         "pm.test(\"reabrir NAO mexe no work_status (segue OFF)\", () => pm.expect(pm.response.json().work_status).to.equal(\"OFF\"));"
+         "pm.test(\"reabrir NAO mexe no work_status (segue WORKING)\", () => pm.expect(pm.response.json().work_status).to.equal(\"WORKING\"));"
         ],
         "type": "text/javascript"
        }
@@ -24225,6 +24591,43 @@
       "body": {
        "mode": "raw",
        "raw": "{\"value\":true}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "fatia 3: prof sai (Fora) antes da abertura real",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "exec": [
+         "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+        ],
+        "type": "text/javascript"
+       }
+      }
+     ],
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{ps_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/professional/me/status",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"status\":\"OFF\"}"
       }
      },
      "response": []

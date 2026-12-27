@@ -113,7 +113,12 @@ public class VacancyService {
             return Optional.empty();
         }
         UUID professionalId = source.getProfessional().getId();
-        if (!vacancies.findByProfessionalIdAndStatus(professionalId, VacancyStatus.OPEN).isEmpty()
+        // a que venceu, ou cuja origem saiu da fila, so fechava se alguem a olhasse: ficava aberta e travava as proximas (DEC-591)
+        boolean stillOpen = false;
+        for (Vacancy open : vacancies.findByProfessionalIdAndStatus(professionalId, VacancyStatus.OPEN)) {
+            stillOpen |= !closeIfTooShort(open, now);
+        }
+        if (stillOpen
                 || vacancies.existsByProfessionalIdAndFilledFromQueueTrueAndFilledAtAfter(professionalId, now.minusMinutes(NO_CHAIN_MINUTES))) {
             return Optional.empty();
         }
@@ -441,14 +446,6 @@ public class VacancyService {
                 vacancies.save(filled);
                 tellLosers(filled, clientId);
             }
-        }
-    }
-
-    /** A origem saiu da fila: a vaga fecha (o tempo livre ja foi absorvido pelo recalculo). */
-    public void closeForSource(UUID sourceAttendanceId) {
-        for (Vacancy v : vacancies.findBySourceAttendanceIdAndStatus(sourceAttendanceId, VacancyStatus.OPEN)) {
-            v.setStatus(VacancyStatus.CLOSED);
-            vacancies.save(v);
         }
     }
 

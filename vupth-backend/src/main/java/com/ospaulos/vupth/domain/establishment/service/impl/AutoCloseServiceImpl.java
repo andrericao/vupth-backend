@@ -127,8 +127,7 @@ public class AutoCloseServiceImpl implements AutoCloseService {
                             professional.getId());
                 } else if (attendanceRepository.existsByProfessional_IdAndStatusIn(
                         professional.getId(), ACTIVE_STATUSES)) {
-                    // Drenando: o finish do ultimo da o OFF (fatia 3). A fila tambem esvazia por cancelamento,
-                    // saida ou falta, que nao dao OFF: outra carencia, sem novo aviso, confere de novo.
+                    // Drenando: acabar a fila nao da OFF (DEC-586). Outra carencia, sem novo aviso, confere de novo.
                     professional.setClosingGraceUntil(now.plusMinutes(graceMinutes));
                     log.info("[AutoClose] grace — professional={} drenando; confere de novo em {}min",
                             professional.getId(), graceMinutes);
