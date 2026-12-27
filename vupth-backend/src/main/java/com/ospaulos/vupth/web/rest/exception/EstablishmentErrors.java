@@ -259,6 +259,22 @@ public interface EstablishmentErrors extends ErrorHandling {
         return build(HttpStatus.CONFLICT, ex.getMessage(), "PROFESSIONAL_HAS_ACTIVE_ATTENDANCES");
     }
 
+    // DEC-583 — "Agenda liberada" desligada no dia: agendamento novo nao entra; quem ja agendou continua.
+    @ExceptionHandler(com.ospaulos.vupth.domain.professional.exception.AgendaNotAcceptingNewException.class)
+    default ResponseEntity<ErrorResponse> handleAgendaNotAcceptingNew(
+            com.ospaulos.vupth.domain.professional.exception.AgendaNotAcceptingNewException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaNotAcceptingNew | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_NOT_ACCEPTING_NEW");
+    }
+
+    // DEC-585 — o toggle "Agenda liberada" e so de quem so usa agenda.
+    @ExceptionHandler(com.ospaulos.vupth.domain.professional.exception.AgendaToggleWithQueueException.class)
+    default ResponseEntity<ErrorResponse> handleAgendaToggleWithQueue(
+            com.ospaulos.vupth.domain.professional.exception.AgendaToggleWithQueueException ex, HttpServletRequest req) {
+        log.warn("[409] AgendaToggleWithQueue | {} {}", req.getMethod(), req.getRequestURI());
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "AGENDA_TOGGLE_WITH_QUEUE");
+    }
+
     // S1 fatia 3 — fila fechada (accepting_new=false): cliente novo nao entra na fila viva.
     @ExceptionHandler(ProfessionalNotAcceptingNewException.class)
     default ResponseEntity<ErrorResponse> handleProfessionalNotAcceptingNew(

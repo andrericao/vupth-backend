@@ -70,6 +70,7 @@ class SwapLifecycleIntegrationTest {
     @Autowired ServiceItemRepository serviceItemRepository;
     @Autowired ProfessionalIntervalRepository professionalIntervalRepository;
     @Autowired SwapLifecycleService lifecycle;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @MockBean PushNotificationPublisher pushPublisher;
     @MockBean QueueWebSocketPublisher wsPublisher;
@@ -91,6 +92,7 @@ class SwapLifecycleIntegrationTest {
         var estab = TestUserUtils.becomeOwner(mvc, mapper, faker, ownerProfToken);
         this.establishmentId = estab.id();
         TestUserUtils.openEstablishment(establishmentRepository, establishmentId);
+        noonAtTheStore();
         TestUserUtils.becomeProfessional(mvc, mapper, faker, ownerProfToken, establishmentId, "Owner Professional");
         TestUserUtils.startShift(professionalRepository, establishmentId);
         professionalIntervalRepository.deleteAll(
@@ -109,6 +111,14 @@ class SwapLifecycleIntegrationTest {
     }
 
     // ── Helpers ───────────────────────────────────────────────────
+
+    /** Poe a loja num fuso em que agora e meio-dia: "31 min depois" fica no mesmo dia, mesmo com a suite rodando as 23h40. */
+    private void noonAtTheStore() {
+        int offset = 12 - OffsetDateTime.now(java.time.ZoneOffset.UTC).getHour(); // -11 a +12
+        String zone = "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset); // em Etc/GMT o sinal e invertido
+        assertThat(jdbc.update("UPDATE establishment SET time_zone = ? WHERE id = ?", zone, UUID.fromString(establishmentId)))
+                .isEqualTo(1);
+    }
 
     private C client() throws Exception {
         var user = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
