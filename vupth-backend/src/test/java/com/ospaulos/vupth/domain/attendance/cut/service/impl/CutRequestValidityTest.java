@@ -533,7 +533,8 @@ class CutRequestValidityTest {
 
             assertThat(cut.getStatus()).isEqualTo(CutRequestStatus.EXPIRED);
             verify(pushPublisher).notifyUser(eq(clientId), eq("Agenda aberta"),
-                    org.mockito.ArgumentMatchers.contains("Agende direto"), anyMap());
+                    org.mockito.ArgumentMatchers.contains("Agende direto"), org.mockito.ArgumentMatchers.argThat(d ->
+                            "AGENDA_OPENED".equals(d.get("type")) && String.valueOf(profId).equals(d.get("professionalId"))));
             verify(queuePublisher).notifyClient(eq(profId), any(QueueNotification.class));
         }
 

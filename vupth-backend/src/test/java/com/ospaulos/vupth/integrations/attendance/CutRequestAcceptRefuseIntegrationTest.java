@@ -177,10 +177,11 @@ class CutRequestAcceptRefuseIntegrationTest {
                         .header("Authorization", ownerProfToken)
                         .content("{\"days\":[" + days.substring(0, days.length() - 1) + "]}"))
                 .andExpect(status().isOk());
-        String tomorrowAt3am = com.ospaulos.vupth.domain.shared.BusinessClock.at(
-                com.ospaulos.vupth.domain.shared.BusinessClock.today().plusDays(1), java.time.LocalTime.of(3, 0)).toString();
+        // Depois de amanha: o aceite do caso anterior ja liberou o dia seguinte (DEC-484).
+        String dayAfterAt3am = com.ospaulos.vupth.domain.shared.BusinessClock.at(
+                com.ospaulos.vupth.domain.shared.BusinessClock.today().plusDays(2), java.time.LocalTime.of(3, 0)).toString();
         String body = "{\"professionalId\":\"" + professionalId + "\",\"establishmentId\":\"" + establishmentId
-                + "\",\"serviceItemIds\":[\"" + serviceItemId + "\"],\"desiredTime\":\"" + tomorrowAt3am + "\"}";
+                + "\",\"serviceItemIds\":[\"" + serviceItemId + "\"],\"desiredTime\":\"" + dayAfterAt3am + "\"}";
         MvcResult r = mvc.perform(post("/attendances/cut-requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", clientToken)

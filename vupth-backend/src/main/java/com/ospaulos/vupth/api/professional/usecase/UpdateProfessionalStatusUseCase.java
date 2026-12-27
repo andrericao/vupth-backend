@@ -90,6 +90,7 @@ public class UpdateProfessionalStatusUseCase {
             professional.setAcceptingNew(false);
         }
 
+        professional.releaseAgendaOnOpening(target);
         professional.setWorkStatus(target);
         professionalRepository.save(professional);
 

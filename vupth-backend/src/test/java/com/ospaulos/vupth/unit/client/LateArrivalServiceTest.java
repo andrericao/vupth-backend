@@ -347,6 +347,7 @@ class LateArrivalServiceTest {
             ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
             verify(pushPublisher).notifyUser(eq(client.getId()), any(), body.capture(), data.capture());
             assertThat(body.getValue()).contains(count + " de 3");
+            assertThat(data.getValue().get("type")).isEqualTo("LATE_MARKED");
             assertThat(data.getValue().get("lateCount")).isEqualTo(String.valueOf(count));
             assertThat(data.getValue().get("latesUntilPenalty")).isEqualTo(String.valueOf(3 - count));
             assertThat(data.getValue().get("removedFromQueue")).isEqualTo(String.valueOf(count == 3));
