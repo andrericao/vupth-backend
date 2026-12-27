@@ -226,7 +226,7 @@ class OpenTodayIntegrationTest {
         return mvc.perform(patch(TODAY).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
-    private void agendaOnly() throws Exception {
+    private void switchToAgendaOnly() throws Exception {
         mvc.perform(patch("/professional/me/operation-mode").header("Authorization", owner)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"AGENDA_ONLY\"}")).andExpect(status().isOk());
     }
@@ -273,7 +273,7 @@ class OpenTodayIntegrationTest {
     @Test
     @DisplayName("toggle Agenda liberada: fecha so hoje, sem mudar o horario; ligar ou abrir hoje de novo libera (DEC-583)")
     void toggleClosesOnlyToday() throws Exception {
-        agendaOnly();
+        switchToAgendaOnly();
         open(owner, HOURS).andExpect(status().isOk()).andExpect(jsonPath("$.agenda_released").value(true));
 
         toggle(owner, "{\"agenda_released\":false}").andExpect(status().isOk())
@@ -300,7 +300,7 @@ class OpenTodayIntegrationTest {
     @Test
     @DisplayName("ligar o toggle num dia fechado nao abre o dia: para isso existe abrir hoje")
     void toggleDoesNotOpenClosedDay() throws Exception {
-        agendaOnly();
+        switchToAgendaOnly();
         toggle(owner, "{\"agenda_released\":true}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.agenda_released").value(false)).andExpect(jsonPath("$.closed_today").value(true));
     }
