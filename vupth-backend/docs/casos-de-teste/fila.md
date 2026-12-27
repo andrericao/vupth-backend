@@ -74,6 +74,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 27 | Aceitar troca as posições; recusar não muda nada; só o alvo responde (403); já respondida 409 `SWAP_UNAVAILABLE` | — | ✅ `QueueSwapIntegrationTest` | ✅ pasta `08n` (oferta) |
 | 28 | Proponente atendido ou que cancela: a proposta vira CANCELLED | — | ✅ `QueueSwapIntegrationTest` | — |
 | 29 | Oferta aberta (DEC-289/294): publicar, listar, aceitar, recusar, cancelar, expirar; de fora da fila | — | ✅ `SwapOffer*IntegrationTest` | ✅ pasta `08n` |
+| 32 | Tempo real: ao aceitar a solicitação de hoje, a oferta ou a troca, a fila sai depois de gravar, já com a mudança; transação desfeita não avisa; o "próximo da fila" sai uma vez | ✅ `QueueWebSocketPublisherTest` | ✅ `QueueAfterCommitIntegrationTest` | — |
 
 ## Promoção da intenção
 

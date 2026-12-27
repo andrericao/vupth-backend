@@ -7,14 +7,16 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
 
 /**
  * Publica eventos da fila via WebSocket.
  *
- * Chamado pela camada web apos a mutacao do atendimento (transacao ja commitada),
- * entao o snapshot rebroadcastado reflete o estado persistido.
+ * O snapshot da fila e lido numa transacao propria, entao so sai depois de gravar: chamado de dentro
+ * de uma transacao (aceite da solicitacao, trocas), {@link #broadcastQueue} espera o commit.
  *
  * Falhas de envio sao logadas e engolidas — o WebSocket e um canal best-effort
  * e nunca deve quebrar a resposta HTTP da operacao principal.
@@ -32,11 +34,26 @@ public class QueueWebSocketPublisher {
      * Broadcast do snapshot atualizado da fila para todos que observam a loja, e — como a fila mudou —
      * dispara o push "voce e o proximo" para quem passou a ser a frente da fila (item de notificacoes,
      * deduplicado pela flag {@code next_notified}). Ambos best-effort: falha nunca quebra a resposta HTTP.
+     * Com transacao aberta, sai depois do commit; se ela for desfeita, nao sai.
      */
     public void broadcastQueue(UUID establishmentId) {
         if (establishmentId == null) {
             return;
         }
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendQueue(establishmentId);
+                }
+            });
+            return;
+        }
+        sendQueue(establishmentId);
+    }
+
+    private void sendQueue(UUID establishmentId) {
         try {
             var snapshot = getWithQueueUseCase.execute(establishmentId);
             messagingTemplate.convertAndSend(
