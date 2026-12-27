@@ -204,7 +204,7 @@ public class ProfessionalBookingService {
         if (!QueueUtils.pushPastBreaks(start, handsOn.application(), professional.getIntervals()).equals(start)) {
             found.add(new Conflict(AgendaConflictException.Type.BREAK, null, null, null));
         }
-        BusinessHours hours = BusinessHours.effective(establishment.getBusinessHours(), professional.getWorkingHours());
+        BusinessHours hours = BusinessHours.effective(establishment.getBusinessHours(), professional.getBookableHours());
         if (!establishment.isWithinBusinessHours(start)
                 || !hours.isWithin(BusinessClock.dateAt(start, establishment.zone()), BusinessClock.timeAt(start, establishment.zone()))) {
             found.add(new Conflict(AgendaConflictException.Type.OUTSIDE_HOURS, null, null, null));

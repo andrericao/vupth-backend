@@ -24,6 +24,10 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 6 | Monitorar: criar 201, repetir não duplica (o mesmo id), listar, cancelar 204 | — | ✅ `VacancyIntegrationTest` | ✅ `29b` |
 | 7 | Monitorar sem login: 401/403 (os papéis se somam: o profissional também é cliente e pode monitorar) | — | — | ✅ `29b` |
 | 8 | 2+ serviços (DEC-191): ANY, aceitar um cancela os outros; ALL, mantém; sem dizer o modo 422 `VACANCY_INVALID` | — | ✅ `VacancyIntegrationTest` | ✅ `29b` (422) |
+| 24 | Desistência (DEC-591): alguém sai da fila, a vaga abre, o aviso “Abriu uma vaga” chega, um leva e quem subiu recebe “Vaga preenchida” | — | ✅ `VacancyIntegrationTest` | — |
+| 25 | Quem subiu também sai, ou o horário passa sem aceite: a vaga fecha, aceitar dá 409 `VACANCY_FILLED` e a próxima desistência abre outra | — | ✅ `VacancyIntegrationTest` | — |
+| 26 | O serviço não cabe: 422 `VACANCY_DOES_NOT_FIT`; aviso de vaga com a validade vencida não recebe | — | ✅ `VacancyIntegrationTest` | — |
+| 27 | Serviços de mesma duração e o profissional parado há alguns minutos: a folga fica menor que o serviço e a vaga não abre (regra em pergunta ao André) | — | ✅ `VacancyIntegrationTest` | — |
 
 ## Encaixe pelo profissional
 

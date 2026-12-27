@@ -77,4 +77,48 @@ class ProfessionalAgendaReleasedTest {
         assertFalse(p.isStoreOpenOn(TODAY.plusDays(1)));
         assertFalse(professional(OpenStatus.CLOSED).isStoreOpenOn(TODAY));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("closes_today: a hora dele no dia; na madrugada, a da vespera; Fora ou sem hora, null (PAR-19)")
+    void closingTime() {
+        Professional p = professional(OpenStatus.OPEN);
+        p.applyWorkingHours(p.getWorkingHours().withOpenDay(TODAY, com.ospaulos.vupth.domain.establishment.valueObject.DayHours.open(java.time.LocalTime.of(18, 0), java.time.LocalTime.of(2, 0)), TODAY));
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
+        org.junit.jupiter.api.Assertions.assertNull(p.closingTimeAt(TODAY, java.time.LocalTime.of(19, 0)));
+        p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.LocalTime.of(2, 0), p.closingTimeAt(TODAY, java.time.LocalTime.of(19, 0)));
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.LocalTime.of(2, 0), p.closingTimeAt(TODAY.plusDays(1), java.time.LocalTime.of(1, 0)));
+        org.junit.jupiter.api.Assertions.assertNull(p.closingTimeAt(TODAY.plusDays(1), java.time.LocalTime.of(3, 0)));
+    }
+
+    @Test
+    void toggleDesligadoFechaSoAqueleDiaEGanhaDaLojaAberta() {
+        Professional p = professional(OpenStatus.OPEN);
+        week(p, false);
+        p.setAgendaClosedOn(TODAY);
+        assertFalse(p.isAgendaReleasedOn(TODAY));
+        assertTrue(p.isAgendaOpenOn(TODAY)); // quem ja agendou muda o horario
+        assertFalse(p.isDayOffOn(TODAY)); // nao e folga: o cliente solicita
+        assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(1)));
+        assertTrue(p.isAgendaReleasedOn(TODAY.plusDays(7)));
+    }
+
+    /** DEC-577: abrir a loja libera hoje nos dois modos, com a fila ainda fechada; voltar do intervalo nao e abrir. */
+    @Test
+    void abrirALojaLiberaHojeNosDoisModos() {
+        for (var mode : com.ospaulos.vupth.domain.professional.valueObject.OperationMode.values()) {
+            Professional p = professional(OpenStatus.OPEN);
+            p.setOperationMode(mode);
+            p.setAcceptingNew(false);
+            p.setAgendaClosedOn(TODAY);
+            p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.ON_BREAK);
+            p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+            assertFalse(p.isAgendaReleasedOn(TODAY));
+
+            p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.OFF);
+            p.releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+            p.setWorkStatus(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus.WORKING);
+            assertTrue(p.isAgendaReleasedOn(TODAY));
+        }
+    }
 }

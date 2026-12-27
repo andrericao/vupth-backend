@@ -110,6 +110,12 @@ public class EstablishmentAutoCloseScheduler {
         reschedule();
     }
 
+    /** fuso-da-loja (DEC-575): o endereco mudou o fuso, e a hora de fechar virou outro instante. */
+    @org.springframework.transaction.event.TransactionalEventListener(fallbackExecution = true)
+    public void onStoreTimeZoneChanged(com.ospaulos.vupth.domain.establishment.event.StoreTimeZoneChangedEvent event) {
+        taskScheduler.execute(this::reschedule); // fora da transacao que acabou de fechar
+    }
+
     /**
      * (Re)agenda o gatilho para {@link AutoCloseService#nextEventAt()}. Idempotente: cancela o timer
      * anterior e recalcula o proximo evento. Sem evento -> fica ocioso. Se ja venceu, dispara "ja" (em
