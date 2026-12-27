@@ -145,7 +145,8 @@ public class EstablishmentServiceImpl implements EstablishmentService {
                     RatingTotals rating = ratings.getOrDefault(e.getId(), RatingTotals.EMPTY);
                     return EstablishmentResponse.fromEntity(
                             e, summary.minWaitMinutes(), summary.availableProfessionals())
-                            .withRating(rating.average(), rating.count(), rating.best());
+                            .withRating(rating.average(), rating.count(), rating.best())
+                            .withQueueOpen(summary.queueOpen());
                 })
                 .toList();
 
@@ -357,8 +358,10 @@ public class EstablishmentServiceImpl implements EstablishmentService {
      */
     private static Comparator<Located> within(EstablishmentSort sort) {
         return switch (sort) {
-            case WAIT -> Comparator.comparing(l -> l.response.estimatedWaitMinutes(),
-                    Comparator.nullsLast(Comparator.naturalOrder()));
+            // loja em que ninguem recebe na fila agora vem depois: a espera dela nao vale (DEC-585)
+            case WAIT -> Comparator.<Located>comparingInt(l -> Boolean.TRUE.equals(l.response.queueOpen()) ? 0 : 1)
+                    .thenComparing((Located l) -> l.response.estimatedWaitMinutes(),
+                            Comparator.nullsLast(Comparator.<Integer>naturalOrder()));
             case DISTANCE -> Comparator.comparing(l -> l.distanceKm,
                     Comparator.nullsLast(Comparator.naturalOrder()));
             case NAME -> {

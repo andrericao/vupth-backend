@@ -1423,6 +1423,7 @@
          "});",
          "pm.test(\"#11: itens trazem estimated_wait_minutes\", () => {",
          "  pm.response.json().forEach(e => pm.expect(e).to.have.property(\"estimated_wait_minutes\"));",
+         "  pm.response.json().forEach(e => pm.expect(e.queue_open, 'queue_open').to.be.a('boolean'));",
          "});",
          "pm.test(\"campos-do-historico: itens trazem rating_average, rating_count e rating_best\", () => {",
          "  pm.response.json().forEach(e => {",
@@ -2971,11 +2972,15 @@
          "    pm.expect(viFechada).to.eql(false);",
          "  });",
          "});",
-         "pm.test(\"espera nao-decrescente entre as abertas (null por ultimo)\", () => {",
-         "  const esperas = pm.response.json().filter(e => e.is_open)",
+         "pm.test(\"DEC-585: entre as abertas, quem recebe na fila vem antes de quem nao recebe\", () => {",
+         "  const recebe = pm.response.json().filter(e => e.is_open).map(e => e.queue_open ? 0 : 1);",
+         "  for (let i = 1; i < recebe.length; i++) pm.expect(recebe[i]).to.be.at.least(recebe[i - 1]);",
+         "});",
+         "[true, false].forEach(aberta => pm.test(`espera nao-decrescente entre as abertas com queue_open ${aberta} (null por ultimo)`, () => {",
+         "  const esperas = pm.response.json().filter(e => e.is_open && e.queue_open === aberta)",
          "    .map(e => e.estimated_wait_minutes === null ? Number.MAX_SAFE_INTEGER : e.estimated_wait_minutes);",
          "  for (let i = 1; i < esperas.length; i++) pm.expect(esperas[i]).to.be.at.least(esperas[i - 1]);",
-         "});"
+         "}));"
         ],
         "type": "text/javascript"
        }
