@@ -22194,6 +22194,40 @@
      "response": []
     },
     {
+     "name": "dono: ler o dia fechado da loja -> closed_today true (DEC-487)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('closed_today', () => pm.expect(pm.response.json().closed_today).to.eql(true));"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{sa_estab_id}}/hours/today",
+      "auth": {
+       "type": "noauth"
+      }
+     },
+     "response": []
+    },
+    {
      "name": "abrir hoje: dia fechado -> closed_today true (DEC-473)",
      "event": [
       {
@@ -22339,6 +22373,44 @@
       "body": {
        "mode": "raw",
        "raw": "{\"agenda_released\":false}"
+      }
+     },
+     "response": []
+    },
+    {
+     "name": "dono: definir o horario de hoje -> 200 (DEC-487)",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('Status 200', () => pm.response.to.have.status(200));",
+         "pm.test('dia aberto', () => { const r = pm.response.json(); pm.expect(r.closed_today).to.eql(false); pm.expect(r.hours.closes).to.match(/^23:59/); });"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Authorization",
+        "value": "Bearer {{sa_owner_token}}",
+        "type": "text"
+       }
+      ],
+      "url": "{{base_url}}/establishment/{{sa_estab_id}}/hours/today",
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"opens\":\"00:00\",\"closes\":\"23:59\"}"
       }
      },
      "response": []

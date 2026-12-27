@@ -117,4 +117,13 @@ public record DayHours(boolean closed, LocalTime opens, LocalTime closes) {
     public boolean spillsInto(LocalTime t) {
         return crossesMidnight() && t.isBefore(closes);
     }
+
+    /** Abrir a data com este horario ainda faz sentido? Fechamento que ja passou nao. */
+    public void requireStillOpen(java.time.LocalDate date, java.time.ZoneId zone, java.time.OffsetDateTime now) {
+        java.time.LocalDate end = crossesMidnight() || isAllDay() ? date.plusDays(1) : date;
+        if (!com.ospaulos.vupth.domain.shared.BusinessClock.at(end, closes, zone).isAfter(now)) {
+            throw new com.ospaulos.vupth.domain.establishment.exception.InvalidBusinessHoursException(
+                    "O horário de fechamento de hoje já passou");
+        }
+    }
 }
