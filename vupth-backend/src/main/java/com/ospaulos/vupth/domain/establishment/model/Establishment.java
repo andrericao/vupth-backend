@@ -168,6 +168,15 @@ public class Establishment implements Serializable {
         return BusinessClock.zoneOf(timeZone);
     }
 
+    /** O fuso segue o endereco (DEC-575); estado desconhecido nao muda nada. Devolve se mudou. */
+    public boolean followZoneOf(Address address) {
+        String place = com.ospaulos.vupth.domain.establishment.valueObject.StoreZones
+                .of(address.getState(), address.getCity(), address.getZipCode()).orElse(timeZone);
+        boolean changed = !place.equals(timeZone);
+        timeZone = place;
+        return changed;
+    }
+
     public boolean addProfessional(Professional professional) {
             return professionals.add(professional);
     }

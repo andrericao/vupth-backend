@@ -58,12 +58,16 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     /**
      * "Fechar fila" (S1 fatia 3): {@code false} = fila fechada para NOVOS clientes (walk-in imediato
      * -> 409 {@code PROFESSIONAL_NOT_ACCEPTING_NEW}); quem ja esta segue sendo atendido (drenagem).
-     * Intencao para data futura, guest e aceite de corte NAO passam pelo gate. Ao finalizar o ultimo
-     * atendimento com a fila fechada, o profissional vira {@code OFF} sozinho (auto-OFF). Nasce fechada
+     * Intencao para data futura, guest e aceite de corte NAO passam pelo gate. Fila fechada
+     * nao tira o profissional da loja (DEC-586): ele sai em Fora ou no fechamento automatico. Nasce fechada
      * (loja-nasce-fechada-e-reset) e so abre na mao: voltar de OFF nao reabre (09/09).
      */
     @Column(name = "accepting_new", nullable = false)
     private Boolean acceptingNew = false;
+
+    /** DEC-583: o dia que ele fechou para clientes novos no toggle "Agenda liberada"; so vale nessa data. Quem ja agendou continua. */
+    @Column(name = "agenda_closed_on")
+    private java.time.LocalDate agendaClosedOn;
 
     /**
      * pix-so-confirma (DEC-129/138): o profissional escolhe oferecer a chave Pix do dono quando nao tem a propria. Padrao
@@ -87,7 +91,7 @@ public class Professional extends AbstractAggregateRoot<Professional> {
      * {@code closing_time}. Setado pelo scheduler quando o profissional segue em expediente fora do
      * horario (junto com o prompt "quer fechar?" — WS {@code CLOSING_PROMPT} + push); {@code null} =
      * sem carencia pendente. Vencendo sem sinalizacao: sem nada ativo vira {@code OFF} sozinho; com
-     * atendimento/fila, a carencia e limpa e o auto-OFF fica com o fim da drenagem (fatia 3).
+     * atendimento/fila, outra carencia e armada ate a fila acabar.
      * Qualquer {@code PATCH /professional/me/status} (sinalizacao) limpa a carencia.
      */
     @Column(name = "closing_grace_until")
@@ -304,14 +308,63 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     }
 
     /**
-     * abrir-dia-sem-semana (Andre, 06/11): o cliente agenda direto nesta data? Com a semana montada e o dia aberto na agenda
-     * dele. Abrir o dia nao e disponibilizar a agenda: sem semana, o cliente so solicita.
-     * DEC-456 (Andre, 22/12, altera a DEC-302): a loja aberta hoje libera a agenda de hoje de quem nao montou a semana. Quem
-     * montou e fechou hoje segue fechado: o encaixe recusa fora do horario dele, e o dia liberado seria falso.
+     * O cliente agenda direto nesta data? Com a semana montada, se o dia esta aberto nela. DEC-484 (Andre, 23/12, altera o
+     * abrir-dia-sem-semana): sem a semana, se ele abriu a data a mao ou aceitou uma solicitacao dela.
+     * DEC-456 (Andre, 22/12, altera a DEC-302): a loja aberta hoje libera a agenda de hoje de quem nao montou a semana.
+     * DEC-577 (Andre, 26/12): quem montou a semana e abriu num dia fechado dela tambem libera o dia ({@link #openedOnClosedDay}).
      */
     public boolean isAgendaReleasedOn(java.time.LocalDate date) {
+        return !hasClosedAgendaOn(date) && isAgendaOpenOn(date);
+    }
+
+    /**
+     * Ele fechou este dia para clientes novos: agendar vira solicitar. Ganha da loja aberta e da semana. So agenda: o toggle "Agenda
+     * liberada" (DEC-583). Fila e agenda: fechar a fila na mao (DEC-585). A fila que ainda nao abriu nao conta: abrir a loja sempre
+     * libera a agenda do dia (DEC-577).
+     */
+    public boolean hasClosedAgendaOn(java.time.LocalDate date) {
+        return date.equals(agendaClosedOn);
+    }
+
+    /** Abrir a loja (de Fora para em expediente) libera a agenda de hoje, mesmo fechada antes (DEC-577/587). Voltar do intervalo nao e abrir. */
+    public void releaseAgendaOnOpening(com.ospaulos.vupth.domain.professional.valueObject.ProfessionalStatus target) {
+        if (target.countsAsOpen() && (workStatus == null || !workStatus.countsAsOpen())) {
+            agendaClosedOn = null;
+        }
+    }
+
+    /** O dia esta aberto na agenda, sem olhar o toggle: vale para quem ja agendou e muda o horario. */
+    public boolean isAgendaOpenOn(java.time.LocalDate date) {
         BusinessHours own = getWorkingHours();
-        return own.isConfigured() ? !own.on(date).closed() : isStoreOpenOn(date);
+        DayHours day = own.on(date);
+        return day != null && !day.closed()
+                || (own.isConfigured() ? openedOnClosedDay(own, date) : isStoreOpenOn(date));
+    }
+
+    /**
+     * DEC-577: hoje e dia fechado na semana dele, mas ele esta em expediente com a loja aberta. Vale o expediente DELE: a loja aberta
+     * por um colega nao tira a folga. Loja que tambem fecha hoje nao da horario: quem define e o "Horario de hoje" (DEC-476).
+     */
+    private boolean openedOnClosedDay(BusinessHours own, java.time.LocalDate date) {
+        return own.isConfigured() && own.on(date).closed() && workStatus != null && workStatus.countsAsOpen()
+                && isStoreOpenOn(date) && !storeClosesOn(date);
+    }
+
+    private boolean storeClosesOn(java.time.LocalDate date) {
+        DayHours store = establishment.getBusinessHours().on(date);
+        return store != null && store.closed();
+    }
+
+    /** A semana dele; no dia fechado que ele abriu (DEC-577), o horario de hoje e o da loja (o dia todo se ela nao configurou). */
+    public BusinessHours getBookableHours() {
+        BusinessHours own = getWorkingHours();
+        java.time.LocalDate today = com.ospaulos.vupth.domain.shared.BusinessClock.today(zone());
+        if (!openedOnClosedDay(own, today)) {
+            return own;
+        }
+        DayHours store = establishment.getBusinessHours().on(today);
+        return own.withException(today, store != null ? store
+                : DayHours.open(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.of(23, 59)), today);
     }
 
     /**
@@ -329,6 +382,31 @@ public class Professional extends AbstractAggregateRoot<Professional> {
                 && establishment != null && establishment.isOpenNow();
     }
 
+    /**
+     * PAR-19: a hora em que o expediente de agora fecha ("Trabalhando até 18:00"); null se ele esta Fora ou o dia nao tem hora de
+     * fechar. A hora dele na data ganha da hora da loja, como no fechamento automatico; de madrugada, vale a virada da vespera.
+     */
+    public java.time.LocalTime closingTimeAt(java.time.LocalDate date, java.time.LocalTime time) {
+        if (workStatus == null || !workStatus.countsAsOpen()) {
+            return null;
+        }
+        DayHours yesterday = scheduleOn(date.minusDays(1));
+        if (yesterday != null && yesterday.crossesMidnight() && time.isBefore(yesterday.closes())) {
+            return yesterday.closes();
+        }
+        DayHours today = scheduleOn(date);
+        return today == null || today.isAllDay() ? null : today.closes();
+    }
+
+    private DayHours scheduleOn(java.time.LocalDate date) {
+        DayHours own = getWorkingHours().on(date);
+        if (own != null && !own.closed()) {
+            return own;
+        }
+        DayHours store = establishment == null ? null : establishment.getBusinessHours().on(date);
+        return store == null || store.closed() ? null : store;
+    }
+
     /** O fuso da loja dele (DEC-519); sem loja, o da operacao. */
     public java.time.ZoneId zone() {
         return com.ospaulos.vupth.domain.shared.BusinessClock.orDefault(establishment != null ? establishment.zone() : null);
@@ -338,6 +416,6 @@ public class Professional extends AbstractAggregateRoot<Professional> {
     public BusinessHours getEffectiveHours() {
         return BusinessHours.effective(
                 establishment != null ? establishment.getBusinessHours() : BusinessHours.notConfigured(),
-                getWorkingHours());
+                getBookableHours());
     }
 }

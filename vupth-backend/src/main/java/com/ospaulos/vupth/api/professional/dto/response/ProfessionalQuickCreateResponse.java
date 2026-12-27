@@ -63,7 +63,11 @@ public record ProfessionalQuickCreateResponse(
         String cpf,
 
         // DEC-405: Instagram que o cliente ve; so o GET e o PATCH /professional/me preenchem; null = nao mostra
-        String instagram
+        String instagram,
+
+        // PAR-19: a hora em que o expediente de agora fecha; so o GET /professional/me preenche; null se Fora ou sem hora
+        @JsonProperty("closes_today")
+        java.time.LocalTime closesToday
 ) {
     public ProfessionalQuickCreateResponse(
             UUID id, String name, String specialty, String nickname, UUID establishmentId,
@@ -74,7 +78,7 @@ public record ProfessionalQuickCreateResponse(
             Double ratingAverage, Long ratingCount, String cpf) {
         this(id, name, specialty, nickname, establishmentId, establishmentName, isAvailable,
                 workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
-                establishmentStatus, ratingAverage, ratingCount, cpf, null);
+                establishmentStatus, ratingAverage, ratingCount, cpf, null, null);
     }
 
     public ProfessionalQuickCreateResponse(
@@ -92,14 +96,21 @@ public record ProfessionalQuickCreateResponse(
     public ProfessionalQuickCreateResponse withCpf(String maskedCpf) {
         return new ProfessionalQuickCreateResponse(id, name, specialty, nickname, establishmentId, establishmentName,
                 isAvailable, workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
-                establishmentStatus, ratingAverage, ratingCount, maskedCpf, instagram);
+                establishmentStatus, ratingAverage, ratingCount, maskedCpf, instagram, closesToday);
     }
 
     public ProfessionalQuickCreateResponse withInstagram(String professionalInstagram) {
         return new ProfessionalQuickCreateResponse(id, name, specialty, nickname, establishmentId, establishmentName,
                 isAvailable, workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
-                establishmentStatus, ratingAverage, ratingCount, cpf, professionalInstagram);
+                establishmentStatus, ratingAverage, ratingCount, cpf, professionalInstagram, closesToday);
     }
+
+    public ProfessionalQuickCreateResponse withClosesToday(java.time.LocalTime closing) {
+        return new ProfessionalQuickCreateResponse(id, name, specialty, nickname, establishmentId, establishmentName,
+                isAvailable, workStatus, acceptingNew, operationMode, message, contactPhone, showPosition,
+                establishmentStatus, ratingAverage, ratingCount, cpf, instagram, closing);
+    }
+
     public ProfessionalQuickCreateResponse(
             UUID id, String name, String specialty, String nickname, UUID establishmentId,
             String establishmentName, Boolean isAvailable, ProfessionalStatus workStatus,

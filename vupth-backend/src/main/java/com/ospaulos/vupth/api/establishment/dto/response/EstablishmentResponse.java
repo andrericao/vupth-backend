@@ -100,7 +100,10 @@ public record EstablishmentResponse(
         @JsonProperty("hidden_reason")
         String hiddenReason,
         // fuso-da-loja (DEC-519): o fuso da loja, pelo nome (ex.: America/Manaus)
-        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone
+        @com.fasterxml.jackson.annotation.JsonProperty("time_zone") String timeZone,
+        // DEC-585: alguem recebe na fila agora. true = estimated_wait_minutes e so de quem recebe; false = ninguem recebe (o numero nao
+        // vale como "sem fila"). So na listagem publica; null fora dela.
+        @JsonProperty("queue_open") Boolean queueOpen
 ) {
     /** A proxima abertura: o dia (da loja) e a hora. */
     public record NextOpen(java.time.LocalDate date, java.time.LocalTime opens) {}
@@ -136,7 +139,8 @@ public record EstablishmentResponse(
                 nextOpenOf(establishment),
                 true,
                 null,
-                establishment.getTimeZone()
+                establishment.getTimeZone(),
+                null
         );
     }
 
@@ -150,7 +154,16 @@ public record EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
                 openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
-                available, hiddenReason, timeZone);
+                available, hiddenReason, timeZone, queueOpen);
+    }
+
+    /** Copia com o "alguem recebe na fila agora", so na listagem publica. */
+    public EstablishmentResponse withQueueOpen(boolean queueOpen) {
+        return new EstablishmentResponse(
+                id, services, name, serviceType, urlImage, ownerId, phone, instagram,
+                openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
+                openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
+                available, hiddenReason, timeZone, queueOpen);
     }
 
     /** Copia com a avaliacao da loja — calculada em lote na listagem publica, depois do mapeamento. */
@@ -159,7 +172,7 @@ public record EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
                 openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
-                available, hiddenReason, timeZone);
+                available, hiddenReason, timeZone, queueOpen);
     }
 
     /** DEC-273: a loja travada pelo CPF do dono — indisponivel ao cliente, com o motivo para o Partner. */
@@ -168,7 +181,7 @@ public record EstablishmentResponse(
                 id, services, name, serviceType, urlImage, ownerId, phone, instagram,
                 openingTime, closingTime, estimatedWaitMinutes, availableProfessionals,
                 openStatus, isOpen, status, address, distanceKm, ratingAverage, ratingCount, ratingBest, nextOpen,
-                false, com.ospaulos.vupth.domain.payment.service.CpfLock.CPF_PENDING, timeZone);
+                false, com.ospaulos.vupth.domain.payment.service.CpfLock.CPF_PENDING, timeZone, queueOpen);
     }
 
     private static NextOpen nextOpenOf(Establishment establishment) {

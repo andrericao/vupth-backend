@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # toggle-agenda-do-dia (DEC-583): o dia que o profissional fechou para clientes novos pelo toggle "Agenda liberada". Nulo = nenhum;
+  # no dia seguinte a data ja nao vale. So acrescenta: ninguem le a coluna ainda.
+  - changeSet:
+      id: 105-professional-agenda-closed-on
+      author: andrericao
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: professional
+                columnName: agenda_closed_on
+      changes:
+        - addColumn:
+            tableName: professional
+            columns:
+              - column: {name: agenda_closed_on, type: date}

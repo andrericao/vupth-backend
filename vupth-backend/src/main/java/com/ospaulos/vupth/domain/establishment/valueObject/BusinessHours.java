@@ -119,13 +119,15 @@ public final class BusinessHours {
 
     /**
      * A hora de parede {@code time} da data {@code date} esta dentro do horario? Considera a madrugada
-     * de uma virada de meia-noite aberta na vespera. Nao configurada = sempre dentro.
+     * de uma virada de meia-noite aberta na vespera. Sem semana, so a data aberta a mao tem horario (DEC-484); o resto, sempre dentro.
      */
     public boolean isWithin(LocalDate date, LocalTime time) {
-        if (!isConfigured()) {
+        DayHours day = on(date);
+        if (day == null) { // sem a semana e sem a data aberta a mao: qualquer hora
             return true;
         }
-        return on(date).coversSameDay(time) || on(date.minusDays(1)).spillsInto(time);
+        DayHours before = on(date.minusDays(1));
+        return day.coversSameDay(time) || (before != null && before.spillsInto(time));
     }
 
     /** A semana na ordem de segunda a domingo (vazia se nao configurada). */
@@ -145,11 +147,17 @@ public final class BusinessHours {
 
     /**
      * O horario que vale de fato para um profissional (agenda-do-profissional): dia a dia, a intersecao do
-     * horario da loja com o dele. Quem nao configurou nao recorta nada.
+     * horario da loja com o dele. Quem nao configurou a semana so recorta as datas que abriu a mao (DEC-484/485).
      */
     public static BusinessHours effective(BusinessHours store, BusinessHours professional) {
         if (professional == null || !professional.isConfigured()) {
-            return store == null ? notConfigured() : store;
+            BusinessHours base = store == null ? notConfigured() : store;
+            if (professional == null || professional.exceptions.isEmpty()) {
+                return base;
+            }
+            Map<LocalDate, DayHours> opened = new TreeMap<>(base.exceptions);
+            professional.exceptions.forEach((date, hours) -> opened.put(date, DayHours.intersect(base.on(date), hours)));
+            return new BusinessHours(base.week, opened);
         }
         if (store == null || !store.isConfigured()) {
             return professional;
