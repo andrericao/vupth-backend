@@ -369,7 +369,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // Ponto UNICO de entrada: create e edit passam pelo mesmo algoritmo antes de persistir.
         requireReleasedAgenda(professional, desiredTime);
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
-                professional, establishment, serviceItems, desiredTime, null);
+                professional, establishment, serviceItems, desiredTime, null, false);
 
         Attendance attendance = new Attendance();
         attendance.setProfessional(professional);
@@ -421,7 +421,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         // encaixe) — a cabeca/estimativa se corrigem na hora, inclusive "mudou pra mais cedo".
         requireReleasedAgenda(professional, desiredTime);
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
-                professional, establishment, serviceItems, desiredTime, attendance.getId());
+                professional, establishment, serviceItems, desiredTime, attendance.getId(), false);
 
         attendance.setDesiredTime(desiredTime);
         attendance.setScheduledTime(estimatedStart);
@@ -681,10 +681,12 @@ public class AttendanceServiceImpl implements AttendanceService {
      *
      * @param excludeIntentionId no edit, a propria intencao (para nao colidir consigo mesma no
      *                           encaixe); {@code null} no create.
+     * @param acceptedByProfessional o aceite de uma solicitacao encaixa no proximo livre; o cliente que agenda ou remarca num
+     *                           horario ocupado e recusado (DEC-492): o app nunca marca hora diferente da escolhida.
      */
     private OffsetDateTime runIntentionAlgorithm(Professional professional, Establishment establishment,
                                                  List<ServiceItem> serviceItems, OffsetDateTime desiredTime,
-                                                 UUID excludeIntentionId) {
+                                                 UUID excludeIntentionId, boolean acceptedByProfessional) {
         OffsetDateTime now = OffsetDateTime.now();
         if (!desiredTime.isAfter(now)) {
             throw new IllegalArgumentException("desiredTime deve estar no futuro: " + desiredTime);
@@ -739,12 +741,19 @@ public class AttendanceServiceImpl implements AttendanceService {
         // 12:30 com almoco 12:00-13:00 estima 13:00. Repete ate estabilizar — sair da refeicao pode cair
         // num horario reservado, e vice-versa.
         OffsetDateTime estimatedStart = desiredTime;
-        OffsetDateTime previous;
-        do {
-            previous = estimatedStart;
-            estimatedStart = QueueUtils.assignAgendaSlot(estimatedStart, handsOn, reserved);
-            estimatedStart = QueueUtils.pushPastBreaks(estimatedStart, duration, professional.getIntervals());
-        } while (!estimatedStart.equals(previous));
+        if (acceptedByProfessional) {
+            OffsetDateTime previous;
+            do {
+                previous = estimatedStart;
+                estimatedStart = QueueUtils.assignAgendaSlot(estimatedStart, handsOn, reserved);
+                estimatedStart = QueueUtils.pushPastBreaks(estimatedStart, duration, professional.getIntervals());
+            } while (!estimatedStart.equals(previous));
+        } else {
+            estimatedStart = QueueUtils.pushPastBreaks(desiredTime, duration, professional.getIntervals());
+            if (handsOn.collides(desiredTime, reserved) || handsOn.collides(estimatedStart, reserved)) {
+                throw new com.ospaulos.vupth.domain.attendance.exception.AgendaSlotTakenException();
+            }
+        }
 
         // CHEIO/FULL: o fim projetado do encaixe ultrapassa o fechamento do dia pretendido? (definicao Andre)
         if (!fitsBeforeClosing(effectiveHours, estimatedStart, total, establishment.zone())) {
@@ -1505,7 +1514,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         assertAcceptsClients(establishment, professional);
 
         OffsetDateTime estimatedStart = runIntentionAlgorithm(
-                professional, establishment, serviceItems, desiredTime, null);
+                professional, establishment, serviceItems, desiredTime, null, true);
 
         com.ospaulos.vupth.domain.attendance.model.Attendance attendance =
                 new com.ospaulos.vupth.domain.attendance.model.Attendance();
