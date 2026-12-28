@@ -672,6 +672,36 @@ class AttendanceIntegrationTest {
     }
 
     @Test
+    @Order(60)
+    @DisplayName("POST /professional-queue/add-attendance — o profissional poe o cliente na fila: 201; cliente 403; sem login 401")
+    void addAttendanceByProfessional() throws Exception {
+        var tempClient = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        String body = mapper.writeValueAsString(new AttendanceRequest(
+                UUID.fromString(professionalId), UUID.fromString(establishmentId), UUID.fromString(tempClient.id()),
+                serviceItemIds, AttendanceStatus.SCHEDULED, OffsetDateTime.now().plusMinutes(30), 30, OffsetDateTime.now()));
+
+        mvc.perform(post("/professional-queue/add-attendance").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/professional-queue/add-attendance").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", tempClient.token()).content(body))
+                .andExpect(status().isForbidden());
+
+        String created = mvc.perform(post("/professional-queue/add-attendance").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", ownerProfToken).content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(new JSONObject(created).getString("id"));
+        assertThat(attendanceRepository.findByIdEager(id).orElseThrow())
+                .satisfies(a -> assertThat(a.getStatus()).isEqualTo(AttendanceStatus.SCHEDULED))
+                .satisfies(a -> assertThat(a.getClient().getId()).isEqualTo(UUID.fromString(tempClient.id())))
+                .satisfies(a -> assertThat(a.getProfessional().getId()).isEqualTo(UUID.fromString(professionalId)));
+
+        // sai, para nao mudar a fila dos testes seguintes
+        mvc.perform(delete("/professional-queue/{id}/remove", id).header("Authorization", ownerProfToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @Order(61)
     @DisplayName("DELETE /professional-queue/{id}/remove — 200 professional removes guest (no client) from queue")
     void removeFromQueue_guestAttendance() throws Exception {
