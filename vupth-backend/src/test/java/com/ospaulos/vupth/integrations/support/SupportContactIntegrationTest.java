@@ -91,4 +91,26 @@ class SupportContactIntegrationTest {
 
         verifyNoInteractions(emailSender);
     }
+
+    @Test
+    @DisplayName("teto do dia pela rota: a sexta mensagem do mesmo IP recebe 429 SUPPORT_DAILY_LIMIT e nao sai; outro IP segue")
+    void dailyLimit() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            fromIp("203.0.113.77").andExpect(status().isNoContent());
+        }
+        fromIp("203.0.113.77").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("SUPPORT_DAILY_LIMIT"));
+        fromIp("203.0.113.78").andExpect(status().isNoContent());
+        verify(emailSender, org.mockito.Mockito.times(6)).send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions fromIp(String ip) throws Exception {
+        return mvc.perform(post("/support/contact").contentType(MediaType.APPLICATION_JSON)
+                .with(r -> {
+                    r.setRemoteAddr(ip);
+                    return r;
+                })
+                .content(body("cliente", "DUVIDA", "ana@exemplo.com", "Oi")));
+    }
 }

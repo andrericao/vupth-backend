@@ -178,6 +178,7 @@ class QueueSwapIntegrationTest {
         assertThat(propose(a.token(), a.id(), b.id()).getResponse().getStatus()).isEqualTo(201);
         MvcResult r = propose(a.token(), a.id(), b.id());
         assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code")).isEqualTo("QUEUE_SWAP_ALREADY_PENDING");
     }
 
     @Test @Order(13)
@@ -190,6 +191,7 @@ class QueueSwapIntegrationTest {
                 .andExpect(status().isOk());
         MvcResult r = propose(a.token(), a.id(), b.id());
         assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(new JSONObject(r.getResponse().getContentAsString()).getString("code")).isEqualTo("QUEUE_SWAP_NOT_ALLOWED");
     }
 
     // ── Responder ─────────────────────────────────────────────────
