@@ -56,6 +56,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 22 | Sem a chave Pix do app: 503 `PENALTY_PIX_NOT_CONFIGURED`; na fase de testes sem gateway, 409 `PENALTY_PAY_DISABLED` | ✅ `PenaltyPaymentServiceTest` | — | — |
 | 23 | Confirmar o pagamento de uma multa de atraso zera o contador | ✅ `PenaltyPaymentServiceTest` | — | — |
 | 24 | Limite: 0 e 1 multa passam; 2 barram com o corpo; o Pix vigente conta; a confirmação libera; vencido volta a contar | — | ✅ `PenaltyLimitIntegrationTest` | — |
+| 29 | Asaas ligado sem o SPLIT_PIX: quem é barrado pelo limite consegue pagar; sem a chave Pix do app o limite não barra | ✅ `ClientPenaltyLimitModeTest` | ✅ `PenaltyLimitWithGatewayIntegrationTest` | — |
 
 ## Contestar
 

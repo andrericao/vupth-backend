@@ -69,6 +69,15 @@ class ClientPenaltyLimitModeTest {
     }
 
     @Test
+    @DisplayName("o app cobra mas nao tem chave Pix: ninguem teria como quitar, entao o limite nao barra")
+    void offWithoutTheAppPixKey() {
+        twoPending();
+        ReflectionTestUtils.setField(service, "paymentMode", new PaymentMode("SPLIT_PIX"));
+        ReflectionTestUtils.setField(service, "appPix", new com.ospaulos.vupth.infrastructure.config.AppPix("", "VUPTH", "SAO PAULO"));
+        assertThatCode(() -> service.assertWithinLimit(clientId)).doesNotThrowAnyException();
+    }
+
+    @Test
     @DisplayName("max-pending 0 desliga o limite em qualquer modo")
     void zeroTurnsItOff() {
         twoPending();

@@ -59,12 +59,22 @@ public class ClientPenaltyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ospaulos.vupth.infrastructure.config.AppPix appPix;
+
+    /** O app ja cobra (SPLIT_PIX ou o gateway valendo)? A mesma pergunta para o limite de multas e para pagar a multa avulso. */
+    static boolean appCharges(com.ospaulos.vupth.infrastructure.config.PaymentMode mode,
+                              com.ospaulos.vupth.domain.payment.service.PaymentGatewayService gateway) {
+        return (mode != null && mode.splitPix()) || (gateway != null && gateway.connected());
+    }
+
+    /** O limite so barra quem tem como quitar: com o app cobrando e a chave Pix dele configurada. Senao o cliente ficaria sem saida. */
     private int effectiveLimit() {
         if (maxPending <= 0) {
             return 0;
         }
-        boolean testPhase = paymentMode != null && !paymentMode.splitPix() && !(gateway != null && gateway.connected());
-        return testPhase ? 0 : maxPending;
+        boolean payable = (paymentMode == null || appCharges(paymentMode, gateway)) && (appPix == null || appPix.configured());
+        return payable ? maxPending : 0;
     }
 
     @Transactional(readOnly = true)
@@ -191,8 +201,7 @@ public class ClientPenaltyService {
      * a regra mudou (a conexao REAL + 7 dias). Sem dia gravado (sandbox, SPLIT_PIX) nenhuma e.
      */
     boolean testPeriod(ClientPenaltyEvent event) {
-        boolean appCharges = (paymentMode != null && paymentMode.splitPix()) || (gateway != null && gateway.connected());
-        if (!appCharges) {
+        if (!appCharges(paymentMode, gateway)) {
             return true;
         }
         java.time.OffsetDateTime changes = gateway != null ? gateway.changesAtIfConnected().orElse(null) : null;
