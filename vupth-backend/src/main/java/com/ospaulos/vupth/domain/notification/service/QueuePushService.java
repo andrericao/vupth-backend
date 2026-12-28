@@ -6,6 +6,7 @@ import com.ospaulos.vupth.infrastructure.push.PushNotificationPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -85,7 +86,8 @@ public class QueuePushService {
         return scheduledTime != null && scheduledTime.isAfter(now.plus(NEAR_WINDOW));
     }
 
-    @Transactional
+    /** Transacao propria: roda depois do commit de quem mudou a fila, e o "ja avisado" precisa ser gravado. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void notifyNextInLine(UUID establishmentId) {
         if (establishmentId == null) {
             return;

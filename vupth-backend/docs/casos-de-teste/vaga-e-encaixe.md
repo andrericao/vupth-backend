@@ -43,12 +43,12 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | # | Caso | U | I | N |
 |---|---|---|---|---|
 | 13 | Chave desligada (padrão, DEC-190): pedir, listar e aceitar dão 404 `FIT_IN_DISABLED`, sem gravar | ✅ `FitInRequestServiceTest` | ✅ `FitInFeatureKeyIntegrationTest` | — |
-| 14 | Pedir: nasce PENDING e avisa o profissional; só hoje, num horário que não passou; adicional não negativo; só serviço dele; um aberto por vez | ✅ `FitInRequestServiceTest` | ✅ `FitInFeatureKeyIntegrationTest` | — |
-| 15 | Negociar: contrapor e contrapor de volta, cada um na sua vez | ✅ `FitInRequestServiceTest` | — | — |
+| 14 | Pedir: nasce PENDING e avisa o profissional; só hoje, num horário que não passou; adicional não negativo; só serviço dele; um aberto por vez | ✅ `FitInRequestServiceTest` | ✅ `FitInRequestIntegrationTest` | — |
+| 15 | Negociar: contrapor e contrapor de volta, cada um na sua vez | ✅ `FitInRequestServiceTest` | ✅ `FitInRequestIntegrationTest` | — |
 | 16 | Aceitar cria o atendimento encaixado; o adicional se divide 50/50 (R$ 15,01: 7,50 e 7,51) (DEC-136) | ✅ `FitInRequestServiceTest` | ✅ `FitInFeatureKeyIntegrationTest` | — |
-| 17 | Recusar (profissional) e cancelar (cliente) fecham e avisam; o horário passou, o pedido vence | ✅ `FitInRequestServiceTest` | — | — |
-| 18 | Sigilo (DEC-141): outro usuário recebe o mesmo 404 do inexistente | ✅ `FitInRequestServiceTest` | — | — |
-| 19 | Apoio (BAK-14): fatia por cliente, o mais afetado, se passa do fechamento | ✅ `FitInRequestServiceTest` | — | — |
+| 17 | Recusar (profissional) e cancelar (cliente) fecham e avisam; o horário passou, o pedido vence | ✅ `FitInRequestServiceTest` | ✅ `FitInRequestIntegrationTest` | — |
+| 18 | Sigilo (DEC-141): outro usuário recebe o mesmo 404 do inexistente | ✅ `FitInRequestServiceTest` | ✅ `FitInRequestIntegrationTest` | — |
+| 19 | Apoio (BAK-14): fatia por cliente, o mais afetado, se passa do fechamento | ✅ `FitInRequestServiceTest` | ✅ `FitInRequestIntegrationTest` | — |
 
 ## Avisar quando abrir
 

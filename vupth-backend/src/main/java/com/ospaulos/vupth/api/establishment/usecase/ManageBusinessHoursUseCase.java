@@ -1,12 +1,15 @@
 package com.ospaulos.vupth.api.establishment.usecase;
 
 import com.ospaulos.vupth.api.establishment.dto.request.DateHoursRequest;
+import com.ospaulos.vupth.api.establishment.dto.request.OpenStoreTodayRequest;
 import com.ospaulos.vupth.api.establishment.dto.request.WeeklyHoursRequest;
 import com.ospaulos.vupth.api.establishment.dto.response.BusinessHoursResponse;
+import com.ospaulos.vupth.api.establishment.dto.response.OpenStoreTodayResponse;
 import com.ospaulos.vupth.domain.establishment.exception.EstablishmentNotFoundException;
 import com.ospaulos.vupth.domain.establishment.model.Establishment;
 import com.ospaulos.vupth.domain.establishment.repository.EstablishmentRepository;
 import com.ospaulos.vupth.domain.establishment.valueObject.BusinessHours;
+import com.ospaulos.vupth.domain.establishment.valueObject.DayHours;
 import com.ospaulos.vupth.domain.shared.BusinessClock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
@@ -55,9 +59,30 @@ public class ManageBusinessHoursUseCase {
         change(ownerId, establishmentId, (hours, today) -> hours.withoutException(date, today));
     }
 
-    private BusinessHoursResponse change(UUID ownerId, UUID establishmentId, java.util.function.BiFunction<BusinessHours, LocalDate, BusinessHours> edit) {
-        Establishment establishment = repository.findByIdAndOwnerId(establishmentId, ownerId)
+    /** O dia de hoje da loja, no fuso dela, so para o dono (DEC-487). */
+    @Transactional(readOnly = true)
+    public OpenStoreTodayResponse getToday(UUID ownerId, UUID establishmentId) {
+        return OpenStoreTodayResponse.from(owned(ownerId, establishmentId));
+    }
+
+    /** O dono define o horario de hoje sem ser ele a atender (DEC-487). A semana nao muda. */
+    @Transactional
+    public OpenStoreTodayResponse openToday(UUID ownerId, UUID establishmentId, OpenStoreTodayRequest request) {
+        log.info("[BusinessHours] openToday — establishment={} owner={}", establishmentId, ownerId);
+        DayHours day = DayHours.open(request.opens(), request.closes());
+        Establishment store = owned(ownerId, establishmentId);
+        day.requireStillOpen(BusinessClock.today(store.zone()), store.zone(), OffsetDateTime.now());
+        change(ownerId, establishmentId, (hours, today) -> hours.withException(today, day, today));
+        return OpenStoreTodayResponse.from(store);
+    }
+
+    private Establishment owned(UUID ownerId, UUID establishmentId) {
+        return repository.findByIdAndOwnerId(establishmentId, ownerId)
                 .orElseThrow(() -> new EstablishmentNotFoundException(establishmentId));
+    }
+
+    private BusinessHoursResponse change(UUID ownerId, UUID establishmentId, java.util.function.BiFunction<BusinessHours, LocalDate, BusinessHours> edit) {
+        Establishment establishment = owned(ownerId, establishmentId);
         BusinessHours next = edit.apply(establishment.getBusinessHours(), BusinessClock.today(establishment.zone()));
         establishment.applyBusinessHours(next);
         repository.save(establishment);

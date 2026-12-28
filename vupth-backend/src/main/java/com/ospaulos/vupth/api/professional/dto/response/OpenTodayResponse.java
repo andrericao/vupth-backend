@@ -25,7 +25,12 @@ public record OpenTodayResponse(
         @JsonProperty("last_lunch") Meal lastLunch,
         @JsonProperty("last_dinner") Meal lastDinner) {
 
-    public record Hours(LocalTime opens, LocalTime closes) {}
+    public record Hours(LocalTime opens, LocalTime closes) {
+
+        public static Hours of(com.ospaulos.vupth.domain.establishment.valueObject.DayHours day) {
+            return day == null ? null : new Hours(day.opens(), day.closes());
+        }
+    }
 
     public record Meal(LocalTime start, LocalTime end) {}
 }

@@ -216,4 +216,19 @@ public final class BusinessHours {
         }
         return week;
     }
+
+    /**
+     * O horario que o "Repetir" do abrir-em-dia-fechado oferece: o do ultimo dia aberto a parte (hoje incluido); sem nenhum, o do
+     * ultimo dia aberto da semana. Nulo = nao ha.
+     */
+    public DayHours lastOpenDay(LocalDate today) {
+        DayHours last = exceptions.entrySet().stream()
+                .filter(e -> !e.getKey().isAfter(today) && !e.getValue().closed())
+                .max(Map.Entry.comparingByKey()).map(Map.Entry::getValue).orElse(null);
+        for (int i = 1; last == null && isConfigured() && i <= 7; i++) {
+            DayHours day = onWeekday(today.minusDays(i).getDayOfWeek());
+            last = day.closed() ? null : day;
+        }
+        return last;
+    }
 }

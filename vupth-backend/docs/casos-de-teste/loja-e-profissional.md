@@ -128,6 +128,7 @@ Colunas: **U** = unidade, **I** = integração (mvn), **N** = Newman (`postman/c
 | 65 | Turno: Fora para Trabalhando abre, voltar a Fora fecha, intervalo não mexe | ✅ `ProfessionalShiftRecorderTest` | ✅ `ReportIntegrationTest` | — |
 | 66 | Apagar a loja: senha errada 401; com agendamento ou equipe 409, com a lista | — | ✅ `DeleteEstablishmentIntegrationTest` | ✅ `28` |
 | 67 | Apagada: vira “Loja removida”, sai da vitrine e segue legível por id | — | ✅ `DeleteEstablishmentIntegrationTest` | ✅ `19`, `28` |
+| 68 | O dono define o horário de hoje num dia fechado, sem atender: a semana não muda, ninguém é posto para trabalhar e a loja abre quando o primeiro profissional começa; “hoje” é o dia da loja, no fuso dela (DEC-487, 502) | — | ✅ `OpenTodayIntegrationTest` | ✅ `08q` |
 
 ## Lacunas
 

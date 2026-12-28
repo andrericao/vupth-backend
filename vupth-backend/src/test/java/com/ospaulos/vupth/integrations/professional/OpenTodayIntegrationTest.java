@@ -346,4 +346,63 @@ class OpenTodayIntegrationTest {
             org.assertj.core.api.Assertions.assertThat(p.getWorkingHours().hasExceptionOn(day)).isFalse();
         });
     }
+
+    @Test
+    @DisplayName("DEC-487: o dono abre o dia sem atender: a loja ganha o horario de hoje, segue fechada ate alguem trabalhar, e a semana nao muda")
+    void ownerOpensTheDayWithoutAttending() throws Exception {
+        String url = "/establishment/" + storeId + "/hours/today";
+        mvc.perform(get(url).header("Authorization", owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.closed_today").value(true))
+                .andExpect(jsonPath("$.last_hours.opens").value(org.hamcrest.Matchers.startsWith("09:00")))
+                .andExpect(jsonPath("$.last_hours.closes").value(org.hamcrest.Matchers.startsWith("18:00")));
+        mvc.perform(post(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON).content("{" + HOURS + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.closed_today").value(false))
+                .andExpect(jsonPath("$.hours.closes").value(org.hamcrest.Matchers.startsWith("23:59")))
+                .andExpect(jsonPath("$.open_status").value("CLOSED"));
+        // ninguem foi posto para trabalhar, e o dia da semana continua fechado
+        mvc.perform(get("/professional/me").header("Authorization", owner)).andExpect(jsonPath("$.work_status").value("OFF"));
+        mvc.perform(get("/establishment/" + storeId + "/hours"))
+                .andExpect(jsonPath("$.weekly[?(@.day=='" + today.getDayOfWeek() + "')].closed").value(org.hamcrest.Matchers.hasItem(true)));
+        // o profissional comeca o dia dele: a loja abre
+        mvc.perform(post(TODAY).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON).content("{" + HOURS + "}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(url).header("Authorization", owner)).andExpect(jsonPath("$.open_status").value("OPEN"));
+    }
+
+    @Test
+    @DisplayName("DEC-487: vira a meia-noite, 200; sem token 401; dono de outra loja 404; quem nao e dono 403; sem fechamento 422")
+    void ownerOpensTheDayRules() throws Exception {
+        String url = "/establishment/" + storeId + "/hours/today";
+        mvc.perform(post(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"opens\":\"18:00\",\"closes\":\"02:00\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.hours.closes").value(org.hamcrest.Matchers.startsWith("02:00")));
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        var other = TestUserUtils.registerAndLoginUser(mvc, mapper, faker);
+        mvc.perform(get(url).header("Authorization", other.token())).andExpect(status().isForbidden());
+        TestUserUtils.becomeOwner(mvc, mapper, faker, other.token());
+        mvc.perform(post(url).header("Authorization", other.token()).contentType(MediaType.APPLICATION_JSON).content("{" + HOURS + "}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON).content("{\"opens\":\"09:00\"}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    @DisplayName("DEC-487: hoje e o dia da loja, no fuso dela, mesmo quando em Brasilia e outro dia")
+    void ownerTodayFollowsTheStoreZone() throws Exception {
+        // 17h a frente de Brasilia, ou 9h atras: uma das duas esta sempre em outro dia
+        String zone = BusinessClock.nowTime().getHour() >= 7 ? "Etc/GMT-14" : "Etc/GMT+12";
+        LocalDate there = BusinessClock.today(java.time.ZoneId.of(zone));
+        org.assertj.core.api.Assertions.assertThat(there).isNotEqualTo(BusinessClock.today());
+        tx.executeWithoutResult(t -> {
+            var store = establishmentRepository.findById(UUID.fromString(storeId)).orElseThrow();
+            store.setTimeZone(zone);
+            establishmentRepository.save(store);
+        });
+        String url = "/establishment/" + storeId + "/hours/today";
+        mvc.perform(post(url).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON).content("{" + HOURS + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.date").value(there.toString()));
+        tx.executeWithoutResult(t -> org.assertj.core.api.Assertions.assertThat(establishmentRepository
+                .findById(UUID.fromString(storeId)).orElseThrow().getBusinessHours().hasExceptionOn(there)).isTrue());
+    }
 }
