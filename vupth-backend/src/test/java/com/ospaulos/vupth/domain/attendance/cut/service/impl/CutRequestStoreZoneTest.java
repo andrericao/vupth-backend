@@ -19,10 +19,10 @@ class CutRequestStoreZoneTest {
     @ParameterizedTest(name = "{0}")
     @DisplayName("o texto do aviso traz o dia e a hora da loja")
     @CsvSource({
-            "America/Sao_Paulo,  24/12 as 23:30",
-            "America/Manaus,     24/12 as 22:30",
-            "America/Rio_Branco, 24/12 as 21:30",
-            "America/Noronha,    25/12 as 00:30"})
+            "America/Sao_Paulo,  24/12 às 23:30",
+            "America/Manaus,     24/12 às 22:30",
+            "America/Rio_Branco, 24/12 às 21:30",
+            "America/Noronha,    25/12 às 00:30"})
     void noticeText(String zone, String expected) {
         assertThat(CutRequestServiceImpl.formatDay(NOW, ZoneId.of(zone))).isEqualTo(expected);
         assertThat(CutRequestServiceImpl.scheduleRequestPushBody("Ana", NOW, ZoneId.of(zone))).contains(expected);

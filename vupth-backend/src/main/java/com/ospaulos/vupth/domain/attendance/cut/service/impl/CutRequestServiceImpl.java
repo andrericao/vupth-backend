@@ -356,7 +356,7 @@ public class CutRequestServiceImpl implements CutRequestService {
      * tira da espera; o {@code reason} diz que foi o horario. O profissional nao recebe push: so o card sai da tela dele.
      */
     private void notifySlotTaken(CutRequest cut) {
-        String message = "O horário de " + formatDay(cut.getDesiredTime(), cut.getEstablishment().zone()).replace(" as ", " às ")
+        String message = "O horário de " + formatDay(cut.getDesiredTime(), cut.getEstablishment().zone())
                 + " acabou de ser ocupado. Escolha outro.";
         queuePublisher.notifyClient(cut.getClient().getId(), QueueNotification.of(
                 "CUT_EXPIRED", null, cut.getEstablishment().getId(), message)
@@ -469,9 +469,9 @@ public class CutRequestServiceImpl implements CutRequestService {
     }
 
     private static final java.time.format.DateTimeFormatter DAY_AND_TIME =
-            java.time.format.DateTimeFormatter.ofPattern("dd/MM 'as' HH:mm");
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM 'às' HH:mm");
 
-    /** "10/10 as 14:30", no fuso da loja — o texto do aviso do agendamento. */
+    /** "10/10 às 14:30", no fuso da loja — o texto do aviso do agendamento. */
     static String formatDay(OffsetDateTime at, java.time.ZoneId zone) {
         return BusinessClock.format(at, DAY_AND_TIME, zone);
     }
