@@ -40,17 +40,38 @@ public class QueueWebSocketPublisher {
         if (establishmentId == null) {
             return;
         }
-        if (TransactionSynchronizationManager.isActualTransactionActive()
-                && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    sendQueue(establishmentId);
-                }
-            });
+        afterCommit(() -> {
+            sendQueue(establishmentId);
+            try {
+                queuePushService.notifyNextInLine(establishmentId);
+            } catch (Exception e) {
+                log.warn("[PUSH] falha ao avaliar next-in-line do establishment {}: {}",
+                        establishmentId, e.getMessage());
+            }
+        });
+    }
+
+    /** So atualiza a fila e a espera em quem esta com a tela aberta: nenhum aviso nem push (DEC-597, cliente sem app). */
+    public void refreshScreens(UUID establishmentId) {
+        if (establishmentId == null) {
             return;
         }
-        sendQueue(establishmentId);
+        afterCommit(() -> sendQueue(establishmentId));
+    }
+
+    /** Sem transacao aberta, roda na hora. */
+    private static void afterCommit(Runnable task) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            task.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                task.run();
+            }
+        });
     }
 
     private void sendQueue(UUID establishmentId) {
@@ -61,12 +82,6 @@ public class QueueWebSocketPublisher {
             log.info("[WS] broadcast fila — establishment={}", establishmentId);
         } catch (Exception e) {
             log.warn("[WS] falha ao broadcastar fila do establishment {}: {}",
-                    establishmentId, e.getMessage());
-        }
-        try {
-            queuePushService.notifyNextInLine(establishmentId);
-        } catch (Exception e) {
-            log.warn("[PUSH] falha ao avaliar next-in-line do establishment {}: {}",
                     establishmentId, e.getMessage());
         }
     }

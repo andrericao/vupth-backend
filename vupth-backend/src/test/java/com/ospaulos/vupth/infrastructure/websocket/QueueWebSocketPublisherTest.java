@@ -63,6 +63,21 @@ class QueueWebSocketPublisherTest {
     }
 
     @Test
+    @DisplayName("cliente sem app: so a tela, depois do commit, sem avaliar o push (DEC-597)")
+    void refreshScreensNeverPushes() {
+        openTransaction();
+        publisher.refreshScreens(store);
+        verifyNoInteractions(getWithQueueUseCase);
+
+        TransactionSynchronizationUtils.triggerAfterCommit();
+        verify(getWithQueueUseCase).execute(store);
+        verifyNoInteractions(queuePushService);
+
+        publisher.refreshScreens(null);
+        verifyNoInteractions(queuePushService);
+    }
+
+    @Test
     @DisplayName("transacao desfeita: ninguem e avisado")
     void rollbackSendsNothing() {
         openTransaction();
